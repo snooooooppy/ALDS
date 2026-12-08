@@ -1,0 +1,10 @@
+[Unit]
+Description=每日触发 ALDS 备份
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>箱型推荐工作台 v7</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<aside class="side"><div class="brand"><b>箱型推荐工作台</b><p>装箱模拟 · 多供应商比价<br>本地运行，数据不出本机</p></div><nav class="nav"><div class="cap">操作流程</div>
+<div class="navitem on" data-step="1" onclick="go(1)"><span class="no">1</span><span class="tx">数据准备</span><span class="dot" id="dot1"></span></div>
+<div class="navitem" data-step="2" onclick="go(2)"><span class="no">2</span><span class="tx">参数设置</span><span class="dot" id="dot2"></span></div>
+<div class="navitem" data-step="3" onclick="go(3)"><span class="no">3</span><span class="tx">模拟结果</span><span class="dot" id="dot3"></span></div>
+<div class="navitem" data-step="4" onclick="go(4)"><span class="no">4</span><span class="tx">校验与导出</span><span class="dot" id="dot4"></span></div></nav>
+<div class="sidefoot">配套数据自动记忆<br>订单数据每次上传<br><span id="engVer"></span></div></aside>
+<main class="main"><header class="top"><div><h1 id="pageTitle">数据准备</h1><p id="pageDesc">先上传当次订单，再核对配套数据。</p></div><div class="right"><span class="pill" id="pillData">加载中</span><span class="pill blue" id="pillScope">范围：—</span><span class="pill blue" id="pillAlpha">α：0.80</span></div></header>
+<section id="step1">
+ <div class="card" id="orderCard"><h2><span class="bar"></span>待分析订单信息 <span class="badge blue">每次上传</span></h2>
+ <p class="hint">模板与 35 列新表头一致（Backup 已拆成「Backup收货人 / Backup联系方式」两个独立列）。35 列全部展示、全部可在网页编辑；历史 34 列合并表头上传时自动拆列，英文旧表头自动映射。</p>
+ <div class="row"><button class="btn primary" data-order-pick>上传订单</button><button class="btn" data-order-tpl>下载订单模板</button><button class="btn" data-order-edit>在线查看 / 编辑</button><button class="btn" data-order-cols>列设置</button><button class="btn primary" data-load-example>载入示例</button><span id="orderStatus" class="muted">尚未载入订单</span></div>
+ <p class="hint" style="margin:10px 0 0">「载入示例」一次载入 <b>50 票订单（64 行）+ 三家示例报价</b>，可反复载入；已上传自有报价时不可载入示例。</p>
+ <div class="drop" data-order-drop style="margin-top:13px">将订单文件拖到此处，或点击选择（.xlsx / .csv）</div></div>
+ <details class="adv" open><summary>配套数据（上传后自动记忆，整类替换）</summary><div class="body"><div class="notice">只保留四类高频基础数据：供应商报价 12 列、箱型规格 8 列、产品体积主数据 10 列、适配矩阵 5 列。温区字典、城市映射、箱型白名单、体积档映射由系统内置维护。容积折减系数统一在参数设置页填写。</div><div class="grid2" id="subCards"></div></div></details>
+ <div class="row"><button class="btn primary" onclick="go(2)">下一步：参数设置</button><span class="muted">订单不会写入上传目录；四类配套数据保存在本机。</span></div>
+</section>
+<section id="step2" style="display:none">
+<div id="staleBar">参数或数据已变更，当前结果已过期：请点「运行分配模拟」重新生成方案（导出已暂停）。</div>
+<div class="card"><h2><span class="bar"></span>供应商范围</h2><p class="hint">可自由勾选任意组合；改动后需点「运行分配模拟」才生成新方案（不再自动重算）。单家仅使用该家箱型；多家并列比价，整票推荐金额最低的一家（一票不拆多家）。点右侧 × 可逐个清除该家示例报价。</p><div class="chips" id="chips"></div><div class="row" style="margin-top:10px"><button class="btn sm" onclick="selectAll()">全选</button><button class="btn sm" onclick="clearAll()">清空</button><button class="btn sm" data-load-example>载入示例</button><span id="scopeHint" class="muted"></span></div></div>
+<div class="card"><h2><span class="bar"></span>分析参数</h2><div class="fields"><div class="field"><label>默认起始城市</label><input id="fOrigin" value="苏州"></div><div class="field"><label>箱型容积折减系数 α（批级统一值，全批生效）</label><input id="fAlpha" value="0.80" inputmode="decimal"><span id="alphaHint" class="muted" style="font-size:11.5px">取值 0&lt;α≤1，默认 0.80；修改后需点「运行分配模拟」生效</span></div></div>
+<details class="adv" style="margin-top:16px"><summary>三量语义区分（三者不得互相代替）</summary><div class="body"><table class="threecol"><thead><tr><th>量</th><th>取值 / 位置</th><th>参与的计算</th><th>边界</th></tr></thead><tbody>
+<tr><td>箱型容积折减系数 α</td><td>0&lt;α≤1，批级统一，默认 0.80，参数设置页</td><td>有效容积、体积前置过滤、体积交叉校验、容量几何推导</td><td>只进体积链路；不参与落档查价、不参与选箱排序</td></tr>
+<tr><td>数量装载率阈值</td><td>后端固定 0.50，仅用于冻结快照留痕</td><td>选箱排序中的冗余级，不改变选箱结果</td><td>参数页不再暴露；与 α 语义不同，不得互相代替</td></tr>
+<tr><td>体积档上下限</td><td>供应商报价的「档位下限（L）/ 档位上限（L）」</td><td>按标称容积落档查询单价</td><td>与有效容积、α 无关；禁止用有效容积或 α 结果落档</td></tr>
+</tbody></table></div></details>
+<div class="row" style="margin-top:16px"><button class="btn primary" id="btnRun" onclick="runSim(false)">运行分配模拟</button><span id="runHint" class="muted">尚未运行</span></div></div></section>
+<section id="step3" style="display:none"><div id="resultBody"></div></section>
+<section id="step4" style="display:none"><div class="card"><h2><span class="bar"></span>校验</h2><p class="hint">检查方案完整性、人工指定计费与回归自检。人工指定票按页面上填写的箱型/箱数/单价计费，回写只影响本票本次会话。</p><button class="btn primary" id="btnSelf" onclick="runSelf()">运行校验</button><span id="selfHint" class="muted"></span><div id="selfBody"></div></div>
+<div class="card"><h2><span class="bar"></span>导出</h2><p class="hint">模拟结果按异常、比价、成本最优、成本最差分工作表展示；预约单包含原订单推荐信息、供应商预约明细与箱型数量汇总，统一 35 列两列表头。结果已过期时导出暂停。</p><div class="row"><button class="btn primary" id="btnResult" onclick="exportFile('result')">导出模拟结果</button><button class="btn primary" id="btnAppointment" onclick="exportFile('appointment')">导出预约单</button><span id="exportHint" class="muted"></span></div></div></section>
+<div class="foot">计算由本地 Python 领域层完成；当前为 P0 体积标量与数量装箱，不构成三维空间摆放结论。</div></main>
+<div class="modal" id="modal"><div class="dialog"><header><b id="modalTitle">查看数据</b><button class="btn sm" onclick="closeModal()">关闭</button></header><div class="content" id="modalBody"></div></div></div>
+<div class="modal" id="manualModal"><div class="dialog"><header><b id="manualTitle">人工指定</b><button class="btn sm" onclick="closeManual()">关闭</button></header><div class="content" id="manualBody"></div><footer><span id="manualHint" class="muted" style="margin-right:auto;font-size:12px"></span><button class="btn" onclick="closeManual()">取消</button><button class="btn primary" id="manualSave" onclick="saveManual()">保存并计费</button></footer></div></div>
+<div class="modal" id="batchModal"><div class="dialog" style="width:min(1080px,96vw)"><header><b id="batchTitle">批量修改</b><button class="btn sm" onclick="closeBatchEdit()">关闭</button></header><div class="content" id="batchBody"></div><footer><span id="batchEditHint" class="muted" style="margin-right:auto;font-size:12px"></span><button class="btn" onclick="closeBatchEdit()">取消</button><button class="btn primary" id="batchEditApply" onclick="applyBatchEdit()">应用并计算</button></footer></div></div>
+<div id="tipPop"></div>
+<div class="toast" id="toast"></div><input type="file" id="picker" hidden accept=".csv,.xlsx"><input type="file" id="multiPicker" hidden multiple accept=".csv,.xlsx">
+<script src="/app.js"></script>
+</body></html>

@@ -17,7 +17,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = __dirname;
-const HTML = fs.readFileSync(path.join(ROOT, 'workbench.html'), 'utf8');
+const HTML = require('./qa_harness').readPage();
 const OUT = path.join(ROOT, 'output');
 const RESULTS = [];
 

@@ -20,20 +20,16 @@ from decimal import Decimal
 from pathlib import Path
 
 import boxrec as B
-import v5_adapter as ADP
+from alds.adapters import channel_w as ADP
 import workbench as W
-import workbench_blocks as BL
-import workbench_cost as CC
+from alds.application import order_blocks as BL
+from alds.domain import costs as CC
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "output"
-RESULTS = []
+from qa_harness import RESULTS, b64, chk, sha256  # noqa: E402
 
 
-def chk(cid, name, cond, detail=""):
-    RESULTS.append({"id": cid, "name": name, "pass": bool(cond), "detail": str(detail)})
-    print(f"  [{'PASS' if cond else 'FAIL'}] {cid} {name} :: {detail}")
-    return bool(cond)
 
 
 def _base():

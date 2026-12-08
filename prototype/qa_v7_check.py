@@ -44,12 +44,12 @@ os.chdir(ROOT)
 
 import boxrec as B                                        # noqa: E402
 import run_volume_sim as R                                 # noqa: E402
-import v5_adapter as ADP                                   # noqa: E402
-import v5_schema as SCH                                    # noqa: E402
+from alds.adapters import channel_w as ADP                                   # noqa: E402
+from alds.domain import schema as SCH                                    # noqa: E402
 import workbench as W                                      # noqa: E402
-import workbench_blocks as BL                              # noqa: E402
-import workbench_cost as CC                                # noqa: E402
-import workbench_samples as SM                             # noqa: E402
+from alds.application import order_blocks as BL                              # noqa: E402
+from alds.domain import costs as CC                                # noqa: E402
+from alds.application import samples as SM                             # noqa: E402
 
 # ---- 冻结基线（v6 交付，任一变化即阻断） ----
 FROZEN_SHA256 = {
@@ -83,20 +83,11 @@ V6_BLOCK_COLUMNS = ["选择", "供应商", "申请人", "方案编号", "中心�
 V7_BLOCK_COLUMNS = ["选择", "供应商", "申请人", "SAP编码", "药品名称", "温区",
                     "数量", "状态", "推荐箱型", "箱数", "单箱金额", "整票金额"]
 
-RESULTS = []
+from qa_harness import RESULTS, b64, chk, sha256  # noqa: E402
 
 
-def chk(cid, name, cond, detail=""):
-    """记录一条断言（``cid`` 形如 ``t01-01``，便于按组统计）。"""
-    rec = {"id": cid, "group": cid.split("-")[0], "name": name,
-           "pass": bool(cond), "detail": str(detail)}
-    RESULTS.append(rec)
-    print(f"  [{'PASS' if cond else 'FAIL'}] {cid} {name} :: {detail}")
-    return bool(cond)
 
 
-def sha256(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def frozen_gate():

@@ -8,11 +8,8 @@
 结果：output/qa_v6_results.json + 控制台摘要。
 
 **首行硬断言（V6-04）**：``volume_sim.py`` / ``boxrec.py`` / ``run_volume_sim.py``
-三个冻结文件的 sha256 必须与 v5 基线逐字节一致，不一致直接 ``SystemExit``——
-这是「零回归」的第一道闸门，任何 v6 改动都不得触碰领域层。
-
-与 ``qa_v5_check.py`` / ``qa_v5_http.py`` 分离：v5 的既有断言原样保留、
-零修改，v6 的口径（5 sheet、段级重算、三成本、14 列块、50 条示例）在本脚本里验。
+三个冻结文件的 sha256 必须与基线逐字节一致，不一致直接 ``SystemExit``——
+这是「零回归」的第一道闸门，任何改动都不得触碰领域层。
 """
 from __future__ import annotations
 
@@ -40,13 +37,13 @@ os.chdir(ROOT)
 
 import boxrec as B
 import run_volume_sim as R
-import v5_schema as SCH
-import v5_adapter as ADP
+from alds.domain import schema as SCH
+from alds.adapters import channel_w as ADP
 import workbench as W
-import workbench_blocks as BL
-import workbench_cost as CC
-import workbench_export as E
-import workbench_samples as SM
+from alds.application import order_blocks as BL
+from alds.domain import costs as CC
+from alds.application import workbooks as E
+from alds.application import samples as SM
 
 # ---- 冻结基线（v5 交付，任一变化即阻断） ----
 FROZEN_SHA256 = {
@@ -69,20 +66,11 @@ EXPECTED_COLUMNS = (
 )
 DATA_FREEZE_TS = datetime(2026, 12, 8, 0, 0, 0)   # v6 开工时刻（data/** 必须早于此）
 
-RESULTS = []
+from qa_harness import RESULTS, b64, chk, sha256, frontend_text  # noqa: E402
 
 
-def chk(cid, name, cond, detail=""):
-    """记录一条断言（``cid`` 形如 ``t01-01``，便于按组统计）。"""
-    rec = {"id": cid, "group": cid.split("-")[0], "name": name,
-           "pass": bool(cond), "detail": str(detail)}
-    RESULTS.append(rec)
-    print(f"  [{'PASS' if cond else 'FAIL'}] {cid} {name} :: {detail}")
-    return bool(cond)
 
 
-def sha256(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def frozen_gate():
@@ -591,7 +579,7 @@ def t04():
 # t05 — 结果页重构（workbench.html 静态口径）
 # ======================================================================
 def t05():
-    html = (ROOT / "workbench.html").read_text(encoding="utf-8")
+    html = frontend_text()
     must = ["initBlocks(", "segMapFromBlock(", "orderBlockHtml(", "segCellsHtml(",
             "kpiHtml(", "costCard(", "renderCosts(", "renderResult(",
             "bindResultEvents(", "onSegBoxChange(", "onSegNChange(", "recalcOrder(",
@@ -640,7 +628,7 @@ def t06():
         cs["covered"] + cs["no_plan"] + cs["blocked"] == 50, "")
     chk("t06-04", "覆盖度 11 类标签条数全部命中",
         SM.coverage_report()["ok"] is True, SM.coverage_report()["missing"])
-    html = (ROOT / "workbench.html").read_text(encoding="utf-8")
+    html = frontend_text()
     chk("t06-05", "README.md 已写 v6 变更说明",
         "v6" in (ROOT / "README.md").read_text(encoding="utf-8"), "")
     chk("t06-06", "页面标题为 v7", "工作台 v7" in html, "")

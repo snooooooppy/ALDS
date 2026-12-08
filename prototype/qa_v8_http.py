@@ -28,14 +28,10 @@ ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "output"
 OUT.mkdir(exist_ok=True)
 os.chdir(ROOT)
-RESULTS = []
+from qa_harness import RESULTS, b64, chk, sha256  # noqa: E402
 BASE = ""
 
 
-def chk(cid, name, cond, detail=""):
-    RESULTS.append({"id": cid, "name": name, "pass": bool(cond), "detail": str(detail)})
-    print(f"  [{'PASS' if cond else 'FAIL'}] {cid} {name} :: {detail}")
-    return bool(cond)
 
 
 def _req(path, body=None, raw=False):
@@ -211,7 +207,8 @@ def main():
 
         print("\n=== h04 页面与批量入口（HTTP） ===")
         s, page = _req("/", raw=True)
-        txt = page.decode("utf-8", "replace")
+        _sjs, _js = _req("/app.js", raw=True)
+        txt = (page + b"\n" + _js).decode("utf-8", "replace")
         chk("h04-01", "页面包含 batchApply / batchSave / openBatchEdit",
             all(x in txt for x in ("batchApply", "batchSave", "openBatchEdit")), "v8")
         chk("h04-02", "页面包含按温区选择器与「修改人工指定」",

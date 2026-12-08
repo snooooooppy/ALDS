@@ -1,11 +1,7 @@
 # -*- coding: utf-8 -*-
-"""工作台 v6 HTTP 端到端独立验证（QA 严过关）。
+"""工作台 v6 HTTP 端到端验证。
 
-背景：qa_v5_http.py 第 113 行硬等 /api/ping 的 version == 5，在 v6（SERVER_VERSION=6）
-下必然 SystemExit，无法直接复用；而 QA 裁决明令「不允许修改 qa_v5_check.py /
-qa_v5_http.py 的既有断言刷绿」。故本脚本另起炉灶：
-
-* 自己挑端口（18965 起，避开 v5 脚本占用的 18765~18784 区间）、自己起 Server；
+* 自己挑端口（18965 起）、自己起 Server；
 * 用标准库 urllib 走**全部**端点（GET + POST 共 15 个），并覆盖错误路径：
   400 / 404 / 409 COST_SUMMARY_MISMATCH / 422 NO_RATE_FOR_BOX；
 * 导出走真实 HTTP 响应体，落盘后用 openpyxl 实读 xlsx（不看代码）；
@@ -39,20 +35,16 @@ sys.path.insert(0, str(ROOT))
 import openpyxl                                       # noqa: E402
 
 import workbench as W                                 # noqa: E402
-import workbench_samples as SM                         # noqa: E402
+from alds.application import samples as SM                         # noqa: E402
 
 PORTS = range(18965, 18986)
-RESULTS = []
+from qa_harness import RESULTS, b64, chk, sha256  # noqa: E402
 BASE = ""
 
 
 # ---------------------------------------------------------------------------
 # 基础设施
 # ---------------------------------------------------------------------------
-def chk(cid, name, cond, detail=""):
-    RESULTS.append({"id": cid, "name": name, "pass": bool(cond), "detail": str(detail)})
-    print(f"  [{'PASS' if cond else 'FAIL'}] {cid} {name} :: {detail}")
-    return bool(cond)
 
 
 class Resp:
@@ -96,8 +88,6 @@ def post(path, payload):
     return http("POST", path, payload=payload)
 
 
-def b64(p):
-    return base64.b64encode(Path(p).read_bytes()).decode("ascii")
 
 
 def start_server():
@@ -130,8 +120,6 @@ def grid_of(blob):
     return wb.sheetnames, out
 
 
-def sha256(p):
-    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 
 
 def data_fingerprint():

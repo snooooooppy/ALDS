@@ -41,16 +41,10 @@ OUT = ROOT / "output"
 OUT.mkdir(exist_ok=True)
 os.chdir(ROOT)
 
-RESULTS = []
+from qa_harness import RESULTS, b64, chk, sha256  # noqa: E402
 BASE = ""
 
 
-def chk(cid, name, cond, detail=""):
-    rec = {"id": cid, "group": cid.split("-")[0], "name": name,
-           "pass": bool(cond), "detail": str(detail)}
-    RESULTS.append(rec)
-    print(f"  [{'PASS' if cond else 'FAIL'}] {cid} {name} :: {detail}")
-    return bool(cond)
 
 
 # ---------------------------------------------------------------- HTTP 基元
@@ -169,7 +163,8 @@ def h01_boot():
         st == 200 and "data-load-example" in txt and "<html" in txt.lower(),
         f"HTTP {st} bytes={len(page)}")
     st, page = _req("/", raw=True)
-    txt = page.decode("utf-8", "replace")
+    _sjs, _js = _req("/app.js", raw=True)
+    txt = (page + b"\n" + _js).decode("utf-8", "replace")
     chk("h01-03", "页面已无旧示例入口（data-sample50 / 下载 50 条）",
         "data-sample50" not in txt and "下载 50 条" not in txt, "已移除")
     chk("h01-04", "页面已无 schedule() 自动重算函数体（R3）",

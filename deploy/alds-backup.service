@@ -1,0 +1,15 @@
+[Unit]
+Description=ALDS 每日备份
+After=alds.service
+
+[Service]
+Type=oneshot
+User=alds
+Group=alds
+EnvironmentFile=/etc/alds/alds.env
+ExecStart=/opt/alds/.venv/bin/alds-backup backup \
+    --out /var/backups/alds --retention 14 --datasets /var/lib/alds/datasets
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/alds /var/backups/alds
+UMask=0077
