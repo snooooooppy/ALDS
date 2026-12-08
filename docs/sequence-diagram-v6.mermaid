@@ -1,0 +1,99 @@
+%% 工作台 v6 增量架构 · 时序图（与 docs/19 §5.2 同源）
+%% F-1 首屏/重新模拟 · F-2 改箱型箱数即时重算 · F-3 切供应商 · F-4 逐单保存 · F-5 拦截+导出
+sequenceDiagram
+  autonumber
+  actor U as 用户
+  participant H as workbench.html
+  participant A as ApiService(workbench.py)
+  participant AD as Adapter(v5_adapter.py)
+  participant CB as BlockBuilder(workbench_blocks.py)
+  participant CC as CostCalculator(workbench_cost.py)
+  participant EX as Exporter(workbench_export.py)
+  participant D as 领域层（冻结）
+
+  Note over U,D: F-1 首次 / 重新模拟（保留已保存、丢弃未保存）
+  U->>H: 运行分配模拟 / 改 α / 改供应商勾选 / 载入 50 条示例
+  H->>H: retained = 各票 savedSegments；dropped = 各票 dirty|blocked 计数
+  H->>A: POST /api/simulate {params, order_rows, selections, order_segments: retained}
+  A->>D: build_ctx → run_scope（α 注入/几何推导/选箱/查价）
+  D-->>A: result{comparisons, units, dispatch, rejects, excluded}
+  loop 每个 retained 订单
+    A->>AD: reprice_order_segments(result, oid, retained[oid], rate_index, volume_map, cfg)
+    AD->>D: 按 price_unit 口径查 volume_map / rate_index（只读）
+    AD-->>A: OrderRecalc(manually_adjusted=True)
+  end
+  A->>CB: build_order_blocks(result, raw_orders, ...)
+  CB-->>A: order_blocks[50]（含 row_start/row_span/box_options）
+  A->>CC: summarize_costs(result)
+  CC-->>A: CostSummary
+  A-->>H: {result, order_blocks, cost_summary, anomaly_rows}
+  H->>H: S.blocks = 基线态（manual_adjusted → saved，其余 clean）
+  H-->>U: 渲染 KPI + 14 列块 + 异常卡 + 成本汇总卡
+  opt dropped > 0
+    H-->>U: toast「已丢弃 N 个未保存改动」
+  end
+
+  Note over U,D: F-2 改箱型 / 改箱数 → 即时重算（只动这一票）
+  U->>H: K 列选新箱型 / L 列改箱数（change 或失焦）
+  H->>H: 合法性预检（空/0/非整数 → 红框，不发请求）；seq++
+  H->>A: POST /api/recalc_order {order_id, segments, base_result}
+  A->>A: base_result 存在 → 快路径（不跑 run_scope）
+  alt 校验不通过（无报价 / 箱数非法）
+    A-->>H: 422/400 {ok:false, code:NO_RATE_FOR_BOX, error:该箱型在 15~25℃ 无报价}
+    H->>H: state=blocked；不写 segments；input 回滚；三成本不变
+    H-->>U: 该段标红 + 原因提示
+  else 校验通过
+    A->>AD: reprice_order_segments(...)
+    Note right of AD: ①逐段校验(仅报价+正整数) ②逐段查价<br/>③段金额求和 ④该票全部完整方案按新约束重算<br/>⑤Best/Worst/Current 更新
+    AD-->>A: OrderRecalc{segments, proposals, total_amount, best, worst}
+    A->>CB: build_one_block(order_id, ...)
+    CB-->>A: block（该票 14 列块）
+    A->>CC: summarize_costs(result)
+    CC-->>A: CostSummary
+    A-->>H: {block, segments, proposals, total_amount, cost_summary, elapsed_ms}
+    H->>H: seq 一致才应用；segments 落值；state=dirty
+    H-->>U: 该段 M/N 更新，汇总条三值+差额+覆盖票数刷新
+  end
+
+  Note over U,D: F-3 切换供应商（唯一会丢弃已保存调整的路径）
+  U->>H: A 列切换供应商
+  H->>A: POST /api/recalc_order {order_id, supplier_id:新值, segments:[], base_result}
+  A->>AD: reprice_order_segments(..., supplier_id=新值, segments=该供应商推荐段)
+  AD-->>A: OrderRecalc
+  A-->>H: {block, cost_summary}
+  H->>H: segments = savedSegments = {}；state=clean
+  H-->>U: toast「已切换供应商，原人工调整已重置」
+
+  Note over U,D: F-4 逐单保存
+  U->>H: 点「保存订单」
+  H->>A: POST /api/save_order {order_id, segments, params, base_result}
+  A->>AD: reprice_order_segments(...)（同一函数，保证存的就是看到的）
+  AD-->>A: OrderRecalc + dispatch_rows
+  A->>CC: summarize_costs(result)
+  A-->>H: {amount, saved_at, dispatch_rows, other_orders_unchanged, block, cost_summary}
+  H->>H: savedSegments=clone(segments)；state=saved
+  H-->>U: 绿色「已保存 15:04:05」
+
+  Note over U,D: F-5 保存方案拦截 + 导出（A-20 一致性）
+  U->>H: 点「保存方案并进入校验与导出」
+  H->>H: 扫描 S.blocks 的 dirty|blocked
+  alt 存在 dirty|blocked
+    H-->>U: 不跳转；滚动定位首块 + 2px 红框 + 顶部提示条（可逐项跳转）
+  else 全部已保存
+    H->>H: go(4)（校验页）
+  end
+  U->>H: 点「导出模拟结果」
+  H->>A: POST /api/export {kind, params, order_rows, anomaly_edits, order_segments, cost_summary}
+  A->>D: simulate(params)（幂等重跑）
+  A->>AD: 逐票 reprice_order_segments(order_segments)
+  A->>CC: summarize_costs(result)
+  A->>CC: assert_close(前端 cost_summary, 服务端 summary)
+  alt 不一致
+    A-->>H: 409 COST_SUMMARY_MISMATCH（data.mismatch 列出字段差异）
+    H-->>U: 阻断导出 + 提示金额校验不一致
+  else 一致
+    A->>EX: result_workbook(path, sim) 5 sheet，只序列化
+    EX-->>A: xlsx bytes
+    A-->>H: 文件流
+    H-->>U: 下载模拟结果.xlsx（异常内容/比价情况/成本最优/成本最差/成本汇总）
+  end

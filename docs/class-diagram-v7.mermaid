@@ -1,0 +1,215 @@
+%% 工作台 v7 增量架构 · 类图（与 docs/22 §6.5 同源）
+%% 冻结区：volume_sim.py / boxrec.py / run_volume_sim.py（字节不可改）
+%% 图例：实线箭头 = 调用/依赖；虚线箭头 = 产出或数据契约
+classDiagram
+  direction LR
+
+  class ManualSpec {
+    +str zone_id
+    +str box_id
+    +int n_boxes
+    +str unit_id
+  }
+
+  class ManualQuote {
+    +bool released
+    +str supplier_id
+    +list segments
+    +str total_amount
+    +str priced_at
+    +str reason_cn
+  }
+
+  class ProposalAmount {
+    +str supplier_id
+    +bool complete
+    +str total_amount
+    +bool under_constraint
+    +str reason_cn
+  }
+
+  class OrderRecalc {
+    +str order_id
+    +str supplier_id
+    +tuple segments
+    +str total_amount
+    +tuple proposals
+    +list dispatch_rows
+    +bool manually_adjusted
+    +str saved_at
+  }
+
+  class OrderPatch {
+    +str order_id
+    +str amount
+    +list dispatch_rows
+    +bool manually_adjusted
+    +str saved_at
+  }
+
+  class RecalcRejected {
+    +str code
+    +str message
+    +dict detail
+  }
+
+  %% reprice_order_segments 保持冻结：六条行为条款 B1–B6 一字不改
+  class Adapter {
+    +reprice_order_segments(result, oid, segments) OrderRecalc
+    +reprice_manual_order(result, oid, supplier_id, specs) OrderRecalc
+    +reprice_single_order(result, oid, box_id, n_boxes) OrderPatch
+    +manual_need_text(code) tuple
+    +build_anomaly_rows(result, raw_orders) list
+  }
+
+  class OrderCost {
+    +str order_id
+    +str best
+    +str worst
+    +str current
+    +bool included
+    +str reason_cn
+    +bool capped
+  }
+
+  class CostSummary {
+    +str best
+    +str current
+    +str worst
+    +str gap
+    +int covered
+    +int total
+    +int no_plan
+    +int blocked
+    +int manual_released
+    +bool comparable
+  }
+
+  class CostCalculator {
+    +summarize_costs(result, order_ids, universe_result) CostSummary
+    +blocked_orders(result) tuple
+    +released_orders(result) dict
+    +summary_rows(summary) list
+    +summary_diff(a, b) dict
+  }
+
+  class BlockSegment {
+    +str unit_id
+    +str zone_id
+    +str zone_label
+    +str box_id
+    +int n_boxes
+    +str unit_price
+    +str amount
+    +int row_start
+    +int row_span
+    +list box_options
+    +bool editable
+  }
+
+  class BoxOption {
+    +str box_id
+    +str label
+    +bool has_rate
+    +str reason
+  }
+
+  class OrderBlock {
+    +str order_id
+    +str supplier_id
+    +str supplier_label
+    +str applicant
+    +dict status
+    +str total_amount
+    +list rows
+    +list segments
+    +dict anomaly
+    +list supplier_options
+    +dict assign
+    +dict rowspan
+    +bool manual_released
+  }
+
+  class BlockBuilder {
+    +BLOCK_COLUMNS list
+    +build_order_blocks(result, raw_orders, visible_suppliers) list
+    +build_one_block(order_id) OrderBlock
+    +union_box_options(supplier_id, zone_id, group_id) list
+    +make_pack(result) dict
+  }
+
+  class ExampleQuotes {
+    +bool loaded
+    +set excluded
+  }
+
+  class WorkbenchApi {
+    +state() dict
+    +simulate(params) dict
+    +recalc_order(body) dict
+    +save_order(body) dict
+    +load_example() dict
+    +clear_supplier(body) dict
+    +export_workbook(body) bytes
+    +selftest() dict
+  }
+
+  class Exporter {
+    +result_workbook(path, sim, universe) None
+    +appointment_workbook(path, sim, raw_orders) None
+  }
+
+  class FrontendStore {
+    +dict blocks
+    +bool stale
+    +set picked
+    +dict batch
+    +dict recalcSeq
+    +markStale() None
+    +savedSegList() dict
+    +releaseList() dict
+    +initBlocks() None
+  }
+
+  class BatchRunner {
+    +bool running
+    +int done
+    +int total
+    +bool cancel
+    +runBatch(action, payload) dict
+  }
+
+  class TipPopup {
+    +int delay_ms
+    +int hide_delay_ms
+    +showTip(target) None
+    +hideTip() None
+  }
+
+  class DomainLayer {
+    +build_ctx(params) dict
+    +run_scope(ctx, scope) dict
+    +build_dispatch(comparison, cfg) list
+  }
+
+  WorkbenchApi --> Adapter : 调用
+  WorkbenchApi --> BlockBuilder : 装配
+  WorkbenchApi --> CostCalculator : 汇总
+  WorkbenchApi --> Exporter : 导出
+  WorkbenchApi --> ExampleQuotes : 可见性
+  WorkbenchApi --> DomainLayer : 只读（冻结）
+  Adapter ..> ManualSpec : 入参
+  Adapter ..> ManualQuote : 写出
+  Adapter ..> OrderRecalc : 返回
+  Adapter ..> OrderPatch : 返回
+  Adapter ..> RecalcRejected : 拒绝（零写入）
+  BlockBuilder --> BlockSegment : 组合
+  BlockSegment --> BoxOption : 候选
+  BlockBuilder ..> OrderBlock : 产出
+  CostCalculator ..> CostSummary : 产出
+  CostCalculator ..> OrderCost : 组合
+  FrontendStore --> BatchRunner : 串行编排
+  FrontendStore --> TipPopup : 悬停提示
+  BatchRunner --> WorkbenchApi : recalc_order / save_order
+  FrontendStore --> WorkbenchApi : simulate / export
+  Exporter --> CostCalculator : 只读 summary

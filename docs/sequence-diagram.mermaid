@@ -1,0 +1,116 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant HTML as workbench.html
+    participant WB as workbench.py (Service/Handler)
+    participant SCH as v5_schema.py (单一真源)
+    participant ADP as v5_adapter.py (适配层)
+    participant WD as workbench_data.py
+    participant EXP as workbench_export.py
+    participant RVS as run_volume_sim.py (load_all/run_scope)
+    participant DOM as volume_sim.py + boxrec.py (零改动)
+    participant FS as data/ 内置样本 (22/20/19列, 只读)
+
+    rect rgb(235, 243, 255)
+    note over U,WD: 阶段1 上传订单 -> 35列解析 / Backup 拆列
+    U->>HTML: 上传订单(新35列中文 或 旧34列中文含"backup收货人及电话")
+    HTML->>WB: POST /api/parse_order {filename, content_b64}
+    WB->>WD: _header + 双表头兼容校验
+    WD->>SCH: 中文优先 / 英文映射兜底 (CN2EN + EN_ALIAS)
+    SCH-->>WD: 规范化35列名
+    alt 旧表头(含合并列)
+        WD->>SCH: split_backup(raw) 按 R1-R5
+        SCH-->>WD: BackupSplit(name, contact, need_review)
+    end
+    WD-->>WB: 35列 rows (含 Backup收货人/Backup联系方式)
+    WB-->>HTML: {rows: 35列}
+    HTML->>HTML: orderEditor() 全35列可编辑 + 列显隐(localStorage默认全显)
+    end
+
+    rect rgb(240, 255, 240)
+    note over U,SCH: 阶段2 四类配套数据上传 (12/8/10/5列中文)
+    U->>HTML: 上传 报价12 / 箱型8 / 产品体积10 / 矩阵5
+    HTML->>WB: POST /api/upload_batch
+    WB->>WD: _describe 按中文列逐列比对(expected=V5Schema)
+    WD-->>WB: header_ok / missing / extra
+    WB-->>HTML: state()  (箱型卡片无任何系数入口)
+    U->>HTML: 在线查看
+    HTML->>WB: GET /api/preview?kind=geo
+    WB->>ADP: compute_effective_volume(geo_rows, alpha) 只读展示
+    ADP-->>WB: 有效容积(系统按alpha计算)
+    WB-->>HTML: 中文列预览 + 矩阵命中/缺失行数
+    end
+
+    rect rgb(255, 250, 230)
+    note over U,DOM: 阶段3 参数设置 (供应商范围 / 默认起始城市 / alpha)
+    U->>HTML: 修改 alpha (0<alpha<=1, 默认0.80) 或 勾选供应商
+    HTML->>SCH: validate_alpha(v) 超范围即时提示不提交
+    HTML->>HTML: schedule() 320ms 防抖 -> runSim(true)
+    HTML->>WB: POST /api/simulate {suppliers, default_origin_city, alpha, order_rows, selections}
+    note right of WB: 不再接收 load_threshold_T; 后端固定 "0.50"
+    end
+
+    rect rgb(245, 240, 255)
+    note over WB,DOM: 阶段4 simulate -> 适配层隔离注入 -> 领域层零改动
+    WB->>WB: build_ctx(params)
+    WB->>SCH: validate_alpha
+    WB->>WD: internalize(pv/geo/cap) 显式映射(不靠zip顺序)
+    WB->>ADP: normalize_quote_rows(12列中文 -> 12内部英文字段, 不补10字段)
+    ADP-->>WB: rates (五键齐全, 无被删10字段)
+    WB->>ADP: inject_alpha(geo_rows, alpha) 每行写 volume_threshold_factor
+    ADP-->>WB: geo_rows (含factor=alpha, usable由领域层算)
+    WB->>ADP: project_cap_rows(cap5, lines, geo_idx, alpha)
+    ADP->>ADP: 按(供应商,箱型,SAP)查; 未命中 floor(usable/单件体积) 并标"体积推算"
+    ADP-->>WB: CapProjection (cap_rows 形态 {project_id,box_id,max_qty,unit} 零改动)
+    WB->>RVS: load_all(base=DATA, quotes=上传目录, overrides, cfg=replace(T="0.50"))
+    RVS->>WD: internalize("quotes",...) 入口适配(中文/英文双兼容)
+    RVS-->>WB: ctx
+    WB->>RVS: run_scope(ctx, scope, suppliers_override)
+    RVS->>DOM: build_box_geo_index(geo_rows) -> usable=inner/1e6 × alpha
+    RVS->>DOM: volume_prefilter / choose_boxes_with_volume / crosscheck
+    RVS->>DOM: build_rate_index(rates) (.get兜底删字段) / price_unit (标称容积落档)
+    DOM-->>RVS: comparisons / dispatch / batch(含 load_threshold_T="0.50")
+    RVS-->>WB: result
+    WB->>ADP: append_alpha_to_batch(batch, alpha) 新增字段(sha256变化属预期)
+    WB->>WB: _enrich_packing / _apply_selection
+    WB-->>HTML: sim {result, params.alpha, raw_orders, supplier_names}
+    end
+
+    rect rgb(255, 240, 240)
+    note over U,EXP: 阶段5 结果页 5列表格 + 单订单保存(只动该订单)
+    HTML->>HTML: renderResult() 每订单一张 箱型|温区|SAP编码|产品名|数量
+    note right of HTML: 删除 <h3>产品装箱信息</h3> 与 packing()
+    U->>HTML: 改该订单箱型/箱数 -> 点击"保存该订单"
+    HTML->>WB: POST /api/save_order {oid, box_id, n, alpha, order_rows, selections}
+    WB->>ADP: reprice_single_order(result, oid, ...) 只重算该订单金额+预约单对应行
+    ADP-->>WB: OrderPatch (other_orders_unchanged=true)
+    note right of WB: 不重跑比价; 成本最优标记/整票推荐供应商不变; 一票不拆多家
+    WB-->>HTML: {amount, dispatch_rows, 已人工调整, saved_at}
+    end
+
+    rect rgb(235, 255, 250)
+    note over U,EXP: 阶段6 异常页(中文) + 导出(35列两列表头)
+    HTML->>ADP: build_anomaly_rows(result, raw_orders)
+    ADP->>SCH: ANOMALY_CN 原因码->中文 + 需要更改的内容 + 展开35列明细
+    ADP-->>HTML: 异常行(无FATAL/zone_id/unit_id/supplier_id/box_id/INCOMPLETE)
+    U->>HTML: 就地补充/修改(红级不因编辑消除)
+    U->>HTML: 导出预约单/模拟结果
+    HTML->>WB: POST /api/export {kind, params(alpha), order_rows}
+    WB->>EXP: appointment_workbook(...) / result_workbook(...)
+    EXP->>SCH: derive_merge_cols(n)/derive_text_columns() 自动推导, 取消39/33硬编码
+    SCH-->>EXP: 合并范围/文本列号(随35列自动对齐)
+    EXP-->>WB: xlsx (4+3 sheet 名称数量不变)
+    WB-->>U: 下载 .xlsx
+    end
+
+    rect rgb(250, 250, 250)
+    note over HTML,FS: 回归通道 独立于上传路径 (零回归硬边界)
+    HTML->>WB: POST /api/selftest
+    WB->>RVS: load_all() 无参 -> 只读 data/ 内置22列英文样本
+    RVS->>FS: 读取 quotes_v2 / 箱型几何 / 产品体积 / 空白模板
+    FS-->>RVS: 原始22/20/19列样本
+    RVS->>RVS: verify() 29/29 (含T22 len==22, T25 ALPHA_UNCONFIRMED, ZERO-REGRESSION T=0.50)
+    RVS-->>WB: checks
+    WB->>SCH: split_backup(BACKUP_CASES) 7/7 追加(独立分组,不改29条)
+    WB-->>HTML: {29/29, 35/35, 5/5, Backup 7/7, snapshot_sha256}
+    end

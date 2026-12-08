@@ -1,0 +1,228 @@
+%% 工作台 v6 增量架构 · 类图（与 docs/19 §4.5 同源）
+%% 冻结区：volume_sim.py / boxrec.py / run_volume_sim.py（字节不可改）
+%% 新增：workbench_cost.py / workbench_blocks.py / workbench_samples.py
+classDiagram
+  direction LR
+
+  class SegmentSpec {
+    +str unit_id
+    +str box_id
+    +int n_boxes
+  }
+
+  class SegmentResult {
+    +str unit_id
+    +str zone_id
+    +str zone_label
+    +str box_id
+    +int n_boxes
+    +str band_id
+    +str rate_id
+    +str unit_price
+    +str amount
+    +str origin_city
+    +str dest_city
+    +int row_start
+    +int row_span
+  }
+
+  class ProposalAmount {
+    +str supplier_id
+    +bool complete
+    +str total_amount
+    +bool under_constraint
+    +bool is_recommended
+    +bool is_selected
+    +str reason_cn
+  }
+
+  class OrderRecalc {
+    +str order_id
+    +str supplier_id
+    +tuple segments
+    +str total_amount
+    +tuple proposals
+    +str best
+    +str worst
+    +tuple constraint_incomplete
+    +list dispatch_rows
+    +bool manually_adjusted
+    +str saved_at
+    +bool other_orders_unchanged
+  }
+
+  class OrderPatch {
+    +str order_id
+    +str amount
+    +list dispatch_rows
+    +bool manually_adjusted
+    +str saved_at
+    +bool other_orders_unchanged
+  }
+
+  class RecalcRejected {
+    +str code
+    +str message
+    +dict detail
+  }
+
+  class OrderCost {
+    +str order_id
+    +str best
+    +str worst
+    +str current
+    +bool included
+    +str reason_cn
+    +bool selected_complete
+    +int n_complete
+    +bool capped
+  }
+
+  class CostSummary {
+    +str best
+    +str current
+    +str worst
+    +str gap
+    +int covered
+    +int total
+    +int no_plan
+    +int blocked
+    +int incomplete_selected
+    +bool comparable
+    +tuple orders
+  }
+
+  class OrderBlock {
+    +str order_id
+    +str supplier_id
+    +str supplier_label
+    +str applicant
+    +str plan_no
+    +str center_no
+    +dict status
+    +str total_amount
+    +list rows
+    +list segments
+    +dict rowspan
+    +str note
+  }
+
+  class BlockRow {
+    +str sap_code
+    +str drug_name
+    +str zone_label
+    +str qty_text
+    +str unit
+  }
+
+  class BlockSegment {
+    +str unit_id
+    +str zone_id
+    +str zone_label
+    +str box_id
+    +int n_boxes
+    +str unit_price
+    +str amount
+    +int row_start
+    +int row_span
+    +list box_options
+  }
+
+  class BoxOption {
+    +str box_id
+    +bool has_rate
+    +str label
+    +str reason
+  }
+
+  class ScenarioTag {
+    +int row_index
+    +int scenario_no
+    +str tag
+    +str order_id
+  }
+
+  class CoverageReport {
+    +dict expected
+    +dict actual
+    +int total
+    +bool ok
+    +list missing
+  }
+
+  class Adapter {
+    +reprice_order_segments(result, oid, segments, rate_index, volume_map, cfg, supplier_id, allowed_by_zone) OrderRecalc
+    +reprice_single_order(result, oid, box_id, n_boxes, rate_index, volume_map, cfg) OrderPatch
+    +build_anomaly_rows(result, raw_orders, names, src_map) list
+    -_others_snapshot(result, oid) dict
+  }
+
+  class CostCalculator {
+    +summarize_costs(result) CostSummary
+    +summary_rows(summary) list
+    +assert_close(a, b, tol) bool
+  }
+
+  class BlockBuilder {
+    +build_order_blocks(result, raw_orders, supplier_names, zone_registry, geo_index, volume_map, rate_index, allowed_by_zone, src_map) list
+    +build_one_block(order_id) OrderBlock
+    +union_box_options(supplier_id, zone_id, group_id, origin, dest) list
+    -_zone_of_row(raw_row, zone_registry) str
+  }
+
+  class SampleOrders {
+    +list SCENARIOS
+    +build_sample_orders50() dict
+    +scenario_tags() list
+    +coverage_report() CoverageReport
+    +assert_coverage() list
+    +write_sample_workbook(path) Path
+  }
+
+  class ApiService {
+    +simulate(params) dict
+    +recalc_order(body) dict
+    +save_order(body) dict
+    +export_result(kind, params, order_segments, cost_summary) bytes
+    +sample_orders_50() dict
+    +selftest() dict
+  }
+
+  class Exporter {
+    +result_workbook(path, sim) void
+    +appointment_workbook(path, sim, raw_orders) void
+  }
+
+  class DomainLayer {
+    <<frozen>>
+    +price_unit(unit, plan, supplier_id, volume_map, rate_index, cfg, issues) dict
+    +build_rate_index(rates, manual, issues) dict
+    +build_dispatch(comparison, cfg) list
+    +build_ship_units_v2(lines, pv_index, cfg, region_dict, issues, zone_registry) tuple
+    +run_scope(ctx, scope, suppliers_override) dict
+  }
+
+  OrderRecalc "1" *-- "many" SegmentResult : segments
+  OrderRecalc "1" *-- "many" ProposalAmount : proposals
+  CostSummary "1" *-- "many" OrderCost : orders
+  OrderBlock "1" *-- "many" BlockRow : rows
+  OrderBlock "1" *-- "many" BlockSegment : segments
+  BlockSegment "1" *-- "many" BoxOption : box_options
+
+  Adapter ..> SegmentSpec : 入参
+  Adapter ..> OrderRecalc : 产出
+  Adapter ..> RecalcRejected : 抛出
+  Adapter ..> OrderPatch : 兼容包装产出
+  Adapter ..> DomainLayer : 只读复用查价/派发
+  CostCalculator ..> CostSummary : 产出
+  CostCalculator ..> OrderRecalc : 消费段级结果
+  BlockBuilder ..> OrderBlock : 产出
+  BlockBuilder ..> OrderRecalc : 消费段级结果
+  SampleOrders ..> ScenarioTag : 产出
+  SampleOrders ..> CoverageReport : 产出
+  ApiService --> Adapter : 段级重算
+  ApiService --> CostCalculator : 三成本
+  ApiService --> BlockBuilder : 14 列块
+  ApiService --> SampleOrders : 50 条示例
+  ApiService --> Exporter : 导出
+  Exporter --> CostCalculator : 只调 summary_rows

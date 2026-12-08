@@ -1,0 +1,2 @@
+﻿sap_code,drug_name,project_id,length_mm,width_mm,height_mm,dim_unit,dim_volume_l_calc,volume_l_per_unit,volume_source,override_reason,packaging_spec,unit,data_version,effective_from,effective_to,source,status,remark
+CN05-IBI363010,示例药品,P001,100,80,60,mm,0.4800,0.4800,calc,,5支/盒,盒,PV-2026Q4-V1,2026-10-01,,项目方,生效,示例行，正式填报时请删除

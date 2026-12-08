@@ -1,0 +1,112 @@
+%% 工作台 v7 增量架构 · 时序图（与 docs/22 §7 同源）
+%% F-1 载入示例 · F-2 参数变更不重算 · F-3 点运行 · F-4 单票重算
+%% F-5 异常票人工指定并保存 · F-6 批量串行 · F-7 校验与导出
+sequenceDiagram
+  autonumber
+  actor U as 用户
+  participant H as workbench.html
+  participant A as WorkbenchApi(workbench.py)
+  participant AD as Adapter(v5_adapter.py)
+  participant CB as BlockBuilder(workbench_blocks.py)
+  participant CC as CostCalculator(workbench_cost.py)
+  participant EX as Exporter(workbench_export.py)
+  participant D as 领域层（冻结）
+
+  Note over U,D: F-1 载入示例（单入口，不自动重算）
+  U->>H: 点「载入示例」（已有订单则先二次确认）
+  H->>A: POST /api/load_example
+  A->>A: EXAMPLE_QUOTES.loaded=True, excluded=set()
+  A-->>H: orders(64行) / order_count 50 / suppliers(S1,S2,S3) / tags
+  H->>H: S.orders=orders; S.sim=null; S.blocks={}; S.picked.clear()
+  H-->>U: 结果区空态 + toast「请点运行分配模拟」
+
+  Note over U,D: F-2 参数变更（8 类触发点一律不重算）
+  U->>H: 勾选或取消供应商 / 清除某家 / 改起始城市 / 改 α / 上传 / 清空模块 / 改订单 / 载入示例
+  H->>H: markStale()（仅置 S.stale；保留旧结果可见）
+  H-->>U: 顶部黄条「参数已变更…」+ 导出按钮禁用
+
+  Note over U,D: F-3 点运行（唯一生成新方案的路径）
+  U->>H: 点「运行分配模拟」
+  H->>A: POST /api/simulate {params, order_rows, order_segments, order_releases}
+  A->>D: build_ctx 然后 run_scope(sel)
+  D-->>A: result{comparisons, units, dispatch, excluded, rejects, issues}
+  alt 勾选等于全部可见供应商
+    A->>A: _universe = _slim_universe(result)
+  else 只勾选子集
+    A->>D: run_scope(visible) 再跑一次
+    D-->>A: uni
+    A->>A: _universe = _slim_universe(uni)
+  end
+  A->>AD: 逐票 reprice_order_segments(savedSegments)（普通票，失败即跳过）
+  loop 每张已保存的人工放行票
+    A->>AD: reprice_manual_order(result, oid, sid, specs, zone_registry, raw_rows)
+    AD->>AD: zone 到 group 到 band 到 rate 逐段查价（先算后写）
+    AD-->>A: OrderRecalc（写 manual_quote / 合成 line / 补 comparison 壳）
+  end
+  A->>CB: build_order_blocks(result, raw_orders, visible_suppliers)
+  CB-->>A: 50 块（12 列 / anomaly / assign / supplier_options / box_catalog）
+  A->>CC: summarize_costs(result, order_ids, _universe)
+  CC-->>A: CostSummary（best/current/worst + covered/no_plan/blocked + manual_released）
+  A-->>H: result(含 _universe) / order_blocks / cost_summary / order_ids
+  H->>H: S.stale=false; initBlocks(); 渲染 KPI + 12 列块 + 成本卡
+  H-->>U: 方案就绪；已保存的人工调整仍在
+
+  Note over U,D: F-4 普通票改箱型或箱数（即时单票重算）
+  U->>H: 第 9 列换箱型 / 第 10 列改箱数
+  H->>H: 合法性预检（空或非正整数则 blocked，不发请求）; seq++
+  H->>A: POST /api/recalc_order {order_id, segments, base_result}
+  A->>AD: reprice_order_segments(...)
+  AD-->>A: OrderRecalc 或 RecalcRejected（零写入）
+  A->>CC: summarize_costs(result, ids, result._universe)
+  A-->>H: block / cost_summary / other_orders_unchanged
+  H->>H: 丢弃过期响应（recalcSeq）; S.blocks[oid].state=dirty
+  H-->>U: 该块金额与成本卡更新（best/worst 不变）
+
+  Note over U,D: F-5 异常票人工指定 + 保存（R5 核心）
+  U->>H: 在「异常说明」或「修改意见」标签上悬停 0.5s
+  H-->>U: 浮层显示 anomaly.text 与 anomaly.suggestion
+  U->>H: 选供应商 + 可赋值段选箱型 + 填箱数
+  H->>A: POST /api/recalc_order {order_id, supplier_id, manual:true, segments(zone_id), base_result}
+  A->>AD: reprice_manual_order(...)
+  alt 全段有报价
+    AD-->>A: OrderRecalc（manual_quote.released=true, total_amount）
+    A->>CC: summarize_costs（current 计入，best/worst 取自 _universe 不变）
+    A-->>H: block.status=待保存·将计入成本 / cost_summary
+  else 任一段无报价
+    AD-->>A: RecalcRejected(NO_RATE_FOR_BOX, cause=NO_RAIL_PRICE)
+    A-->>H: 422 + 中文 + data.cause（零写入）
+    H-->>U: 该段红框 + 「该线路没有报价」+ 去向
+  end
+  U->>H: 点「保存订单」
+  H->>A: POST /api/save_order {order_id, supplier_id, manual:true, release, base_result}
+  A->>AD: reprice_manual_order(...) 复算一次（幂等）
+  A->>CB: build_one_block(oid)
+  A->>A: _rebuild_dispatch(oid)
+  A->>CC: summarize_costs(...)
+  A-->>H: block.status=人工指定·已计入 / amount / saved_at / cost_summary
+  H->>H: savedRelease=release; state=saved; 该块异常标签不再渲染
+  H-->>U: 标签消失 + 覆盖票数加一 + toast「计入当前方案成本」
+
+  Note over U,D: F-6 批量（多选 → 串行逐票 → 汇总）
+  U->>H: 勾选 N 单（全选 / 反选 / 仅选异常票）+ 选动作
+  H->>H: 过滤跳过项（多温区 / 无方案 / 无箱型 / 已 saved）得到执行清单
+  loop 每票（串行，逐票检查 S.batch.cancel）
+    H->>A: POST /api/recalc_order 或 /api/save_order（单票）
+    A-->>H: 成功 或 失败（code + 中文）
+    H->>H: 进度 toast「正在处理 i/N」; 累计 ok/skip/fail
+  end
+  H-->>U: 汇总条「成功 X；跳过 Y（原因分解）；失败 Z（订单号可点击定位）」
+
+  Note over U,D: F-7 进入校验与导出（异常不再阻断）
+  U->>H: 点「保存方案并进入校验与导出」
+  H->>H: interceptSave()：仅拦截 dirty 与 blocked（v6 四态保留）
+  H-->>U: 校验页：未计入成本的票 N 单（红级 a / 无方案 b / 异常未计入 c）
+  U->>H: 点「导出模拟结果」
+  H->>A: POST /api/export {kind, params, order_rows, order_releases, anomaly_edits:{}}
+  A->>D: simulate(params) 幂等重跑
+  A->>AD: 施加 order_segments 与 order_releases
+  A->>CC: summarize_costs(result, ids, _universe)
+  A->>A: summary_diff(客户端汇总, 服务端) 不一致则 409
+  A->>EX: result_workbook(path, sim, universe)
+  EX-->>A: 5 sheet（sheet3/4 明细按 universe，合计取 best/worst）
+  A-->>H: xlsx 字节

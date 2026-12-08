@@ -1,0 +1,28 @@
+# ---- 构建产物 / 分发包 ----
+share/*.zip
+share/*.zip.sha256
+share/箱型推荐工作台_v8_免安装版/
+share/箱型推荐工作台_v8_分享包/
+
+# ---- 运行期产物 ----
+prototype/output/
+prototype/uploads/
+prototype/__pycache__/
+__pycache__/
+*.py[cod]
+*.pyo
+
+# ---- 本地工具（便携版 Git 等） ----
+.tools/
+
+# ---- 打包中间产物 ----
+build/
+dist/
+*.spec
+
+# ---- 编辑器 / 系统 ----
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

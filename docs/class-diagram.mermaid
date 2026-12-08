@@ -1,0 +1,168 @@
+classDiagram
+    direction LR
+
+    class V5Schema {
+        <<module: prototype/v5_schema.py 新建·单一真源>>
+        +QUOTE_CN_COLUMNS: list[str] (12列中文)
+        +GEO_CN_COLUMNS: list[str] (8列中文)
+        +PV_CN_COLUMNS: list[str] (10列中文)
+        +CAP_CN_COLUMNS: list[str] (5列中文)
+        +ORDER_COLUMNS: list[str] (35列中文)
+        +CN2EN: dict[str, dict[str,str]] (中文优先->内部英文)
+        +EN_ALIAS: dict[str, dict[str,str]] (英文旧表头兜底)
+        +QUOTE_12_EN: list[str] (停用10字段后的内部字段集)
+        +ORDER_TEXT_FIELDS: list[str] (文本列列名, 供导出推导)
+        +ORDER_MERGE_FIELDS: list[str] (订单级列列名, 供合并推导)
+        +ANOMALY_CN: dict[str,str] (原因码->中文自然语言)
+        +DEFAULT_ALPHA: str "0.80"
+        +FIXED_T: str "0.50"
+        +split_backup(raw): BackupSplit (R1-R5)
+        +BACKUP_CASES: list[dict] (7用例)
+        +derive_text_columns(cols): list[int]
+        +derive_merge_cols(n_order, n_extra): list[int]
+        +validate_alpha(v): str
+    }
+
+    class BackupSplit {
+        <<dataclass 新建>>
+        +name: str
+        +contact: str
+        +need_review: bool
+    }
+
+    class V5Adapter {
+        <<module: prototype/v5_adapter.py 新建·适配层纯函数>>
+        +inject_alpha(geo_rows, alpha): list[dict]
+        +compute_effective_volume(geo_rows, alpha): list[dict]
+        +project_cap_rows(cap5, lines, geo_idx, alpha): CapProjection
+        +normalize_quote_rows(rows, headers): list[dict]
+        +reprice_single_order(result, oid, box_id, n, rate_index, cfg): OrderPatch
+        +build_anomaly_rows(result, raw_orders): list[dict]
+        +append_alpha_to_batch(batch, alpha): dict
+    }
+
+    class CapProjection {
+        <<dataclass 新建>>
+        +cap_rows: list[dict] ({project_id,box_id,max_qty,unit})
+        +source_map: dict[str,str] (矩阵参考/体积推算)
+        +hit_count: int
+        +miss_count: int
+    }
+
+    class OrderPatch {
+        <<dataclass 新建>>
+        +order_id: str
+        +amount: str
+        +dispatch_rows: list[dict]
+        +manually_adjusted: bool
+        +saved_at: str
+        +other_orders_unchanged: bool
+    }
+
+    class WorkbenchData {
+        <<module: prototype/workbench_data.py 改造>>
+        +ORDER_COLUMNS: list[str] (代理->V5Schema)
+        +ORDER_EDITABLE: list[str] (全35列)
+        +CN_COLUMNS: dict (代理->V5Schema)
+        +EN_BY_CN: dict (代理->V5Schema)
+        +internalize(kind, rows): list[dict]
+        +with_chinese_rows(kind, rows): list[dict]
+        +write_template(path, kind, rows)
+        +raw_orders_to_lines(rows): list[dict]
+        +sample_orders(): list[dict] (35列)
+        +validate_raw_orders(rows): list[dict]
+        +order_key(row): str
+        +packing_info(proposal): list[dict] (v5结果页弃用,保留兼容)
+        +split_backup(raw): BackupSplit (转调V5Schema)
+    }
+
+    class WorkbenchExport {
+        <<module: prototype/workbench_export.py 改造>>
+        +result_workbook(path, sim) (4 sheet 不变)
+        +appointment_workbook(path, sim, raw_orders) (3 sheet 不变)
+        +_derive_merge_cols(n): list[int] (取消39硬编码)
+        +_derive_text_columns(): list[int] (取消列号33硬编码)
+        +EXTRA_COLS: list[str] (5列)
+    }
+
+    class WorkbenchService {
+        <<module: prototype/workbench.py 改造>>
+        +DATASETS: dict (expected->中文12/8/10/5)
+        +ORDER_META: dict (35列)
+        +state(): dict (defaults含alpha, 不含T输入)
+        +_describe(path, expected, kind): dict
+        +preview(kind, filename): dict
+        +ensure_templates(): void
+        +parse_order(filename, b64): dict (35列双表头兼容)
+        +build_ctx(params): tuple (注入alpha/几何推导/固定T)
+        +simulate(params): dict
+        +save_order(body): dict (新增, 单订单增量重算)
+        +selftest(): dict (29/29 + Backup 7/7)
+        +Handler: BaseHTTPRequestHandler (新增/api/save_order)
+    }
+
+    class RunVolumeSim {
+        <<module: prototype/run_volume_sim.py 领域层·零算法改动>>
+        +load_all(base, quotes, overrides, cfg): dict (入口加quote适配)
+        +run_scope(ctx, scope, suppliers_override): dict (零改动)
+        +verify(ctx, results, t27): list (29断言零改动)
+        +main(): int
+    }
+
+    class VolumeSim {
+        <<module: prototype/volume_sim.py 领域层·零改动>>
+        +build_product_volume_index(rows, issues)
+        +build_box_geo_index(rows, issues) (读volume_threshold_factor)
+        +build_ship_units_v2(...)
+        +choose_boxes_with_volume(...)
+        +capacity_volume_crosscheck(...)
+        +freeze_snapshot_v2(cfg, inputs, ...) (含batch.load_threshold_T)
+        +VolumeRuleConfig
+    }
+
+    class Boxrec {
+        <<module: prototype/boxrec.py 领域层·零改动>>
+        +RuleConfig (load_threshold_T="0.50")
+        +select_boxes(qty, capacities, cfg) (sort_key不变)
+        +build_rate_index(rates, manual, issues) (.get兜底被删字段)
+        +price_unit(...)
+        +build_dispatch(...)
+        +freeze_snapshot(...)
+    }
+
+    class Common {
+        <<module: prototype/common.py 只读基准>>
+        +TEMPLATE_COLUMNS: list[str] (22列英文, 保持不动)
+        +read_table / write_xlsx
+    }
+
+    class WorkbenchUI {
+        <<file: prototype/workbench.html 改造>>
+        +S: State (orders, sim, alpha, overrides, hiddenCols)
+        +simParams(): dict (alpha, 无T)
+        +schedule(): 320ms debounce
+        +orderEditor(): 35列全可编辑
+        +colVisibility(): localStorage
+        +renderResult(): 5列表格 (删除packing)
+        +saveOneOrder(oid): 单订单保存
+        +renderAnomalies(): 中文+需要更改的内容+展开35列
+        +exportFile(kind)
+    }
+
+    V5Schema --> BackupSplit : produces
+    V5Adapter --> V5Schema : reads (单一真源)
+    V5Adapter --> CapProjection : produces
+    V5Adapter --> OrderPatch : produces
+    V5Adapter ..> VolumeSim : 复用geo_idx, 不改其代码
+    WorkbenchData ..> V5Schema : 全部列定义代理
+    WorkbenchExport ..> V5Schema : 列号自动推导
+    WorkbenchService ..> V5Adapter : 调用注入/投影/重算
+    WorkbenchService ..> WorkbenchData : internalize/模板/订单
+    WorkbenchService ..> WorkbenchExport : 导出
+    WorkbenchService ..> RunVolumeSim : load_all/run_scope/selftest
+    RunVolumeSim ..> VolumeSim : 复用纯函数
+    RunVolumeSim ..> Boxrec : 复用纯函数
+    VolumeSim ..> Boxrec : 复用sort_key/rate_index
+    WorkbenchUI ..> WorkbenchService : HTTP /api/*
+    Common ..> RunVolumeSim : TEMPLATE_COLUMNS(22)仅供自检
+    Common ..> Boxrec : 22列英文基准样本

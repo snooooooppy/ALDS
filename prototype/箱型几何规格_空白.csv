@@ -1,0 +1,2 @@
+﻿supplier_id,box_id,box_name,nominal_volume_l,inner_l_mm,inner_w_mm,inner_h_mm,dim_unit,effective_volume_l,volume_threshold_factor,alpha_source,alpha_confirmed_by,alpha_confirmed_at,load_threshold_T,data_version,effective_from,effective_to,source,status,remark
+S1,BX28,28L 保温箱,28,304,304,304,mm,22.48,0.80,供应商书面确认,张QA,2026-10-01,,GEO-2026Q4-V1,2026-10-01,,供应商,生效,示例行，正式填报时请删除
