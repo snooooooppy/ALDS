@@ -28,6 +28,8 @@ def pack(size: Size, items: list[Row], seconds: float) -> tuple[str, list[Row]]:
             maximum_weight_above=i.get("max_above_g") if weighted else None,
         )
     params = ps.OptimizeParameters()
+    params.optimization_mode = ps.OptimizationMode.NotAnytimeSequential
+    params.not_anytime_tree_search_queue_size = 16
     params.verbosity_level = 0
     params.time_limit = seconds
     out = ps.optimize(builder.build(), params)

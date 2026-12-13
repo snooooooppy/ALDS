@@ -10,6 +10,7 @@ from time import monotonic
 from typing import Any
 
 from alds.application.packing_service import failure, solve
+from alds.config.constants import PACKING_CACHE_ENTRIES, PACKING_CACHE_PLACEMENTS
 from alds.domain.packing3d.geometry import Row
 
 
@@ -64,9 +65,9 @@ class Worker:
             if result["status"] == "FEASIBLE":
                 self.cache[key] = result
                 while (
-                    len(self.cache) > 64
+                    len(self.cache) > PACKING_CACHE_ENTRIES
                     or sum(len(b["placements"]) for r in self.cache.values() for b in r["bins"])
-                    > 50000
+                    > PACKING_CACHE_PLACEMENTS
                 ):
                     self.cache.popitem(last=False)
             return result

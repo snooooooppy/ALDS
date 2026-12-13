@@ -3,39 +3,9 @@ import { OrbitControls } from '@react-three/drei';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { BoxGeometry, Color, InstancedMesh, Mesh, Object3D, Plane, Vector3 } from 'three';
 
-type Vec = [number, number, number];
-export type Item = {
-  instance_id: string;
-  supported_by?: string[];
-  sap_code: string;
-  position_mm: Vec;
-  oriented_size_mm: Vec;
-  rotation: string;
-  step: number;
-};
-export type Bin = {
-  bin_id: string;
-  box_type: string;
-  unit_price: string | null;
-  billing_volume_l: string;
-  temperature: string;
-  inner_size_mm: Vec;
-  layouts?: Record<string, { placements: Item[]; metrics: Partial<Bin['metrics']> }>;
-  placements: Item[];
-  checks: Record<string, string>;
-  metrics: {
-    floor_count?: number;
-    floor_ratio?: number;
-    height_mm?: number;
-    offset_mm?: number;
-    center_height_mm?: number;
-    packed_count: number;
-    geometric_utilization: number;
-    effective_utilization: number;
-    center_of_gravity_mm?: Vec;
-    packed_weight_g?: number;
-  };
-};
+import type { PackingBin as Bin, PackingItem as Item } from '@/services/api';
+export type { Bin, Item };
+type Vec = Item['position_mm'];
 type Props = {
   bin: Bin;
   step: number;

@@ -445,6 +445,23 @@ export interface paths {
         patch: operations["save_adjustment_api_v1_simulations__simulation_id__orders__order_id__patch"];
         trace?: never;
     };
+    "/api/v1/simulations/{simulation_id}/orders/{order_id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discard Adjustment */
+        post: operations["discard_adjustment_api_v1_simulations__simulation_id__orders__order_id__discard_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/simulations/{simulation_id}/orders/{order_id}/packing-jobs": {
         parameters: {
             query?: never;
@@ -519,6 +536,11 @@ export interface components {
     schemas: {
         /** AdjustmentRequest */
         AdjustmentRequest: {
+            /**
+             * Draft Id
+             * @default null
+             */
+            draft_id: string | null;
             /** Expected Revision */
             expected_revision: number;
             /**
@@ -545,6 +567,11 @@ export interface components {
         };
         /** BatchItem */
         BatchItem: {
+            /**
+             * Draft Id
+             * @default null
+             */
+            draft_id: string | null;
             /** Expected Revision */
             expected_revision: number;
             /** Order Id */
@@ -608,6 +635,8 @@ export interface components {
         Body_edit_row_api_v1_datasets__kind__rows__index__patch: {
             /** Before */
             before: string[];
+            /** Expected Version */
+            expected_version?: number | null;
             /** Values */
             values: string[];
         };
@@ -707,10 +736,14 @@ export interface components {
             /** Columns */
             columns: string[];
             kind: components["schemas"]["DatasetKind"];
+            /** Page Size */
+            page_size: number;
             /** Rows */
             rows: string[][];
             /** Total */
             total: number;
+            /** Version */
+            version: number;
         };
         /** DatasetStatus */
         DatasetStatus: {
@@ -754,6 +787,13 @@ export interface components {
              * @default false
              */
             sample_mode: boolean;
+        };
+        /** DiscardRequest */
+        DiscardRequest: {
+            /** Draft Id */
+            draft_id: string;
+            /** Expected Revision */
+            expected_revision: number;
         };
         /** ErrorDetail */
         ErrorDetail: {
@@ -817,6 +857,25 @@ export interface components {
             replaced: boolean;
             /** Warnings */
             warnings?: string[];
+        };
+        /** LayoutMetrics */
+        LayoutMetrics: {
+            /** Center Height Mm */
+            center_height_mm?: number;
+            /** Center Of Gravity Mm */
+            center_of_gravity_mm?: [
+                number,
+                number,
+                number
+            ];
+            /** Floor Count */
+            floor_count?: number;
+            /** Floor Ratio */
+            floor_ratio?: number;
+            /** Height Mm */
+            height_mm?: number;
+            /** Offset Mm */
+            offset_mm?: number;
         };
         /** OrderCost */
         OrderCost: {
@@ -926,6 +985,11 @@ export interface components {
              * @default null
              */
             current_amount: string | null;
+            /**
+             * Draft Id
+             * @default null
+             */
+            draft_id: string | null;
             /** Order Id */
             order_id: string;
             /**
@@ -1124,6 +1188,172 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** PackingBinDetail */
+        PackingBinDetail: {
+            /** Billing Volume L */
+            billing_volume_l: string;
+            /** Bin Id */
+            bin_id: string;
+            /** Box Type */
+            box_type: string;
+            /** Checks */
+            checks: {
+                [key: string]: string;
+            };
+            /** Engine */
+            engine: string;
+            /** Inner Size Mm */
+            inner_size_mm: [
+                number,
+                number,
+                number
+            ];
+            /** Layouts */
+            layouts?: {
+                [key: string]: components["schemas"]["PackingLayout"];
+            };
+            metrics: components["schemas"]["PackingMetrics"];
+            /** Placements */
+            placements: components["schemas"]["PackingPlacement"][];
+            /** Revision */
+            revision: number;
+            /** Schema Version */
+            schema_version: string;
+            /** Sequence Mode */
+            sequence_mode: string;
+            /** Temperature */
+            temperature: string;
+            /** Unit Price */
+            unit_price: string | null;
+        };
+        /** PackingBinSummary */
+        PackingBinSummary: {
+            /** Billing Volume L */
+            billing_volume_l: string;
+            /** Bin Id */
+            bin_id: string;
+            /** Box Type */
+            box_type: string;
+            /** Checks */
+            checks: {
+                [key: string]: string;
+            };
+            /** Inner Size Mm */
+            inner_size_mm: [
+                number,
+                number,
+                number
+            ];
+            metrics: components["schemas"]["PackingMetrics"];
+            /** Sequence Mode */
+            sequence_mode: string;
+            /** Temperature */
+            temperature: string;
+            /** Unit Price */
+            unit_price: string | null;
+        };
+        /** PackingJobCreated */
+        PackingJobCreated: {
+            /** Job Id */
+            job_id: string;
+        };
+        /** PackingJobStatus */
+        PackingJobStatus: {
+            /** Elapsed Ms */
+            elapsed_ms: number | null;
+            /** Job Id */
+            job_id: string;
+            /** Message */
+            message: string | null;
+            /** Progress */
+            progress: number;
+            /** Revision */
+            revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "RUNNING" | "DONE" | "ERROR";
+        };
+        /** PackingLayout */
+        PackingLayout: {
+            metrics: components["schemas"]["LayoutMetrics"];
+            /** Placements */
+            placements: components["schemas"]["PackingPlacement"][];
+        };
+        /** PackingMetrics */
+        PackingMetrics: {
+            /** Center Height Mm */
+            center_height_mm?: number;
+            /** Center Of Gravity Mm */
+            center_of_gravity_mm?: [
+                number,
+                number,
+                number
+            ];
+            /** Effective Utilization */
+            effective_utilization: number;
+            /** Floor Count */
+            floor_count?: number;
+            /** Floor Ratio */
+            floor_ratio?: number;
+            /** Geometric Utilization */
+            geometric_utilization: number;
+            /** Height Mm */
+            height_mm?: number;
+            /** Offset Mm */
+            offset_mm?: number;
+            /** Packed Count */
+            packed_count: number;
+            /** Packed Volume L */
+            packed_volume_l: number;
+            /** Packed Weight G */
+            packed_weight_g?: number;
+        };
+        /** PackingPlacement */
+        PackingPlacement: {
+            /** Instance Id */
+            instance_id: string;
+            /** Oriented Size Mm */
+            oriented_size_mm: [
+                number,
+                number,
+                number
+            ];
+            /** Position Mm */
+            position_mm: [
+                number,
+                number,
+                number
+            ];
+            /** Rotation */
+            rotation: string;
+            /** Sap Code */
+            sap_code: string;
+            /** Step */
+            step: number;
+            /** Supported By */
+            supported_by: string[];
+        };
+        /** PackingPlanSummary */
+        PackingPlanSummary: {
+            /** Alternative */
+            alternative?: boolean;
+            /** Amount */
+            amount: string | null;
+            /** Bins */
+            bins: components["schemas"]["PackingBinSummary"][];
+            /** Message */
+            message?: string;
+            /** Plan Id */
+            plan_id: string;
+            /** Selected */
+            selected: boolean;
+            /** Status */
+            status: string;
+            /** Supplier */
+            supplier: string;
+        };
         /** PackingRules */
         PackingRules: {
             /** Boxes */
@@ -1214,6 +1444,11 @@ export interface components {
              */
             editable: boolean;
             /**
+             * Manual Price
+             * @default false
+             */
+            manual_price: boolean;
+            /**
              * Note
              * @default null
              */
@@ -1265,11 +1500,17 @@ export interface components {
             default_origin_city: string;
             /**
              * Mode
-             * @default preview_3d
+             * @default enforce_3d
              * @enum {string}
              */
             mode: "scalar" | "preview_3d" | "shadow_3d" | "enforce_3d";
             rules?: components["schemas"]["PackingRules"];
+            /**
+             * Strategy
+             * @default boxes
+             * @enum {string}
+             */
+            strategy: "boxes" | "cost" | "balanced";
             /** Suppliers */
             suppliers: string[];
         };
@@ -1287,11 +1528,17 @@ export interface components {
             default_origin_city: string;
             /**
              * Mode
-             * @default preview_3d
+             * @default enforce_3d
              * @enum {string}
              */
             mode: "scalar" | "preview_3d" | "shadow_3d" | "enforce_3d";
             rules?: components["schemas"]["PackingRules"];
+            /**
+             * Strategy
+             * @default boxes
+             * @enum {string}
+             */
+            strategy: "boxes" | "cost" | "balanced";
             /** Suppliers */
             suppliers: string[];
         };
@@ -1309,11 +1556,17 @@ export interface components {
             default_origin_city: string;
             /**
              * Mode
-             * @default preview_3d
+             * @default enforce_3d
              * @enum {string}
              */
             mode: "scalar" | "preview_3d" | "shadow_3d" | "enforce_3d";
             rules?: components["schemas"]["PackingRules"];
+            /**
+             * Strategy
+             * @default boxes
+             * @enum {string}
+             */
+            strategy: "boxes" | "cost" | "balanced";
             /** Suppliers */
             suppliers: string[];
         };
@@ -1870,9 +2123,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["PackingJobStatus"];
                 };
             };
             /** @description Validation Error */
@@ -1932,9 +2183,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["PackingPlanSummary"][];
                 };
             };
             /** @description Validation Error */
@@ -1967,9 +2216,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["PackingBinDetail"];
                 };
             };
             /** @description Validation Error */
@@ -2274,6 +2521,42 @@ export interface operations {
             };
         };
     };
+    discard_adjustment_api_v1_simulations__simulation_id__orders__order_id__discard_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                simulation_id: string;
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscardRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdjustmentResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     start_job_api_v1_simulations__simulation_id__orders__order_id__packing_jobs_post: {
         parameters: {
             query: {
@@ -2295,9 +2578,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: string;
-                    };
+                    "application/json": components["schemas"]["PackingJobCreated"];
                 };
             };
             /** @description Validation Error */

@@ -1,12 +1,16 @@
 import { useRef, useState } from 'react';
 import {
   clearDataset,
+  datasetExportUrl,
+  previewDataset,
+  editDataset,
+  getTemperatures,
   importDataset,
   templateUrl,
   type DatasetPreview,
   type DatasetStatus,
 } from '@/services/api';
-import { request } from '@/services/httpClient';
+
 import { Modal } from '@/shared/components/Modal';
 
 type DatasetCardProps = {
@@ -55,10 +59,8 @@ export function DatasetCard({ status, sampleMode, onChanged, notify }: DatasetCa
   const openPreview = async (start = 0) => {
     setBusy(true);
     try {
-      const data = await request<DatasetPreview>(
-        '/api/v1/datasets/' + status.kind + '/preview?offset=' + start,
-      );
-      setZones(await request<string[]>('/api/v1/datasets/temperatures'));
+      const data = await previewDataset(status.kind, start);
+      setZones(await getTemperatures());
       setEdit(null);
       page(start);
       setPreview(data);
@@ -73,13 +75,7 @@ export function DatasetCard({ status, sampleMode, onChanged, notify }: DatasetCa
     if (!edit || !preview) return;
     setBusy(true);
     try {
-      await request('/api/v1/datasets/' + status.kind + '/rows/' + (offset + edit.index), {
-        method: 'PATCH',
-        body: {
-          before: preview.rows[edit.index].slice(0, edit.values.length),
-          values: edit.values,
-        },
-      });
+      await editDataset(preview, edit.index, offset, edit.values);
       await openPreview(offset);
       onChanged();
       notify('已保存，本次模拟已过期', 'success');
@@ -111,7 +107,7 @@ export function DatasetCard({ status, sampleMode, onChanged, notify }: DatasetCa
         {status.label} <span className={`badge${isSample ? ' blue' : ''}`}>{badge}</span>
       </h3>
       <p>
-        {{ quotes: 6, geo: 7, pv: 4, cap: 4 }[status.kind as 'quotes' | 'geo' | 'pv' | 'cap']} 列 ·{' '}
+        {{ quotes: 6, geo: 7, pv: 4, cap: 4 }[status.kind]} 列 ·{' '}
         {status.required ? '必需数据' : '可选数据'} ·{' '}
         {status.loaded
           ? `${status.row_count} 行`
@@ -187,18 +183,18 @@ export function DatasetCard({ status, sampleMode, onChanged, notify }: DatasetCa
             <button
               className="btn sm"
               disabled={!offset || busy || !!edit}
-              onClick={() => void openPreview(offset - 200)}
+              onClick={() => void openPreview(offset - preview.page_size)}
             >
               上一页
             </button>
             <button
               className="btn sm"
-              disabled={offset + 200 >= preview.total || busy || !!edit}
-              onClick={() => void openPreview(offset + 200)}
+              disabled={offset + preview.page_size >= preview.total || busy || !!edit}
+              onClick={() => void openPreview(offset + preview.page_size)}
             >
               下一页
             </button>
-            <a className="btn sm" href={'/api/v1/datasets/' + status.kind + '/export'} download>
+            <a className="btn sm" href={datasetExportUrl(status.kind)} download>
               导出全部
             </a>
           </p>

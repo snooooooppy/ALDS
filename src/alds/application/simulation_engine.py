@@ -12,10 +12,11 @@ from typing import Any
 from alds.adapters.persistence.repositories import DatasetSnapshot
 from alds.application import master_data
 from alds.application import packing_service as packing
-from alds.domain import engine as B
-from alds.domain import master
+from alds.domain import capacity, master, pricing
 from alds.domain import packing as V
 from alds.domain import schema as SCH
+from alds.domain.comparison import build_dispatch
+from alds.domain.selection import proposal_key
 from alds.shared.errors import AppError
 
 Q2 = Decimal("0.01")
@@ -109,7 +110,7 @@ def run_scope(
     rejects: list[Any] = []
     crosscheck: list[Any] = []
     if suppliers_override is None:
-        mode, suppliers = V.resolve_scope(scope, ctx["suppliers"])
+        mode, suppliers = capacity.resolve_scope(scope, ctx["suppliers"])
     else:
         unknown = [supplier for supplier in suppliers_override if supplier not in ctx["suppliers"]]
         if unknown:
@@ -130,22 +131,42 @@ def run_scope(
             "volume_source": "calc",
             "override_reason": "",
         }
-    units, excluded = V.build_ship_units_v2(
+    units, excluded = capacity.build_ship_units_v2(
         ctx["line_rows"], pv, cfg, ctx["region_dict"], issues, ctx["zone_registry"]
     )
     raw = {row["line_no"]: row for row in ctx["line_rows"]}
+    included = {item["line_no"] for unit in units for item in unit["lines"]}
+    missing = [n for n in raw if n not in included]
+    if missing:
+        raise AppError(
+            "ORDER_LINES_EXCLUDED",
+            "以下订单数据行无法参与模拟，请核对城市、温区及产品尺寸：" + "、".join(missing[:10]),
+            422,
+            [{"row": int(n), "field": "order_id", "value": raw[n]["order_id"]} for n in missing],
+        )
+    destinations: dict[str, str] = {}
+    for row in raw.values():
+        oid = row["order_id"]
+        dest = master.city(row["dest_city"])
+        if destinations.setdefault(oid, dest) != dest:
+            raise AppError("DESTINATION_CONFLICT", f"订单 {oid} 包含不同收货城市，请拆票", 422)
+        if oid.count("|") != 2 or "/" in oid or "#" in oid:
+            raise AppError("ORDER_ID_INVALID", f"订单 {oid} 的编号含保留字符 |、/ 或 #", 422)
+    if any(len(unit["unit_id"]) > 128 for unit in units):
+        raise AppError("ORDER_ID_INVALID", "订单与温区组合编号超过 128 个字符", 422)
     for unit in units:
         unit["total_volume_l"] = sum(i["volume_l_per_unit"] * i["qty"] for i in unit["lines"])
         for item in unit["lines"]:
             item["volume_l"] = item["volume_l_per_unit"] * item["qty"]
             row = raw[item["line_no"]]
             item.update(drug_name=row["drug_name"] or item["sap_code"], unit=row["unit"])
-    rate_index = B.build_rate_index(ctx["rates"], [], issues)
+    rate_index = pricing.build_rate_index(ctx["rates"], [], issues)
 
     by_order: dict[str, list[dict[str, Any]]] = {}
     for unit in units:
         by_order.setdefault(unit["order_id"], []).append(unit)
 
+    strategy = ctx.get("strategy", "boxes")
     comparisons: list[dict[str, Any]] = []
     for oid in sorted(by_order):
         order_units = sorted(by_order[oid], key=lambda item: item["unit_id"])
@@ -159,21 +180,37 @@ def run_scope(
                 if not geo:
                     complete = False
                     reasons.append(f"{unit['unit_id']}:NO_ROUTE_PRICE")
-                    continue
+                    # Keep an unpriced packing option for explicit manual release.
+                    geo = {
+                        key: spec
+                        for key, spec in ctx["geo_by_zone"][unit["zone_id"]].items()
+                        if key[0] == supplier_id
+                    }
+                    if not geo:
+                        continue
                 caps = master_data.capacities(ctx, unit, supplier_id, geo)
-                crosscheck.extend(V.capacity_volume_crosscheck(unit, caps, supplier_id, geo, cfg))
+                crosscheck.extend(
+                    capacity.capacity_volume_crosscheck(unit, caps, supplier_id, geo, cfg)
+                )
                 reason = "VOLUME_INFEASIBLE"
                 if ctx.get("mode") == "enforce_3d":
-                    plan, reason = packing.select_verified(ctx, unit, supplier_id, caps, geo)
+                    plan, reason = packing.select_verified(
+                        ctx, unit, supplier_id, caps, geo, rate_index
+                    )
+                elif strategy != "boxes":
+                    plans = packing.ranked_plans(
+                        ctx, unit, supplier_id, caps, geo, rate_index, scalar=True
+                    )
+                    plan = plans[0] if plans else None
                 else:
-                    plan = V.choose_boxes_with_volume(
+                    plan = capacity.choose_boxes_with_volume(
                         unit, caps, supplier_id, geo, cfg, issues, rejects
                     )
                 if plan is None:
                     complete = False
                     reasons.append(f"{unit['unit_id']}:{reason}")
                     continue
-                line = B.price_unit(
+                line = pricing.price_unit(
                     unit, plan, supplier_id, ctx["volume_map"], rate_index, cfg, issues
                 )
                 line["box_options"] = [
@@ -219,19 +256,20 @@ def run_scope(
                     "lines": lines,
                 }
             )
-        if ctx.get("mode") in ("enforce_3d", "shadow_3d"):
+        if ctx.get("mode") == "enforce_3d":
+            # select_verified already checked each frozen segment before pricing.
             for p in proposals:
-                verified = packing.verify_proposal(ctx, order_units, p)
-                p["packing_status"] = verified["status"]
-                if ctx["mode"] == "enforce_3d" and verified["status"] != "FEASIBLE":
-                    p["complete"] = False
-                    p["total_amount"] = None
-                    p["incomplete_reasons"].append(verified["message"])
+                p["packing_status"] = (
+                    "FEASIBLE" if len(p["lines"]) == len(order_units) else "UNKNOWN"
+                )
+        elif ctx.get("mode") == "shadow_3d":
+            for p in proposals:
+                p["packing_status"] = packing.verify_proposal(ctx, order_units, p)["status"]
         eligible = [proposal for proposal in proposals if proposal["complete"]]
         recommended = (
             min(
                 eligible,
-                key=lambda proposal: (Decimal(proposal["total_amount"]), proposal["supplier_id"]),
+                key=lambda proposal: proposal_key(proposal, strategy),
             )["supplier_id"]
             if eligible
             else None
@@ -251,7 +289,7 @@ def run_scope(
 
     dispatch: list[dict[str, Any]] = []
     for comparison in comparisons:
-        dispatch.extend(B.build_dispatch(comparison, cfg))
+        dispatch.extend(build_dispatch(comparison, cfg))
 
     inputs = {
         "product_volume": ctx["pv_rows"],
@@ -262,6 +300,7 @@ def run_scope(
         "rates": ctx["rates"],
         "scope": scope,
         "mode": ctx.get("mode"),
+        "strategy": strategy,
         "rules": ctx.get("rules"),
     }
     geo = {

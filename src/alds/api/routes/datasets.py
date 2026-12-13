@@ -5,7 +5,7 @@ from __future__ import annotations
 from io import BytesIO
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 
 from alds.api.dependencies import get_dataset_service, get_order_session
@@ -84,7 +84,12 @@ def preview_dataset(
 ) -> DatasetPreview:
     result = service.preview(kind, offset)
     return DatasetPreview(
-        kind=result.kind, columns=result.columns, rows=result.rows, total=result.total
+        kind=result.kind,
+        version=result.version,
+        page_size=result.page_size,
+        columns=result.columns,
+        rows=result.rows,
+        total=result.total,
     )
 
 
@@ -116,9 +121,10 @@ def edit_row(
     index: int,
     before: list[str],
     values: list[str],
+    expected_version: int | None = Body(default=None, ge=1),
     service: DatasetService = Depends(get_dataset_service),
 ) -> None:
-    service.edit(kind, index, before, values)
+    service.edit(kind, index, before, values, expected_version)
 
 
 @router.get("/datasets/{kind}/export")

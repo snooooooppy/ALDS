@@ -1,5 +1,6 @@
 import { ApiError, parseErrorPayload, toApiError } from '@/services/apiError';
 
+export const API_PREFIX = '/api/v1';
 export const DEFAULT_TIMEOUT_MS = 15_000;
 export const LONG_TIMEOUT_MS = 120_000;
 
@@ -17,11 +18,11 @@ const SAFE_METHODS = new Set<string>(['GET', 'HEAD', 'OPTIONS']);
 
 let sessionToken: string | null = null;
 
-async function fetchSessionToken(): Promise<string> {
+async function fetchSessionToken(signal: AbortSignal): Promise<string> {
   if (sessionToken !== null) {
     return sessionToken;
   }
-  const response = await fetch('/api/v1/session', { credentials: 'same-origin' });
+  const response = await fetch(API_PREFIX + '/session', { signal, credentials: 'same-origin' });
   if (!response.ok) {
     throw new ApiError({
       code: 'SESSION_UNAVAILABLE',
@@ -29,8 +30,17 @@ async function fetchSessionToken(): Promise<string> {
       status: response.status,
     });
   }
-  const data = (await response.json()) as { token?: unknown };
-  sessionToken = typeof data.token === 'string' ? data.token : '';
+  const data: unknown = await response.json();
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    !('token' in data) ||
+    typeof data.token !== 'string' ||
+    !data.token
+  ) {
+    throw new ApiError({ code: 'SESSION_UNAVAILABLE', message: '本机会话令牌格式错误' });
+  }
+  sessionToken = data.token;
   return sessionToken;
 }
 
@@ -55,7 +65,6 @@ async function execute<T>(
 
   const controller = new AbortController();
   let timedOut = false;
-  const token = SAFE_METHODS.has(method) ? null : await fetchSessionToken();
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
@@ -68,6 +77,7 @@ async function execute<T>(
   }
 
   try {
+    const token = SAFE_METHODS.has(method) ? null : await fetchSessionToken(controller.signal);
     const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
     const response = await fetch(path, {
       method,

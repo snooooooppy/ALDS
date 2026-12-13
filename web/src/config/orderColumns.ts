@@ -1,5 +1,6 @@
+import type { OrderRow } from '@/services/api';
 export type OrderColumn = {
-  key: string;
+  key: keyof OrderRow;
   label: string;
 };
 
@@ -41,23 +42,6 @@ export const ORDER_COLUMNS: readonly OrderColumn[] = [
   { key: 'parent_record', label: '父记录' },
 ] as const;
 
-export const ORDER_LABELS: Record<string, string> = Object.fromEntries(
-  ORDER_COLUMNS.map((column) => [column.key, column.label]),
-);
-
-export const KEY_ORDER_COLUMNS = [
-  'plan_id',
-  'center_id',
-  'center_sap',
-  'drug_sap',
-  'drug_name',
-  'zone_raw',
-  'qty',
-  'hospital_city',
-] as const;
-
-export function orderKey(row: Record<string, unknown>): string {
-  return ['plan_id', 'center_id', 'center_sap']
-    .map((key) => String(row[key] ?? '').trim())
-    .join('|');
+export function orderKey(row: OrderRow): string {
+  return [row.plan_id, row.center_id, row.center_sap].map((key) => key.trim()).join('|');
 }

@@ -122,3 +122,35 @@ def test_weighted_preview_uses_real_weights_and_rejects_excess_offset() -> None:
     for variant in result["layouts"].values():
         assert variant["metrics"]["center_of_gravity_mm"] == [50, 50, 10]
         assert variant["metrics"]["floor_count"] == 2
+
+
+def test_center_repeated_items_before_rejecting_offset(monkeypatch: pytest.MonkeyPatch) -> None:
+    from alds.application import packing_service
+
+    monkeypatch.setattr(
+        packing_service,
+        "pack",
+        lambda *_: ("FEASIBLE", [dict(type=0, pos=(x, 0, 0), rotation="XYZ") for x in (0, 2000)]),
+    )
+    req: Row = dict(
+        bins=[dict(box_type="B", size=(10000, 10000, 10000), limits={}, rule={"max_offset_mm": 0})],
+        items=[
+            dict(
+                size=(2000, 2000, 2000),
+                rotations=["XYZ"],
+                qty=2,
+                line="1",
+                sap_code="SKU",
+                weight_g=100,
+            )
+        ],
+        alpha="1",
+        temperature="2-8℃",
+    )
+    answer = solve(req)
+    assert answer["status"] == "FEASIBLE"
+    box = answer["bins"][0]
+    assert box["metrics"]["center_of_gravity_mm"] == [50, 50, 10]
+    assert box["placements"][0]["position_mm"] == [30, 40, 0]
+    req["bins"][0]["size"] = (10001, 10000, 10000)
+    assert solve(req)["status"] == "VALIDATION_FAILED"

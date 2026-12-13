@@ -186,3 +186,23 @@ def test_current_upload_fixtures_end_to_end(client: TestClient) -> None:
     assert len(result.json()["orders"]) == 50
     sid = result.json()["simulation_id"]
     assert client.post(f"/api/v1/simulations/{sid}/commit").json()["valid"]
+
+
+def test_stale_version_rejected_even_for_an_unchanged_row(client: TestClient) -> None:
+    base = "/api/v1/datasets/pv"
+    client.post(base + "/import", files=_upload("data.csv", PV))
+    preview = client.get(base + "/preview").json()
+    for index in (0, 1):
+        before = preview["rows"][index][:4]
+        response = client.patch(
+            base + f"/rows/{index}",
+            json={
+                "before": before,
+                "values": before[:-1] + ["88"],
+                "expected_version": preview["version"],
+            },
+        )
+        assert response.status_code == (204 if index == 0 else 409)
+    latest = client.get(base + "/preview").json()
+    assert latest["rows"][0][3] == "88"
+    assert latest["rows"][1] == preview["rows"][1]

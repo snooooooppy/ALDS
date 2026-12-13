@@ -4,20 +4,32 @@ from __future__ import annotations
 
 import argparse
 import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
-from alds.bootstrap.runtime_paths import RuntimePaths
+from alds.config.settings import Settings
 
 
 def backup_database(source: Path, backup_dir: Path, keep: int = 14) -> Path:
     if not source.exists():
         raise FileNotFoundError(f"数据库不存在：{source}")
+    if keep < 1:
+        raise ValueError("至少保留一份备份")
     backup_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     target = backup_dir / f"alds-{stamp}.db"
-    with sqlite3.connect(source) as src, sqlite3.connect(target) as dst:
-        src.backup(dst)
+    with NamedTemporaryFile(dir=backup_dir, suffix=".tmp", delete=False) as tmp:
+        pending = Path(tmp.name)
+    try:
+        with closing(sqlite3.connect(source)) as src, closing(sqlite3.connect(pending)) as dst:
+            src.backup(dst)
+            if dst.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                raise sqlite3.DatabaseError("备份完整性校验失败")
+        pending.replace(target)
+    finally:
+        pending.unlink(missing_ok=True)
     _prune(backup_dir, keep)
     return target
 
@@ -33,7 +45,7 @@ def restore_database(backup: Path, target: Path) -> Path:
 
 def _prune(backup_dir: Path, keep: int) -> None:
     files = sorted(backup_dir.glob("alds-*.db"))
-    for old in files[:-keep] if keep > 0 else files:
+    for old in files[:-keep]:
         old.unlink(missing_ok=True)
 
 
@@ -42,7 +54,7 @@ def main() -> None:
     parser.add_argument("--restore", type=Path, default=None, help="从指定备份文件恢复")
     args = parser.parse_args()
 
-    paths = RuntimePaths.resolve()
+    paths = Settings.from_env().paths
     paths.ensure()
     if args.restore is not None:
         print(restore_database(args.restore, paths.database_path))

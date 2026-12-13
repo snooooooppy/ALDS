@@ -7,6 +7,8 @@ from typing import Any
 from uuid import uuid4
 
 from alds.application.packing_service import alternatives, verify_proposal
+from alds.config.constants import PACKING_JOB_LIMIT, PACKING_SEARCH_SECONDS
+from alds.domain.packing3d.layouts import preview_layouts
 from alds.shared.errors import AppError
 
 Row = dict[str, Any]
@@ -27,9 +29,13 @@ class PackingJobs:
                 raise AppError("ORDER_NOT_FOUND", "未找到订单", 404)
             if session.parameters.mode == "scalar":
                 raise AppError("SCALAR", "请启用三维预览", 422)
-            if session.expired or session.revisions.get(oid, 0) != revision:
+            if (
+                oid in session.pending
+                or session.expired
+                or session.revisions.get(oid, 0) != revision
+            ):
                 raise AppError("STALE_JOB", "订单已更新，请刷新", 409)
-            while len(self.jobs) >= 12:
+            while len(self.jobs) >= PACKING_JOB_LIMIT:
                 key = next((k for k, j in self.jobs.items() if j["status"] != "RUNNING"), None)
                 if not key:
                     raise AppError("BUSY", "预览任务已满", 429)
@@ -81,7 +87,11 @@ class PackingJobs:
                 ):
                     break
                 for alt in alternatives(session.context, units, proposal, session.rate_index):
-                    if feasible >= 3 or job["cancel"].is_set() or monotonic() - start > 10:
+                    if (
+                        feasible >= 3
+                        or job["cancel"].is_set()
+                        or monotonic() - start > PACKING_SEARCH_SECONDS
+                    ):
                         break
                     check = verify_proposal(session.context, units, alt, 2, job["cancel"])
                     if not check["bins"]:
@@ -108,10 +118,45 @@ class PackingJobs:
             if not job:
                 raise AppError("NOT_FOUND", "预览已释放，请重新计算", 404)
             s = job["session"]
-            if s.expired or s.revisions.get(job["oid"], 0) != job["revision"]:
+            if (
+                job["oid"] in s.pending
+                or s.expired
+                or s.revisions.get(job["oid"], 0) != job["revision"]
+            ):
                 job["cancel"].set()
                 raise AppError("STALE_JOB", "方案已过期，请重新计算", 409)
             return job
+
+    def status(self, jid: str) -> Row:
+        job = self.get(jid)
+        return {
+            k: job.get(k)
+            for k in ("job_id", "revision", "status", "message", "progress", "elapsed_ms")
+        }
+
+    def plans(self, jid: str) -> list[Row]:
+        return [
+            {
+                **plan,
+                "bins": [{k: v for k, v in b.items() if k != "placements"} for b in plan["bins"]],
+            }
+            for plan in self.get(jid)["plans"]
+        ]
+
+    def bin_detail(self, jid: str, plan_id: str, bin_id: str) -> Row:
+        job = self.get(jid)
+        for plan in job["plans"]:
+            if plan["plan_id"] != plan_id:
+                continue
+            for box in plan["bins"]:
+                if box["bin_id"] == bin_id:
+                    return {
+                        **box,
+                        **preview_layouts(box, plan["supplier"], job["session"].context["rules"]),
+                        "revision": job["revision"],
+                        "schema_version": "1.0",
+                    }
+        raise AppError("BIN_NOT_FOUND", "箱体不存在", 404)
 
     def cancel(self, jid: str) -> None:
         with self.lock:

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from alds.adapters.persistence.models import DatasetVersion, Preference
 from alds.domain.master import FIELDS
+from alds.shared.errors import AppError
 
 
 @dataclass(frozen=True)
@@ -77,6 +78,8 @@ class DatasetRepository:
         source_file: str,
         columns: Sequence[str],
         rows: Sequence[Mapping[str, str]],
+        *,
+        expected_version: int | None = None,
     ) -> DatasetSnapshot:
         payload = [dict(row) for row in rows]
         rows_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
@@ -84,9 +87,13 @@ class DatasetRepository:
         created_at = datetime.now(UTC).isoformat()
 
         with self._session_factory() as session, session.begin():
+            # Serialize the version check and INSERT, including concurrent imports.
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
             latest = session.scalar(
                 select(func.max(DatasetVersion.version)).where(DatasetVersion.kind == kind)
             )
+            if expected_version is not None and latest != expected_version:
+                raise AppError("STALE_DATA", "数据版本已变化，请刷新后重试", 409)
             record = DatasetVersion(
                 kind=kind,
                 version=int(latest or 0) + 1,

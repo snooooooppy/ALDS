@@ -86,13 +86,20 @@ def capacities(
     ctx: dict[str, Any], unit: dict[str, Any], sid: str, geo: dict[Any, Any]
 ) -> dict[str, int]:
     result = {}
-    codes = {line["sap_code"] for line in unit["lines"]}
+    quantities: dict[str, int] = defaultdict(int)
+    for line in unit["lines"]:
+        quantities[line["sap_code"]] += line["qty"]
     for (supplier, box), g in geo.items():
         if supplier != sid:
             continue
         qty = int(g["usable_volume_l"] // Decimal(unit["v_max"]))
-        if len(codes) == 1:
-            qty = min(qty, ctx["limits"].get((sid, box, unit["lines"][0]["sap_code"]), qty))
+        # Scalar plans use a conservative capacity at the shipment's SKU proportions.
+        # Native search checks exact allocations instead.
+        if len(quantities) == 1 or ctx.get("mode") != "enforce_3d":
+            for sap, count in quantities.items():
+                limit = ctx["limits"].get((sid, box, sap))
+                if limit is not None:
+                    qty = min(qty, limit * unit["qty"] // count)
         if qty > 0:
             result[box] = qty
     return result

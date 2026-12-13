@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { strategies } from '@/modules/simulation-results/strategies';
+import { BatchToolbar } from '@/modules/simulation-results/BatchToolbar';
+import { proposalOf, segmentsOf, rowsOf } from '@/modules/simulation-results/selectors';
+import { useEffect, useMemo, useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PackingViewer from '@/modules/packing/PackingViewer';
 import { PreviewBoundary } from '@/modules/packing/PreviewBoundary';
 import { AdjustmentDialog } from '@/modules/simulation-results/AdjustmentDialog';
 import {
-  batchOperation,
   getSimulation,
+  discardAdjustment,
   previewAdjustment,
   saveAdjustment,
   type AdjustmentResult,
-  type BatchItem,
   type BatchResult,
   type OrderResult,
   type SegmentAdjustment,
@@ -23,66 +25,6 @@ import { useToast } from '@/shared/hooks/useToast';
 
 const COLUMN_WIDTHS = [44, 84, 68, 108, 152, 68, 84, 88, 84, 52, 72, 104];
 
-function proposalOf(order: OrderResult) {
-  return order.proposals.find((proposal) => proposal.supplier_id === order.selected_supplier_id);
-}
-
-function segmentsOf(order: OrderResult): SegmentAdjustment[] {
-  return (proposalOf(order)?.segments ?? []).map((segment) => ({
-    unit_id: segment.unit_id,
-    box_id: segment.box_id,
-    box_count: segment.box_count,
-    unit_price: null,
-  }));
-}
-
-function rowsOf(order: OrderResult) {
-  if ((order.rows ?? []).length > 0) {
-    return order.rows;
-  }
-  const segments = proposalOf(order)?.segments ?? [];
-  if (segments.length === 0) {
-    return [
-      {
-        row_start: 1,
-        row_span: 1,
-        unit_id: order.order_id,
-        sap_code: '',
-        drug_name: '',
-        zone_label: '',
-        qty: '',
-      },
-    ];
-  }
-  return segments.map((segment, index) => ({
-    row_start: index + 1,
-    row_span: 1,
-    unit_id: segment.unit_id,
-    sap_code: '',
-    drug_name: '',
-    zone_label: segment.zone_label || segment.zone_id || '',
-    qty: '',
-  }));
-}
-
-function boxesForZone(orders: OrderResult[], zone: string): string[] {
-  const boxes = new Set<string>();
-  for (const order of orders) {
-    for (const segment of proposalOf(order)?.segments ?? []) {
-      if (zone && segment.zone_id !== zone) {
-        continue;
-      }
-      for (const option of segment.box_options ?? []) {
-        boxes.add(option.box_id);
-      }
-      if (segment.box_id && !segment.box_id.includes(',')) {
-        boxes.add(segment.box_id);
-      }
-    }
-  }
-  return [...boxes].sort();
-}
-
 export function SimulationResultsPage() {
   const navigate = useNavigate();
   const store = useWorkbenchStore();
@@ -91,20 +33,16 @@ export function SimulationResultsPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [view, setView] = useState<OrderResult | null>(null);
   const [adjusting, setAdjusting] = useState<OrderResult | null>(null);
-  const [batchSupplier, setBatchSupplier] = useState('');
-  const [batchZone, setBatchZone] = useState('');
-  const [batchBox, setBatchBox] = useState('');
-  const [batchQtyZone, setBatchQtyZone] = useState('');
-  const [batchQty, setBatchQty] = useState('1');
-  const [report, setReport] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const batchAbort = useRef<AbortController | null>(null);
-  const sequences = useRef<Record<string, number>>({});
-  const simulationId = store.simulationId;
-  const pendingOrders = store.pendingOrders;
 
-  const load = async () => {
+  const simulationId = store.simulationId;
+  const pendingOrders = useMemo(
+    () => simulation?.orders.filter((o) => o.draft_id).map((o) => o.order_id) ?? [],
+    [simulation],
+  );
+
+  const load = useCallback(async () => {
     if (!simulationId) {
       return;
     }
@@ -114,12 +52,11 @@ export function SimulationResultsPage() {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     }
-  };
+  }, [simulationId]);
 
   useEffect(() => {
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [simulationId]);
+  }, [load]);
 
   useEffect(() => {
     const first = pendingOrders[0];
@@ -136,34 +73,6 @@ export function SimulationResultsPage() {
   }, [pendingOrders, simulation]);
 
   const orders = useMemo(() => simulation?.orders ?? [], [simulation]);
-  const zones = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const order of orders) {
-      for (const segment of proposalOf(order)?.segments ?? []) {
-        if (segment.zone_id) {
-          map.set(segment.zone_id, segment.zone_label || segment.zone_id);
-        }
-      }
-    }
-    return [...map.entries()].map(([zone_id, label]) => ({ zone_id, label }));
-  }, [orders]);
-  const batchBoxes = useMemo(() => boxesForZone(orders, batchZone), [orders, batchZone]);
-  const supplierOptions = useMemo(
-    () =>
-      [
-        ...new Set(orders.flatMap((order) => order.proposals.map((item) => item.supplier_id))),
-      ].sort(),
-    [orders],
-  );
-
-  useEffect(() => {
-    if (batchBox && !batchBoxes.includes(batchBox)) {
-      setBatchBox(batchBoxes[0] ?? '');
-    } else if (!batchBox && batchBoxes.length > 0) {
-      setBatchBox(batchBoxes[0]);
-    }
-  }, [batchBoxes, batchBox]);
-
   if (!simulationId) {
     return (
       <section>
@@ -231,7 +140,7 @@ export function SimulationResultsPage() {
   const applyBatchResult = (result: BatchResult) => {
     const items = result.items ?? [];
     const updated = new Map(
-      items.filter((item) => item.order).map((item) => [item.order_id, item.order as OrderResult]),
+      items.flatMap((item) => (item.order ? [[item.order_id, item.order] as const] : [])),
     );
     setSimulation((current) =>
       current
@@ -243,28 +152,6 @@ export function SimulationResultsPage() {
           }
         : current,
     );
-    for (const item of items) {
-      if (item.status === 'applied') {
-        store.setPending(item.order_id, true);
-      } else if (item.status === 'saved') {
-        store.setPending(item.order_id, false);
-      }
-    }
-    const failed = items.filter((item) => item.status === 'failed');
-    const label =
-      result.mode === 'save'
-        ? `成功 ${result.succeeded} 单，失败 ${result.failed} 单，跳过 ${result.skipped} 单`
-        : `成功 ${result.succeeded} 单，失败 ${result.failed} 单，跳过 ${result.skipped} 单`;
-    setReport(
-      label +
-        (failed.length
-          ? `（失败：${failed
-              .slice(0, 3)
-              .map((item) => item.order_id)
-              .join('、')}）`
-          : ''),
-    );
-    showToast(label, result.failed > 0 ? 'error' : 'success');
   };
 
   const segmentsFor = (order: OrderResult, mutate?: (segments: SegmentAdjustment[]) => void) => {
@@ -274,20 +161,18 @@ export function SimulationResultsPage() {
   };
 
   const previewOrder = async (order: OrderResult, segments: SegmentAdjustment[]) => {
-    const seq = (sequences.current[order.order_id] ?? 0) + 1;
-    sequences.current[order.order_id] = seq;
+    setBusy(true);
     try {
       const result = await previewAdjustment(simulationId, order.order_id, {
         segments,
         expected_revision: order.revision,
+        draft_id: order.draft_id,
       });
-      if (sequences.current[order.order_id] !== seq) {
-        return;
-      }
       updateFromAdjustment(result);
-      store.setPending(order.order_id, true);
     } catch (caught) {
       showToast(caught instanceof Error ? caught.message : String(caught), 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -316,15 +201,33 @@ export function SimulationResultsPage() {
     void previewOrder(order, segments);
   };
 
+  const discardOrder = async (order: OrderResult) => {
+    if (!order.draft_id) return;
+    setBusy(true);
+    try {
+      updateFromAdjustment(
+        await discardAdjustment(simulationId, order.order_id, {
+          expected_revision: order.revision,
+          draft_id: order.draft_id,
+        }),
+      );
+      showToast('已恢复本票上次保存的方案', 'success');
+    } catch (caught) {
+      showToast(caught instanceof Error ? caught.message : String(caught), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const saveOrder = async (order: OrderResult) => {
     setBusy(true);
     try {
       const result = await saveAdjustment(simulationId, order.order_id, {
-        segments: segmentsOf(order),
+        segments: [],
         expected_revision: order.revision,
+        draft_id: order.draft_id,
       });
       updateFromAdjustment(result);
-      store.setPending(order.order_id, false);
       showToast(`订单 ${order.plan_no || order.order_id} 已保存`, 'success');
     } catch (caught) {
       showToast(caught instanceof Error ? caught.message : String(caught), 'error');
@@ -337,126 +240,21 @@ export function SimulationResultsPage() {
     if (!supplierId || supplierId === order.selected_supplier_id) {
       return;
     }
+    setBusy(true);
     try {
       const result = await saveAdjustment(simulationId, order.order_id, {
         segments: [],
         supplier_id: supplierId,
         expected_revision: order.revision,
+        draft_id: order.draft_id,
       });
       updateFromAdjustment(result);
-      store.setPending(order.order_id, false);
-      showToast('已切换供应商，该票原人工调整已重置', 'success');
-    } catch (caught) {
-      showToast(caught instanceof Error ? caught.message : String(caught), 'error');
-    }
-  };
-
-  const batchTargets = () => orders.filter((order) => selectedIds.includes(order.order_id));
-
-  const buildSegments = (order: OrderResult, mode: 'box' | 'qty', zone: string) => {
-    const targets = (proposalOf(order)?.segments ?? []).filter(
-      (segment) =>
-        segment.editable &&
-        !(segment.box_id ?? '').includes(',') &&
-        (!zone || segment.zone_id === zone),
-    );
-    if (targets.length === 0) {
-      return null;
-    }
-    return targets.map((segment) => ({
-      unit_id: segment.unit_id,
-      box_id: mode === 'box' ? batchBox : segment.box_id,
-      box_count: mode === 'qty' ? Number(batchQty) : segment.box_count,
-      unit_price: null,
-    }));
-  };
-
-  const runBatchApply = async (mode: 'sup' | 'box' | 'qty') => {
-    const targets = batchTargets();
-    if (targets.length === 0) {
-      showToast('请先勾选要批量处理的订单', 'error');
-      return;
-    }
-    if (mode === 'sup' && !batchSupplier) {
-      showToast('请选择要批量切换的供应商', 'error');
-      return;
-    }
-    if (mode === 'box' && !batchBox) {
-      showToast('请选择要批量应用的箱型', 'error');
-      return;
-    }
-    if (mode === 'qty' && (!Number.isInteger(Number(batchQty)) || Number(batchQty) <= 0)) {
-      showToast('批量箱数必须是正整数', 'error');
-      return;
-    }
-    let items: BatchItem[] = [];
-    if (mode === 'sup') {
-      items = targets.map((order) => ({
-        order_id: order.order_id,
-        segments: [],
-        supplier_id: batchSupplier,
-        expected_revision: order.revision,
-      }));
-    } else {
-      for (const order of targets) {
-        const segments = buildSegments(order, mode, mode === 'qty' ? batchQtyZone : batchZone);
-        if (segments) {
-          items.push({
-            order_id: order.order_id,
-            segments,
-            supplier_id: null,
-            expected_revision: order.revision,
-          });
-        }
-      }
-    }
-    if (items.length === 0) {
-      showToast('所选订单没有可批量处理的温区段', 'error');
-      return;
-    }
-    setBusy(true);
-    const controller = new AbortController();
-    batchAbort.current = controller;
-    try {
-      const result = await batchOperation(simulationId, 'apply', items, controller.signal);
-      applyBatchResult(result);
+      showToast('已切换供应商并保存该票', 'success');
     } catch (caught) {
       showToast(caught instanceof Error ? caught.message : String(caught), 'error');
     } finally {
       setBusy(false);
-      batchAbort.current = null;
     }
-  };
-
-  const runBatchSave = async () => {
-    const targets = batchTargets().filter((order) => pendingOrders.includes(order.order_id));
-    if (targets.length === 0) {
-      showToast('所选订单没有需要保存的改动', 'error');
-      return;
-    }
-    const items: BatchItem[] = targets.map((order) => ({
-      order_id: order.order_id,
-      segments: segmentsOf(order),
-      supplier_id: null,
-      expected_revision: order.revision,
-    }));
-    setBusy(true);
-    const controller = new AbortController();
-    batchAbort.current = controller;
-    try {
-      const result = await batchOperation(simulationId, 'save', items, controller.signal);
-      applyBatchResult(result);
-    } catch (caught) {
-      showToast(caught instanceof Error ? caught.message : String(caught), 'error');
-    } finally {
-      setBusy(false);
-      batchAbort.current = null;
-    }
-  };
-
-  const abortBatch = () => {
-    batchAbort.current?.abort();
-    setReport('已请求中止，当前票完成后停止');
   };
 
   const savePlanAndGo = async () => {
@@ -465,13 +263,12 @@ export function SimulationResultsPage() {
     try {
       for (const order of targets) {
         const result = await saveAdjustment(simulationId, order.order_id, {
-          segments: segmentsOf(order),
+          segments: [],
           expected_revision: order.revision,
+          draft_id: order.draft_id,
         });
         updateFromAdjustment(result);
-        store.setPending(order.order_id, false);
       }
-      store.clearAllPending();
       navigate('/validation-export');
     } catch (caught) {
       showToast(caught instanceof Error ? caught.message : String(caught), 'error');
@@ -480,16 +277,6 @@ export function SimulationResultsPage() {
     }
   };
 
-  const selectAll = () => setSelectedIds(orders.map((order) => order.order_id));
-  const invert = () =>
-    setSelectedIds(orders.map((order) => order.order_id).filter((id) => !selectedIds.includes(id)));
-  const selectAnomalies = () =>
-    setSelectedIds(
-      orders
-        .filter((order) => !order.status.complete && !order.status.manual_released)
-        .map((order) => order.order_id),
-    );
-
   const cost = simulation.cost_summary;
   const units = orders.reduce((n, order) => n + (proposalOf(order)?.segments.length ?? 0), 0);
   const complete = orders.filter((order) => order.status.complete).length;
@@ -497,7 +284,8 @@ export function SimulationResultsPage() {
   const blocked = orders.filter((order) => order.status.kind === 'bad').length;
   const other = orders.length - complete - manual - blocked;
   const comparable = cost.comparable !== false;
-  const gapText = comparable ? cost.gap : '无可比方案';
+  const sameOrders = (cost.orders ?? []).every((o) => (o.current == null) === (o.best == null));
+  const gapText = !comparable ? '无可比方案' : sameOrders ? cost.gap : '覆盖订单不同，不可直接比较';
   const pendingNames = pendingOrders
     .map((oid) => orders.find((order) => order.order_id === oid))
     .filter((order): order is OrderResult => Boolean(order));
@@ -541,6 +329,14 @@ export function SimulationResultsPage() {
           <span className="pill">供应商 {simulation.parameters.suppliers.join('、')}</span>
           <span className="pill blue">α：{simulation.parameters.alpha}</span>
           {simulation.expired ? <span className="pill">结果已过期</span> : null}
+          <span className="pill" title={strategies[simulation.parameters.strategy].hint}>
+            {strategies[simulation.parameters.strategy].name}
+          </span>
+          {simulation.parameters.mode === 'enforce_3d' ? (
+            <span className="pill blue">三维强校验</span>
+          ) : (
+            <span className="pill">未启用三维强校验</span>
+          )}
           {simulation.committed ? <span className="pill blue">已提交</span> : null}
           <button type="button" className="btn sm" onClick={() => navigate('/validation-export')}>
             校验与导出
@@ -587,114 +383,16 @@ export function SimulationResultsPage() {
           列；改「推荐箱型」或「箱数」后金额立即重算，再点「保存订单」逐单保存。异常票点「人工指定」逐温区处理。批量操作：先勾选，再在工具条里改，最后「批量保存」。
         </p>
 
-        <div id="batchBar">
-          <div className="bbrow">
-            <b>
-              已选 {selectedIds.length} / 共 {orders.length} 单
-            </b>
-            <button type="button" className="btn sm" onClick={selectAll}>
-              全选
-            </button>
-            <button type="button" className="btn sm" onClick={invert}>
-              反选
-            </button>
-            <button type="button" className="btn sm" onClick={selectAnomalies}>
-              仅选异常票
-            </button>
-            <button type="button" className="btn sm" onClick={() => setSelectedIds([])}>
-              清空选择
-            </button>
-            <button
-              type="button"
-              className="btn primary sm"
-              disabled={busy}
-              onClick={() => void runBatchSave()}
-            >
-              批量保存
-            </button>
-            <button type="button" className="btn sm" disabled={!busy} onClick={abortBatch}>
-              中止
-            </button>
-            <span className="muted">
-              勾选订单后可批量修改；「应用」只计算，点「批量保存」才写入。
-            </span>
-          </div>
-          <div className="bbrow">
-            <span>批量供应商</span>
-            <select
-              value={batchSupplier}
-              onChange={(event) => setBatchSupplier(event.target.value)}
-            >
-              <option value="">请选择…</option>
-              {supplierOptions.map((supplier) => (
-                <option key={supplier} value={supplier}>
-                  {supplier}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="btn sm"
-              disabled={busy}
-              onClick={() => void runBatchApply('sup')}
-            >
-              应用
-            </button>
-            <span className="bbsep" />
-            <span>批量箱型</span>
-            <select value={batchZone} onChange={(event) => setBatchZone(event.target.value)}>
-              <option value="">全部温区</option>
-              {zones.map((zone) => (
-                <option key={zone.zone_id} value={zone.zone_id}>
-                  {zone.label}
-                </option>
-              ))}
-            </select>
-            <select value={batchBox} onChange={(event) => setBatchBox(event.target.value)}>
-              {batchBoxes.length === 0 ? <option value="">（无候选箱型）</option> : null}
-              {batchBoxes.map((box) => (
-                <option key={box} value={box}>
-                  {box}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="btn sm"
-              disabled={busy}
-              onClick={() => void runBatchApply('box')}
-            >
-              应用
-            </button>
-            <span className="bbsep" />
-            <span>批量箱数</span>
-            <select value={batchQtyZone} onChange={(event) => setBatchQtyZone(event.target.value)}>
-              <option value="">全部温区</option>
-              {zones.map((zone) => (
-                <option key={zone.zone_id} value={zone.zone_id}>
-                  {zone.label}
-                </option>
-              ))}
-            </select>
-            <input
-              type="number"
-              min={1}
-              value={batchQty}
-              style={{ width: 86 }}
-              onChange={(event) => setBatchQty(event.target.value)}
-            />
-            <button
-              type="button"
-              className="btn sm"
-              disabled={busy}
-              onClick={() => void runBatchApply('qty')}
-            >
-              应用
-            </button>
-            <span className="muted">{report}</span>
-          </div>
-        </div>
-
+        <BatchToolbar
+          simulationId={simulationId}
+          orders={orders}
+          selectedIds={selectedIds}
+          setSelectedIds={setSelectedIds}
+          busy={busy}
+          setBusy={setBusy}
+          onResult={applyBatchResult}
+          reload={load}
+        />
         {orders.length === 0 ? (
           <div className="empty">没有可分配订单</div>
         ) : (
@@ -774,6 +472,7 @@ export function SimulationResultsPage() {
                     <button
                       type="button"
                       className="btn primary sm"
+                      disabled={busy}
                       onClick={() => setAdjusting(order)}
                     >
                       {order.status.manual_released ? '修改人工指定' : '人工指定箱型箱数'}
@@ -787,6 +486,16 @@ export function SimulationResultsPage() {
                   >
                     保存订单
                   </button>
+                  {pending && (
+                    <button
+                      type="button"
+                      className="btn sm"
+                      disabled={busy}
+                      onClick={() => void discardOrder(order)}
+                    >
+                      撤销本票修改
+                    </button>
+                  )}
                 </div>
                 <div className="tblwrap">
                   <table className="oblk-tbl">
@@ -836,13 +545,23 @@ export function SimulationResultsPage() {
                             {index === 0 ? (
                               <td rowSpan={totalRows}>
                                 <select
+                                  disabled={busy}
                                   value={order.selected_supplier_id ?? ''}
                                   onChange={(event) =>
                                     void switchSupplier(order, event.target.value)
                                   }
                                 >
+                                  {!order.selected_supplier_id && (
+                                    <option disabled value="">
+                                      待人工指定
+                                    </option>
+                                  )}
                                   {order.proposals.map((item) => (
-                                    <option key={item.supplier_id} value={item.supplier_id}>
+                                    <option
+                                      key={item.supplier_id}
+                                      value={item.supplier_id}
+                                      disabled={!item.under_constraint || item.total_amount == null}
+                                    >
                                       {item.supplier_name || item.supplier_id}
                                     </option>
                                   ))}
@@ -869,6 +588,7 @@ export function SimulationResultsPage() {
                                   <td rowSpan={span}>
                                     {segment.editable && (segment.box_options ?? []).length > 0 ? (
                                       <select
+                                        disabled={busy}
                                         value={segment.box_id ?? ''}
                                         onChange={(event) =>
                                           changeBox(order, segment, event.target.value)
@@ -890,6 +610,7 @@ export function SimulationResultsPage() {
                                         type="number"
                                         min={1}
                                         step={1}
+                                        disabled={busy}
                                         value={segment.box_count}
                                         onChange={(event) =>
                                           changeCount(order, segment, event.target.value)
@@ -934,7 +655,7 @@ export function SimulationResultsPage() {
           成本汇总
         </h2>
         <p className="hint">
-          最优/最差按全部可见供应商整票取最低/最高（不随页面勾选变化）；当前方案成本按页面实际选择与人工指定计算。三成本由服务端统一计算，页面与导出同源。
+          最优和最差取全部供应商在当前选箱规则下的逐票最低和最高报价，包含未勾选的供应商。当前成本按实际选择计算，含人工指定金额。
         </p>
         <div className="costgrid">
           <div className="c">
@@ -994,7 +715,6 @@ export function SimulationResultsPage() {
           onClose={() => setAdjusting(null)}
           onApplied={(result, saved) => {
             updateFromAdjustment(result);
-            store.setPending(result.order.order_id, !saved);
             if (saved) {
               setAdjusting(null);
               showToast('已保存该票修改', 'success');

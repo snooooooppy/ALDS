@@ -1,6 +1,7 @@
-import { request } from '@/services/httpClient';
+import { API_PREFIX, request, LONG_TIMEOUT_MS } from '@/services/httpClient';
 import type { components } from '@/services/generated/api-types';
 
+const SIMULATION_TIMEOUT_MS = 300_000;
 type Schemas = components['schemas'];
 
 export type DatasetStatus = Schemas['DatasetStatus'];
@@ -25,7 +26,7 @@ export type CommitResult = Schemas['CommitResult'];
 export type CostSummary = Schemas['CostSummary'];
 
 export function getDatasets(): Promise<DatasetStatusResponse> {
-  return request<DatasetStatusResponse>('/api/v1/datasets');
+  return request<DatasetStatusResponse>(API_PREFIX + '/datasets');
 }
 
 export function importDataset(kind: string, files: File[]): Promise<ImportResult> {
@@ -33,81 +34,106 @@ export function importDataset(kind: string, files: File[]): Promise<ImportResult
   for (const file of files) {
     form.append('files', file);
   }
-  return request<ImportResult>(`/api/v1/datasets/${kind}/import`, {
+  return request<ImportResult>(`${API_PREFIX}/datasets/${kind}/import`, {
     method: 'POST',
     body: form,
   });
 }
 
-export function previewDataset(kind: string): Promise<DatasetPreview> {
-  return request<DatasetPreview>(`/api/v1/datasets/${kind}/preview`);
+export function previewDataset(kind: string, offset = 0) {
+  return request<DatasetPreview>(`${API_PREFIX}/datasets/${kind}/preview?offset=${offset}`);
 }
 
+export function editDataset(
+  preview: DatasetPreview,
+  index: number,
+  offset: number,
+  values: string[],
+) {
+  return request<void>(`${API_PREFIX}/datasets/${preview.kind}/rows/${offset + index}`, {
+    method: 'PATCH',
+    body: {
+      before: preview.rows[index].slice(0, values.length),
+      values,
+      expected_version: preview.version,
+    },
+  });
+}
+
+export const datasetExportUrl = (kind: DatasetStatus['kind']) =>
+  `${API_PREFIX}/datasets/${kind}/export`;
+export const getTemperatures = () => request<string[]>(API_PREFIX + '/datasets/temperatures');
+export const getSuppliers = () => request<string[]>(API_PREFIX + '/datasets/suppliers');
+export const validateDatasets = (origin: string) =>
+  request<string[]>(API_PREFIX + '/datasets/validate?origin=' + encodeURIComponent(origin), {
+    method: 'POST',
+  });
+
 export function clearDataset(kind: string): Promise<void> {
-  return request<void>(`/api/v1/datasets/${kind}`, { method: 'DELETE' });
+  return request<void>(`${API_PREFIX}/datasets/${kind}`, { method: 'DELETE' });
 }
 
 export function templateUrl(kind: string): string {
-  return `/api/v1/templates/${kind}`;
+  return `${API_PREFIX}/templates/${kind}`;
 }
 
 export function getOrders(): Promise<OrderListResponse> {
-  return request<OrderListResponse>('/api/v1/orders');
+  return request<OrderListResponse>(API_PREFIX + '/orders');
 }
 
 export function importOrders(file: File): Promise<OrderImportResult> {
   const form = new FormData();
   form.append('file', file);
-  return request<OrderImportResult>('/api/v1/orders/import', { method: 'POST', body: form });
+  return request<OrderImportResult>(API_PREFIX + '/orders/import', { method: 'POST', body: form });
 }
 
 export function loadSampleOrders(): Promise<OrderImportResult> {
-  return request<OrderImportResult>('/api/v1/orders/sample', { method: 'POST' });
+  return request<OrderImportResult>(API_PREFIX + '/orders/sample', { method: 'POST' });
 }
 
 export function exitSample(): Promise<OrderListResponse> {
-  return request<OrderListResponse>('/api/v1/orders/sample', { method: 'DELETE' });
+  return request<OrderListResponse>(API_PREFIX + '/orders/sample', { method: 'DELETE' });
 }
 
 export function orderTemplateUrl(): string {
-  return '/api/v1/orders/template';
+  return API_PREFIX + '/orders/template';
 }
 
 export function saveOrders(rows: OrderRow[]): Promise<OrderListResponse> {
-  return request<OrderListResponse>('/api/v1/orders', { method: 'PUT', body: { rows } });
+  return request<OrderListResponse>(API_PREFIX + '/orders', { method: 'PUT', body: { rows } });
 }
 
 export function getPreferences(): Promise<PreferencesResponse> {
-  return request<PreferencesResponse>('/api/v1/preferences');
+  return request<PreferencesResponse>(API_PREFIX + '/preferences');
 }
 
 export function savePreferences(hidden: string[]): Promise<PreferencesResponse> {
-  return request<PreferencesResponse>('/api/v1/preferences', {
+  return request<PreferencesResponse>(API_PREFIX + '/preferences', {
     method: 'PUT',
     body: { hidden_order_columns: hidden },
   });
 }
 
 export function createSimulation(parameters: SimulationParameters): Promise<SimulationResponse> {
-  return request<SimulationResponse>('/api/v1/simulations', {
-    timeoutMs: 300000,
+  return request<SimulationResponse>(API_PREFIX + '/simulations', {
+    timeoutMs: SIMULATION_TIMEOUT_MS,
     method: 'POST',
     body: { parameters },
   });
 }
 
 export function getSimulation(simulationId: string): Promise<SimulationResponse> {
-  return request<SimulationResponse>(`/api/v1/simulations/${simulationId}`);
+  return request<SimulationResponse>(`${API_PREFIX}/simulations/${simulationId}`);
 }
 
-type AdjustmentBody = {
-  segments: SegmentAdjustment[];
-  supplier_id?: string | null;
-  expected_revision: number;
-};
+type AdjustmentBody = Pick<
+  Schemas['AdjustmentRequest'],
+  'draft_id' | 'expected_revision' | 'segments'
+> &
+  Partial<Pick<Schemas['AdjustmentRequest'], 'supplier_id'>>;
 
 function orderPath(simulationId: string, orderId: string): string {
-  return `/api/v1/simulations/${simulationId}/orders/${encodeURIComponent(orderId)}`;
+  return `${API_PREFIX}/simulations/${simulationId}/orders/${encodeURIComponent(orderId)}`;
 }
 
 export function previewAdjustment(
@@ -116,6 +142,17 @@ export function previewAdjustment(
   body: AdjustmentBody,
 ): Promise<AdjustmentResult> {
   return request<AdjustmentResult>(`${orderPath(simulationId, orderId)}/preview`, {
+    method: 'POST',
+    body,
+  });
+}
+
+export function discardAdjustment(
+  simulationId: string,
+  orderId: string,
+  body: Schemas['DiscardRequest'],
+): Promise<AdjustmentResult> {
+  return request<AdjustmentResult>(`${orderPath(simulationId, orderId)}/discard`, {
     method: 'POST',
     body,
   });
@@ -132,31 +169,76 @@ export function saveAdjustment(
   });
 }
 
-export function batchOperation(
+async function batchStep(
   simulationId: string,
   mode: BatchMode,
   items: BatchItem[],
-  signal?: AbortSignal,
 ): Promise<BatchResult> {
-  return request<BatchResult>(`/api/v1/simulations/${simulationId}/batch`, {
+  return request<BatchResult>(`${API_PREFIX}/simulations/${simulationId}/batch`, {
     method: 'POST',
     body: { mode, items },
-    signal,
+    timeoutMs: LONG_TIMEOUT_MS,
   });
 }
 
+// Finish the in-flight order before stopping. Never abandon a write and assume rollback.
+export async function batchOperation(
+  simulationId: string,
+  mode: BatchMode,
+  items: BatchItem[],
+  signal: AbortSignal,
+): Promise<BatchResult> {
+  let result: BatchResult | undefined;
+  for (const item of items) {
+    if (signal.aborted) break;
+    const step = await batchStep(simulationId, mode, [item]);
+    if (!result) result = { ...step, items: [...(step.items ?? [])] };
+    else {
+      result.total += step.total;
+      result.succeeded += step.succeeded;
+      result.failed += step.failed;
+      result.skipped += step.skipped;
+      result.items?.push(...(step.items ?? []));
+      result.cost_summary = step.cost_summary;
+    }
+  }
+  if (!result) throw new Error('未处理任何订单');
+  result.skipped += items.length - result.total;
+  result.total = items.length;
+  return result;
+}
+
 export function validateSimulation(simulationId: string): Promise<ValidationResult> {
-  return request<ValidationResult>(`/api/v1/simulations/${simulationId}/validation`);
+  return request<ValidationResult>(`${API_PREFIX}/simulations/${simulationId}/validation`);
 }
 
 export function commitSimulation(simulationId: string): Promise<CommitResult> {
-  return request<CommitResult>(`/api/v1/simulations/${simulationId}/commit`, { method: 'POST' });
+  return request<CommitResult>(`${API_PREFIX}/simulations/${simulationId}/commit`, {
+    method: 'POST',
+  });
 }
 
 export function exportUrl(simulationId: string, kind: 'simulation' | 'appointment'): string {
-  return `/api/v1/simulations/${simulationId}/exports/${kind}`;
+  return `${API_PREFIX}/simulations/${simulationId}/exports/${kind}`;
 }
 
 export function shutdownApplication(): Promise<{ status: string }> {
-  return request<{ status: string }>('/api/v1/shutdown', { method: 'POST' });
+  return request<{ status: string }>(API_PREFIX + '/shutdown', { method: 'POST' });
 }
+
+export type PackingBin = Schemas['PackingBinDetail'];
+export type PackingItem = Schemas['PackingPlacement'];
+export type PackingPlan = Schemas['PackingPlanSummary'];
+const jobs = API_PREFIX + '/packing-jobs/';
+export const packingApi = {
+  start: (sid: string, order: OrderResult, deep: boolean) =>
+    request<Schemas['PackingJobCreated']>(
+      orderPath(sid, order.order_id) + `/packing-jobs?revision=${order.revision}&deep=${deep}`,
+      { method: 'POST' },
+    ),
+  cancel: (id: string) => request<void>(jobs + id, { method: 'DELETE' }),
+  status: (id: string) => request<Schemas['PackingJobStatus']>(jobs + id),
+  plans: (id: string) => request<PackingPlan[]>(jobs + id + '/plans'),
+  bin: (id: string, plan: string, bin: string) =>
+    request<PackingBin>(jobs + id + '/plans/' + plan + '/bins/' + bin),
+};

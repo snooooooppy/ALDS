@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
-import { request } from '@/services/httpClient';
+import { strategies } from '@/modules/simulation-results/strategies';
+import { useEffect, useRef, useState } from 'react';
+
 import { useNavigate } from 'react-router-dom';
 import {
   createSimulation,
   getDatasets,
+  getSuppliers,
   getOrders,
   exitSample,
   loadSampleOrders,
@@ -25,29 +27,39 @@ export function SimulationSettingsPage() {
   const [origin, setOrigin] = useState(store.origin);
   const [alpha, setAlpha] = useState(store.alpha);
   const [error, setError] = useState('');
-  const [mode, setMode] = useState<SimulationParameters['mode']>('preview_3d');
+  const [strategy, setStrategy] = useState<SimulationParameters['strategy']>(store.strategy);
+  const [mode, setMode] = useState<SimulationParameters['mode']>('enforce_3d');
   const [rules, setRules] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const requestId = useRef(0);
   useEffect(() => {
+    let disposed = false;
+    const id = ++requestId.current;
     const load = async () => {
       try {
         const [datasetResponse, orderResponse] = await Promise.all([getDatasets(), getOrders()]);
+        if (disposed || id !== requestId.current) return;
         setDatasets(datasetResponse);
         setOrderCount(orderResponse.rows.length);
         if (datasetResponse.datasets.find((item) => item.kind === 'quotes')?.loaded) {
-          const ids = await request<string[]>('/api/v1/datasets/suppliers');
+          const ids = await getSuppliers();
+          if (disposed || id !== requestId.current) return;
           setSuppliers(ids);
-          const remembered = store.suppliers.filter((supplier) => ids.includes(supplier));
+          const remembered = useWorkbenchStore
+            .getState()
+            .suppliers.filter((supplier) => ids.includes(supplier));
           setSelected(remembered.length > 0 ? remembered : ids);
         }
       } catch (caught) {
+        if (disposed || id !== requestId.current) return;
         setError(caught instanceof Error ? caught.message : String(caught));
       }
     };
     void load();
-    // 只在进入页面时读取一次当前配置
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      disposed = true;
+    };
   }, []);
 
   const toggleSupplier = (supplier: string) => {
@@ -59,6 +71,7 @@ export function SimulationSettingsPage() {
   };
 
   const loadSample = async (exit = false) => {
+    requestId.current++;
     setBusy(true);
     try {
       const result = exit ? await exitSample() : await loadSampleOrders();
@@ -66,10 +79,11 @@ export function SimulationSettingsPage() {
       setOrderCount('orders' in result ? result.orders.length : result.rows.length);
       setOrigin(useWorkbenchStore.getState().origin);
       setAlpha(useWorkbenchStore.getState().alpha);
-      setMode('preview_3d');
+      setMode('enforce_3d');
+      setStrategy('boxes');
       setRules('');
       setError('');
-      const ids = await request<string[]>('/api/v1/datasets/suppliers');
+      const ids = await getSuppliers();
       setSuppliers(ids);
       setSelected(ids);
       setDatasets(await getDatasets());
@@ -101,6 +115,7 @@ export function SimulationSettingsPage() {
     try {
       const simulation = await createSimulation({
         suppliers: selected,
+        strategy,
         mode,
         rules: rules.trim() ? JSON.parse(rules) : {},
         default_origin_city: origin.trim() || '苏州',
@@ -111,6 +126,7 @@ export function SimulationSettingsPage() {
         selected,
         origin.trim() || '苏州',
         alpha.trim(),
+        strategy,
       );
       showToast('模拟完成', 'success');
       navigate('/simulation-results');
@@ -259,6 +275,23 @@ export function SimulationSettingsPage() {
             </div>
 
             <div className="field" style={{ marginTop: 16 }}>
+              <label htmlFor="strategy">推荐策略</label>
+              <select
+                id="strategy"
+                className="input"
+                disabled={busy}
+                value={strategy}
+                onChange={(e) => setStrategy(e.target.value as SimulationParameters['strategy'])}
+              >
+                {Object.entries(strategies).map(([value, option]) => (
+                  <option key={value} value={value}>
+                    {option.name}
+                  </option>
+                ))}
+              </select>
+              <p className="hint">{strategies[strategy].hint}</p>
+            </div>
+            <div className="field" style={{ marginTop: 16 }}>
               <label htmlFor="mode">装箱计算方式</label>
               <select
                 id="mode"
@@ -268,10 +301,13 @@ export function SimulationSettingsPage() {
               >
                 <option value="preview_3d">三维预览 · 按需计算，不改变推荐</option>
                 <option value="shadow_3d">双引擎对照 · 全部方案自动检查</option>
-                <option value="enforce_3d">三维强校验 · 仅推荐通过校验的方案</option>
+                <option value="enforce_3d">三维强校验 · 正式发运推荐</option>
                 <option value="scalar">标量模式 · 容积与单品数量校验</option>
               </select>
               <p className="hint">
+                {mode === 'enforce_3d'
+                  ? '仅推荐通过三维校验的方案。'
+                  : '此模式允许未通过三维校验的方案，正式发运建议切换到三维强校验。'}
                 运费按箱型计价容积匹配报价闭区间。α
                 仅限制可装体积。三维计算默认保持产品原方向并要求完整底面支撑。
               </p>

@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import Field
 
 from alds.api.schemas.common import ApiModel, Identifier, Money
+from alds.domain.selection import Strategy
 
 
 class StatusKind(StrEnum):
@@ -60,7 +61,8 @@ class PackingRules(ApiModel):
 
 
 class SimulationParameters(ApiModel):
-    mode: Literal["scalar", "preview_3d", "shadow_3d", "enforce_3d"] = "preview_3d"
+    strategy: Strategy = "boxes"
+    mode: Literal["scalar", "preview_3d", "shadow_3d", "enforce_3d"] = "enforce_3d"
     rules: PackingRules = Field(default_factory=PackingRules)
     suppliers: list[Identifier] = Field(min_length=1)
     default_origin_city: Identifier = "苏州"
@@ -79,6 +81,7 @@ class SegmentResult(ApiModel):
     box_id: str | None = None
     box_count: int = Field(default=0, ge=0)
     unit_price: Money | None = None
+    manual_price: bool = False
     amount: Money | None = None
     capacity_source: StatusSource | None = None
     note: str | None = None
@@ -108,6 +111,7 @@ class SupplierProposal(ApiModel):
 
 
 class OrderResult(ApiModel):
+    draft_id: Identifier | None = None
     order_id: Identifier
     revision: int = Field(default=0, ge=0)
     plan_no: str = ""
@@ -177,10 +181,16 @@ class SegmentAdjustment(ApiModel):
 
 
 class AdjustmentRequest(ApiModel):
+    draft_id: Identifier | None = None
     segments: list[SegmentAdjustment] = Field(default_factory=list)
     supplier_id: Identifier | None = None
     expected_revision: int = Field(ge=0)
     reason: str = ""
+
+
+class DiscardRequest(ApiModel):
+    draft_id: Identifier
+    expected_revision: int = Field(ge=0)
 
 
 class AdjustmentResult(ApiModel):
@@ -196,6 +206,7 @@ class BatchMode(StrEnum):
 
 
 class BatchItem(ApiModel):
+    draft_id: Identifier | None = None
     order_id: Identifier
     segments: list[SegmentAdjustment] = Field(default_factory=list)
     supplier_id: Identifier | None = None

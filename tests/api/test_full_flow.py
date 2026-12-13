@@ -110,6 +110,7 @@ def test_full_execution_flow(seeded_client: TestClient) -> None:
     assert preview_response.status_code == 200, preview_response.text
     assert preview_response.json()["revision"] == 1
 
+    body["draft_id"] = preview_response.json()["order"]["draft_id"]
     saved = client.patch(path, json=body)
     assert saved.status_code == 200, saved.text
     assert saved.json()["revision"] == 1
@@ -151,6 +152,6 @@ def test_full_execution_flow(seeded_client: TestClient) -> None:
     assert len(detail_rows) > 1
 
     # 保存后撤销提交，导出重新被拦截
-    second_save = client.patch(path, json={**body, "expected_revision": 1})
+    second_save = client.patch(path, json={**body, "expected_revision": 1, "draft_id": None})
     assert second_save.status_code == 200, second_save.text
     assert client.get(f"/api/v1/simulations/{simulation_id}/exports/simulation").status_code == 409

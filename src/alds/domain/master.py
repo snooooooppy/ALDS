@@ -80,6 +80,10 @@ def validate(kind: str, rows: list[dict[str, str]]) -> None:
             try:
                 if not v:
                     raise ValueError("不能为空")
+                if k in ("supplier_id", "box_id", "sap_code") and len(v) > 128:
+                    raise ValueError("标识符不得超过 128 个字符")
+                if k == "box_id" and "," in v:
+                    raise ValueError("箱型编码不能包含混箱分隔符英文逗号")
                 if k == "temperature" and v not in TEMPERATURES:
                     raise ValueError("每行只允许一个标准温区，请从模板下拉列表中选择")
                 if k in ("origin_city", "dest_city"):

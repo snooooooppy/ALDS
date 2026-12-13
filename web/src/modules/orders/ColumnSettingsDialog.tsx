@@ -33,9 +33,7 @@ export function ColumnSettingsDialog({ hidden, onClose, onSave }: ColumnSettings
         </button>
       }
     >
-      <p className="hint">
-        勾选即时生效并记住在本机浏览器；隐藏只影响网页展示，导出恒为 35 列全量。
-      </p>
+      <p className="hint">应用后将列设置保存在本机。隐藏只影响网页展示，导出仍包含全部 35 列。</p>
       <div className="row">
         <button type="button" className="btn sm" onClick={() => setCurrent(new Set())}>
           全显

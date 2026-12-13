@@ -4,6 +4,20 @@
       "AdjustmentRequest": {
         "additionalProperties": false,
         "properties": {
+          "draft_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Draft Id"
+          },
           "expected_revision": {
             "minimum": 0,
             "title": "Expected Revision",
@@ -73,6 +87,20 @@
       "BatchItem": {
         "additionalProperties": false,
         "properties": {
+          "draft_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Draft Id"
+          },
           "expected_revision": {
             "minimum": 0,
             "title": "Expected Revision",
@@ -251,6 +279,18 @@
             },
             "title": "Before",
             "type": "array"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
           },
           "values": {
             "items": {
@@ -513,6 +553,10 @@
           "kind": {
             "$ref": "#/components/schemas/DatasetKind"
           },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
           "rows": {
             "items": {
               "items": {
@@ -527,10 +571,16 @@
             "minimum": 0,
             "title": "Total",
             "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
           "kind",
+          "version",
+          "page_size",
           "columns",
           "rows",
           "total"
@@ -624,6 +674,28 @@
           "missing"
         ],
         "title": "DatasetStatusResponse",
+        "type": "object"
+      },
+      "DiscardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "draft_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Draft Id",
+            "type": "string"
+          },
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "draft_id",
+          "expected_revision"
+        ],
+        "title": "DiscardRequest",
         "type": "object"
       },
       "ErrorDetail": {
@@ -767,6 +839,49 @@
           "replaced"
         ],
         "title": "ImportResult",
+        "type": "object"
+      },
+      "LayoutMetrics": {
+        "properties": {
+          "center_height_mm": {
+            "title": "Center Height Mm",
+            "type": "number"
+          },
+          "center_of_gravity_mm": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Center Of Gravity Mm",
+            "type": "array"
+          },
+          "floor_count": {
+            "title": "Floor Count",
+            "type": "integer"
+          },
+          "floor_ratio": {
+            "title": "Floor Ratio",
+            "type": "number"
+          },
+          "height_mm": {
+            "title": "Height Mm",
+            "type": "number"
+          },
+          "offset_mm": {
+            "title": "Offset Mm",
+            "type": "number"
+          }
+        },
+        "title": "LayoutMetrics",
         "type": "object"
       },
       "OrderCost": {
@@ -1014,6 +1129,20 @@
             ],
             "default": null,
             "title": "Current Amount"
+          },
+          "draft_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Draft Id"
           },
           "order_id": {
             "maxLength": 128,
@@ -1327,6 +1456,473 @@
         "title": "OrderStatus",
         "type": "object"
       },
+      "PackingBinDetail": {
+        "properties": {
+          "billing_volume_l": {
+            "title": "Billing Volume L",
+            "type": "string"
+          },
+          "bin_id": {
+            "title": "Bin Id",
+            "type": "string"
+          },
+          "box_type": {
+            "title": "Box Type",
+            "type": "string"
+          },
+          "checks": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Checks",
+            "type": "object"
+          },
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "inner_size_mm": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Inner Size Mm",
+            "type": "array"
+          },
+          "layouts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PackingLayout"
+            },
+            "title": "Layouts",
+            "type": "object"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/PackingMetrics"
+          },
+          "placements": {
+            "items": {
+              "$ref": "#/components/schemas/PackingPlacement"
+            },
+            "title": "Placements",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "schema_version": {
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "sequence_mode": {
+            "title": "Sequence Mode",
+            "type": "string"
+          },
+          "temperature": {
+            "title": "Temperature",
+            "type": "string"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price"
+          }
+        },
+        "required": [
+          "bin_id",
+          "box_type",
+          "temperature",
+          "unit_price",
+          "billing_volume_l",
+          "inner_size_mm",
+          "sequence_mode",
+          "checks",
+          "metrics",
+          "placements",
+          "revision",
+          "schema_version",
+          "engine"
+        ],
+        "title": "PackingBinDetail",
+        "type": "object"
+      },
+      "PackingBinSummary": {
+        "properties": {
+          "billing_volume_l": {
+            "title": "Billing Volume L",
+            "type": "string"
+          },
+          "bin_id": {
+            "title": "Bin Id",
+            "type": "string"
+          },
+          "box_type": {
+            "title": "Box Type",
+            "type": "string"
+          },
+          "checks": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Checks",
+            "type": "object"
+          },
+          "inner_size_mm": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Inner Size Mm",
+            "type": "array"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/PackingMetrics"
+          },
+          "sequence_mode": {
+            "title": "Sequence Mode",
+            "type": "string"
+          },
+          "temperature": {
+            "title": "Temperature",
+            "type": "string"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price"
+          }
+        },
+        "required": [
+          "bin_id",
+          "box_type",
+          "temperature",
+          "unit_price",
+          "billing_volume_l",
+          "inner_size_mm",
+          "sequence_mode",
+          "checks",
+          "metrics"
+        ],
+        "title": "PackingBinSummary",
+        "type": "object"
+      },
+      "PackingJobCreated": {
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "PackingJobCreated",
+        "type": "object"
+      },
+      "PackingJobStatus": {
+        "properties": {
+          "elapsed_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Ms"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "progress": {
+            "title": "Progress",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "RUNNING",
+              "DONE",
+              "ERROR"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "revision",
+          "status",
+          "message",
+          "progress",
+          "elapsed_ms"
+        ],
+        "title": "PackingJobStatus",
+        "type": "object"
+      },
+      "PackingLayout": {
+        "properties": {
+          "metrics": {
+            "$ref": "#/components/schemas/LayoutMetrics"
+          },
+          "placements": {
+            "items": {
+              "$ref": "#/components/schemas/PackingPlacement"
+            },
+            "title": "Placements",
+            "type": "array"
+          }
+        },
+        "required": [
+          "placements",
+          "metrics"
+        ],
+        "title": "PackingLayout",
+        "type": "object"
+      },
+      "PackingMetrics": {
+        "properties": {
+          "center_height_mm": {
+            "title": "Center Height Mm",
+            "type": "number"
+          },
+          "center_of_gravity_mm": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Center Of Gravity Mm",
+            "type": "array"
+          },
+          "effective_utilization": {
+            "title": "Effective Utilization",
+            "type": "number"
+          },
+          "floor_count": {
+            "title": "Floor Count",
+            "type": "integer"
+          },
+          "floor_ratio": {
+            "title": "Floor Ratio",
+            "type": "number"
+          },
+          "geometric_utilization": {
+            "title": "Geometric Utilization",
+            "type": "number"
+          },
+          "height_mm": {
+            "title": "Height Mm",
+            "type": "number"
+          },
+          "offset_mm": {
+            "title": "Offset Mm",
+            "type": "number"
+          },
+          "packed_count": {
+            "title": "Packed Count",
+            "type": "integer"
+          },
+          "packed_volume_l": {
+            "title": "Packed Volume L",
+            "type": "number"
+          },
+          "packed_weight_g": {
+            "title": "Packed Weight G",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "packed_count",
+          "packed_volume_l",
+          "geometric_utilization",
+          "effective_utilization"
+        ],
+        "title": "PackingMetrics",
+        "type": "object"
+      },
+      "PackingPlacement": {
+        "properties": {
+          "instance_id": {
+            "title": "Instance Id",
+            "type": "string"
+          },
+          "oriented_size_mm": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Oriented Size Mm",
+            "type": "array"
+          },
+          "position_mm": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Position Mm",
+            "type": "array"
+          },
+          "rotation": {
+            "title": "Rotation",
+            "type": "string"
+          },
+          "sap_code": {
+            "title": "Sap Code",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          },
+          "supported_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Supported By",
+            "type": "array"
+          }
+        },
+        "required": [
+          "instance_id",
+          "sap_code",
+          "position_mm",
+          "oriented_size_mm",
+          "rotation",
+          "step",
+          "supported_by"
+        ],
+        "title": "PackingPlacement",
+        "type": "object"
+      },
+      "PackingPlanSummary": {
+        "properties": {
+          "alternative": {
+            "title": "Alternative",
+            "type": "boolean"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "bins": {
+            "items": {
+              "$ref": "#/components/schemas/PackingBinSummary"
+            },
+            "title": "Bins",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "selected": {
+            "title": "Selected",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "supplier": {
+            "title": "Supplier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id",
+          "supplier",
+          "selected",
+          "amount",
+          "status",
+          "bins"
+        ],
+        "title": "PackingPlanSummary",
+        "type": "object"
+      },
       "PackingRules": {
         "additionalProperties": false,
         "properties": {
@@ -1555,6 +2151,11 @@
             "title": "Editable",
             "type": "boolean"
           },
+          "manual_price": {
+            "default": false,
+            "title": "Manual Price",
+            "type": "boolean"
+          },
           "note": {
             "anyOf": [
               {
@@ -1673,7 +2274,7 @@
             "type": "string"
           },
           "mode": {
-            "default": "preview_3d",
+            "default": "enforce_3d",
             "enum": [
               "scalar",
               "preview_3d",
@@ -1685,6 +2286,16 @@
           },
           "rules": {
             "$ref": "#/components/schemas/PackingRules"
+          },
+          "strategy": {
+            "default": "boxes",
+            "enum": [
+              "boxes",
+              "cost",
+              "balanced"
+            ],
+            "title": "Strategy",
+            "type": "string"
           },
           "suppliers": {
             "items": {
@@ -1728,7 +2339,7 @@
             "type": "string"
           },
           "mode": {
-            "default": "preview_3d",
+            "default": "enforce_3d",
             "enum": [
               "scalar",
               "preview_3d",
@@ -1740,6 +2351,16 @@
           },
           "rules": {
             "$ref": "#/components/schemas/PackingRules"
+          },
+          "strategy": {
+            "default": "boxes",
+            "enum": [
+              "boxes",
+              "cost",
+              "balanced"
+            ],
+            "title": "Strategy",
+            "type": "string"
           },
           "suppliers": {
             "items": {
@@ -1774,7 +2395,7 @@
             "type": "string"
           },
           "mode": {
-            "default": "preview_3d",
+            "default": "enforce_3d",
             "enum": [
               "scalar",
               "preview_3d",
@@ -1786,6 +2407,16 @@
           },
           "rules": {
             "$ref": "#/components/schemas/PackingRules"
+          },
+          "strategy": {
+            "default": "boxes",
+            "enum": [
+              "boxes",
+              "cost",
+              "balanced"
+            ],
+            "title": "Strategy",
+            "type": "string"
           },
           "suppliers": {
             "items": {
@@ -2654,9 +3285,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Job Status Api V1 Packing Jobs  Job Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PackingJobStatus"
                 }
               }
             },
@@ -2699,8 +3328,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/PackingPlanSummary"
                   },
                   "title": "Response Job Plans Api V1 Packing Jobs  Job Id  Plans Get",
                   "type": "array"
@@ -2763,9 +3391,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Job Bin Api V1 Packing Jobs  Job Id  Plans  Plan Id  Bins  Bin Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PackingBinDetail"
                 }
               }
             },
@@ -3176,6 +3802,67 @@
         ]
       }
     },
+    "/api/v1/simulations/{simulation_id}/orders/{order_id}/discard": {
+      "post": {
+        "operationId": "discard_adjustment_api_v1_simulations__simulation_id__orders__order_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "simulation_id",
+            "required": true,
+            "schema": {
+              "title": "Simulation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discard Adjustment",
+        "tags": [
+          "simulations"
+        ]
+      }
+    },
     "/api/v1/simulations/{simulation_id}/orders/{order_id}/packing-jobs": {
       "post": {
         "operationId": "start_job_api_v1_simulations__simulation_id__orders__order_id__packing_jobs_post",
@@ -3223,11 +3910,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Start Job Api V1 Simulations  Simulation Id  Orders  Order Id  Packing Jobs Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PackingJobCreated"
                 }
               }
             },

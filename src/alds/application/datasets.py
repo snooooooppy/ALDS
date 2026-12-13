@@ -43,6 +43,8 @@ class DatasetImportResult:
 @dataclass(frozen=True)
 class DatasetPreviewResult:
     kind: DatasetKind
+    version: int
+    page_size: int
     columns: list[str]
     rows: list[list[str]]
     total: int
@@ -124,10 +126,19 @@ class DatasetService:
                 + ([str(master.liters(row))] if extra else [])
                 for row in snapshot.rows[offset : offset + PREVIEW_LIMIT]
             ],
+            version=snapshot.version,
+            page_size=PREVIEW_LIMIT,
             total=len(snapshot.rows),
         )
 
-    def edit(self, kind: DatasetKind, index: int, before: list[str], values: list[str]) -> None:
+    def edit(
+        self,
+        kind: DatasetKind,
+        index: int,
+        before: list[str],
+        values: list[str],
+        expected_version: int | None = None,
+    ) -> None:
         spec = self._catalog.get(kind)
         snap = self._repository.latest(kind.value)
         if (
@@ -145,7 +156,13 @@ class DatasetService:
         rows[index] = dict(zip(spec.columns, values, strict=True))
         master.validate(kind.value, rows)
         self._check_duplicates(spec, rows)
-        self._repository.save(kind.value, snap.source_file, spec.columns, rows)
+        self._repository.save(
+            kind.value,
+            snap.source_file,
+            spec.columns,
+            rows,
+            expected_version=snap.version if expected_version is None else expected_version,
+        )
         if self._on_change:
             self._on_change()
 

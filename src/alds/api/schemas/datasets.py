@@ -34,6 +34,8 @@ class DatasetStatusResponse(ApiModel):
 
 class DatasetPreview(ApiModel):
     kind: DatasetKind
+    version: int
+    page_size: int
     columns: list[str]
     rows: list[list[str]]
     total: int = Field(ge=0)

@@ -75,7 +75,7 @@ def _validate_row(row: dict[str, str], index: int) -> None:
             422,
             [{"row": index, "field": "qty", "value": row.get("qty", "")}],
         ) from exc
-    if value != value.to_integral_value() or value <= 0:
+    if not value.is_finite() or value != value.to_integral_value() or value <= 0:
         raise AppError(
             "ORDER_QTY_INVALID",
             f"订单第 {index} 行数量必须为正整数",

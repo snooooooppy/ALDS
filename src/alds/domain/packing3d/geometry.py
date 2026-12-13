@@ -74,3 +74,68 @@ def metrics(size: Size, placed: list[Row], alpha: float) -> Row:
         geometric_utilization=util,
         effective_utilization=util / alpha,
     )
+
+
+def mass_center(rows: list[Row], masses: list[int]) -> list[float]:
+    total = sum(masses[r["type"]] for r in rows)
+    return [
+        sum((r["pos"][d] + r["size"][d] / 2) * masses[r["type"]] for r in rows) / total
+        for d in range(3)
+    ]
+
+
+def balance(box: Size, rows: list[Row], masses: list[int]) -> list[Row]:
+    center = mass_center(rows, masses)
+    shifts = []
+    for d in (0, 1):
+        low = -min(r["pos"][d] for r in rows)
+        high = box[d] - max(r["pos"][d] + r["size"][d] for r in rows)
+        shifts.append(max(low, min(high, round(box[d] / 2 - center[d]))))
+    return [
+        dict(r, pos=(r["pos"][0] + shifts[0], r["pos"][1] + shifts[1], r["pos"][2])) for r in rows
+    ]
+
+
+def shelves(box: Size, pieces: list[Row], swap: bool) -> list[Row]:
+    """Fill rows on the floor first. Each upper item rests on a single column."""
+    a, b = (1, 0) if swap else (0, 1)
+    pieces = sorted(pieces, key=lambda r: (-r["size"][b], -r["size"][a]))
+    columns: list[Row] = []
+    upper = []
+    x = y = depth = 0
+    for r in pieces:
+        length, width, h = r["size"][a], r["size"][b], r["size"][2]
+        if length > box[a] or width > box[b] or h > box[2]:
+            return []
+        wrap = x + length > box[a]
+        if y + (depth if wrap else 0) + width > box[b]:
+            upper.append(r)
+            continue
+        if wrap:
+            x, y, depth = 0, y + depth, 0
+        columns.append(dict(r, pos=(y, x, 0) if swap else (x, y, 0)))
+        x += length
+        depth = max(depth, width)
+    placed = columns.copy()
+    # Prefer low columns near the footprint center, alternating sides on ties.
+    mid = [max(c["pos"][d] + c["size"][d] for c in columns) / 2 for d in (0, 1)]
+    drift = [0.0, 0.0]
+    for r in upper:
+        length, w, h = r["size"]
+        options = []
+        for j, c in enumerate(columns):
+            x, y, z = c["pos"]
+            cl, cw, ch = c["size"]
+            if cl < length or cw < w or z + ch + h > box[2]:
+                continue
+            px, py = x + (cl - length) // 2, y + (cw - w) // 2
+            dx, dy = px + length / 2 - mid[0], py + w / 2 - mid[1]
+            options.append((z + ch, (dx + drift[0]) ** 2 + (dy + drift[1]) ** 2, j, px, py, dx, dy))
+        if not options:
+            return []
+        height, _, index, px, py, dx, dy = min(options)
+        drift[0] += dx
+        drift[1] += dy
+        columns[index] = dict(r, pos=(px, py, height))
+        placed.append(columns[index])
+    return placed

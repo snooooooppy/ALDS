@@ -68,6 +68,8 @@ def _box_text(proposal: dict[str, Any]) -> str:
 
 
 def _reasons_text(proposal: dict[str, Any]) -> str:
+    if not proposal.get("under_constraint", True) and proposal.get("constraint_reason_cn"):
+        return str(proposal["constraint_reason_cn"])
     display = str(proposal.get("incomplete_reasons_cn") or "")
     if display:
         return display
@@ -109,14 +111,23 @@ def build_result_workbook(
         proposals = comparison.get("proposals") or []
         for proposal in proposals:
             supplier = str(proposal.get("supplier_id") or "")
+            manual = CC.manual_ok(proposal)
+            chosen = comparison.get("selected_supplier") == supplier
+            status = "完整" if _eligible([proposal]) else "异常"
             compare.append(
                 [
                     comparison.get("order_id", ""),
                     supplier_names.get(supplier, supplier),
-                    "完整" if proposal.get("complete") else "异常",
+                    "人工指定·已计入" if manual and chosen else "人工指定" if manual else status,
                     proposal.get("total_amount") or "",
                     "是" if proposal.get("is_recommended") else "",
-                    "是" if proposal.get("is_selected") else "",
+                    "是"
+                    if chosen
+                    and (
+                        comparison.get("selection_source") == "manual"
+                        or proposal.get("manually_adjusted")
+                    )
+                    else "",
                     _box_text(proposal),
                     _reasons_text(proposal),
                     "",
@@ -124,7 +135,10 @@ def build_result_workbook(
                     capacity_label,
                 ]
             )
-        if not _eligible(proposals):
+        if not _eligible(proposals) and not any(
+            CC.manual_ok(p) and p["supplier_id"] == comparison.get("selected_supplier")
+            for p in proposals
+        ):
             abnormal.append(
                 [
                     comparison.get("order_id", ""),
@@ -195,7 +209,7 @@ def build_result_workbook(
                         "成本最优",
                     ]
                 )
-            if amount == high and high != low:
+            if amount == high:
                 worst.append(
                     [
                         comparison.get("order_id", ""),
@@ -213,13 +227,18 @@ def build_result_workbook(
         ["合计", "", cost_summary.get("worst") if comparable else "无可比方案", "最差选择成本合计"]
     )
 
+    summary_rows = CC.summary_rows(cost_summary)
+    if any((o["current"] is None) != (o["best"] is None) for o in cost_summary.get("orders", [])):
+        summary_rows[4][1:] = ["不可比", "当前方案与报价基准覆盖的订单不同，不能直接比较差额"]
+    elif cost_summary.get("manual_released"):
+        summary_rows[4][1:] = [cost_summary["gap"], "当前成本含人工指定金额，最优成本取供应商报价"]
     return _build_bytes(
         [
             ("异常内容", [common] + abnormal, (1, 2)),
             ("比价情况", [common] + compare, (1, 2)),
             ("成本最优", [["订单号", "供应商编码", "整票金额（元）", "结论"]] + best, (1, 2)),
             ("成本最差", [["订单号", "供应商编码", "整票金额（元）", "结论"]] + worst, (1, 2)),
-            ("成本汇总", CC.summary_rows(cost_summary), (1, 2)),
+            ("成本汇总", summary_rows, (1, 2)),
         ]
     )
 

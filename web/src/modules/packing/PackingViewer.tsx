@@ -1,7 +1,7 @@
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, keepPreviousData, useQueryClient } from '@tanstack/react-query';
-import { request } from '@/services/httpClient';
+import { packingApi, type PackingPlan as Plan } from '@/services/api';
 import { modes, selectLayout, type Mode } from './layouts';
 import { withPreviewLayouts } from './localLayouts';
 import type { OrderResult, SimulationParameters } from '@/services/api';
@@ -9,18 +9,6 @@ import { tint } from './colors';
 import Scene, { type Bin } from './Scene';
 import './packing.css';
 
-type Plan = {
-  plan_id: string;
-  supplier: string;
-  selected: boolean;
-  alternative?: boolean;
-  amount: string | null;
-  status: string;
-  message?: string;
-  bins: Bin[];
-};
-type Status = { progress: number; status: string; message?: string };
-const root = '/api/v1/packing-jobs/';
 const pct = (value: number) => (value * 100).toFixed(1) + '%';
 const labels: Record<string, string> = {
   bounds: '空间边界',
@@ -66,30 +54,24 @@ export default function PackingViewer({
     let disposed = false,
       id = '';
     const release = () => {
-      if (id) void request(root + id, { method: 'DELETE' }).catch(() => {});
+      if (id) void packingApi.cancel(id).catch(() => {});
     };
-    const url =
-      '/api/v1/simulations/' +
-      sid +
-      '/orders/' +
-      encodeURIComponent(order.order_id) +
-      '/packing-jobs?revision=' +
-      order.revision +
-      '&deep=' +
-      (attempt > 0);
     setError('');
     setJob('');
     choose('');
     setBox(0);
     const timer = setTimeout(
       () =>
-        void request<{ job_id: string }>(url, { method: 'POST' })
+        void packingApi
+          .start(sid, order, attempt > 0)
           .then((r) => {
             id = r.job_id;
             if (disposed) release();
             else setJob(id);
           })
-          .catch((e) => setError(String(e))),
+          .catch((e) => {
+            if (!disposed) setError(String(e));
+          }),
       0,
     );
     return () => {
@@ -101,14 +83,14 @@ export default function PackingViewer({
   const status = useQuery({
     queryKey: ['packing', job],
     enabled: !!job,
-    queryFn: () => request<Status>(root + job),
+    queryFn: () => packingApi.status(job),
     retry: false,
     refetchInterval: (q) => (q.state.data?.status === 'RUNNING' ? 500 : false),
   });
   const plans = useQuery({
     queryKey: ['plans', job],
     enabled: status.data?.status === 'DONE',
-    queryFn: () => request<Plan[]>(root + job + '/plans'),
+    queryFn: () => packingApi.plans(job),
     retry: false,
   });
   const list = plans.data || [];
@@ -118,7 +100,7 @@ export default function PackingViewer({
   const bin = useQuery({
     queryKey: ['bin', job, plan?.plan_id, summary?.bin_id],
     enabled: !!summary,
-    queryFn: () => request<Bin>(root + job + '/plans/' + plan.plan_id + '/bins/' + summary.bin_id),
+    queryFn: () => packingApi.bin(job, plan.plan_id, summary.bin_id),
     retry: false,
     placeholderData: keepPreviousData,
     staleTime: Infinity,

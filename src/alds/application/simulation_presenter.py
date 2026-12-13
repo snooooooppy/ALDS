@@ -1,0 +1,224 @@
+"""Build order, cost and adjustment responses from the working snapshot."""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+from typing import Any
+
+from alds.application.simulation_session import SimulationSession
+from alds.domain import costs as CC
+from alds.domain import schema as SCH
+from alds.domain import temperature
+from alds.domain.adjustments import MANUAL_SOURCE_PRICE
+from alds.domain.master import zone_input
+
+SELECTABLE_SOURCE = "recommended_auto"
+
+
+def _money(value: object) -> str | None:
+    return None if value in (None, "") else str(value)
+
+
+def view(session: SimulationSession) -> dict[str, Any]:
+    return {
+        "simulation_id": session.simulation_id,
+        "created_at": session.created_at,
+        "parameters": session.parameters.payload(),
+        "orders": [
+            _order_payload(comparison, session)
+            for comparison in session.result.get("comparisons") or []
+        ],
+        "cost_summary": cost(session.result, session.order_ids),
+        "expired": session.expired,
+        "committed": session.committed,
+        "committed_at": session.committed_at,
+    }
+
+
+def adjustment_view(
+    session: SimulationSession,
+    work: dict[str, Any],
+    oid: str,
+    rec: Any,
+    revision: int,
+    *,
+    include_cost: bool = True,
+) -> dict[str, Any]:
+    comparison = next(item for item in work.get("comparisons") or [] if item.get("order_id") == oid)
+    return {
+        "order": _order_payload(comparison, session),
+        "revision": revision,
+        "changed": bool(getattr(rec, "manually_adjusted", True)),
+        **({"cost_summary": cost(work, session.order_ids)} if include_cost else {}),
+    }
+
+
+def _order_rows_payload(session: SimulationSession, oid: str) -> list[dict[str, Any]]:
+    registry = session.context.get("zone_registry")
+    raw_rows = session.rows_by_order[oid]
+    entries: list[dict[str, Any]] = []
+    zone_ids: list[str] = []
+    for index, raw in enumerate(raw_rows):
+        tokens = temperature.split_zone_raw(str(raw.get("zone_raw") or ""))
+        zone_id = ""
+        if tokens:
+            hit = temperature.norm_zone_token(zone_input(tokens[0]), registry)
+            zone_id = str(hit[0]) if hit else ""
+        zone_ids.append(zone_id)
+        entries.append(
+            {
+                "index": index,
+                "zone_id": zone_id,
+                "zone_label": SCH.ZONE_CN.get(zone_id, str(raw.get("zone_raw") or "")),
+                "sap_code": str(raw.get("drug_sap") or ""),
+                "drug_name": str(raw.get("drug_name") or ""),
+                "qty": str(raw.get("qty") or ""),
+            }
+        )
+    distinct = {zone for zone in zone_ids if zone}
+    multi_zone = len(distinct) > 1
+    for entry in entries:
+        entry["unit_id"] = f"{oid}#{entry['zone_id']}" if multi_zone and entry["zone_id"] else oid
+    entries.sort(key=lambda item: (item["unit_id"], item["index"]))
+    spans: dict[str, int] = {}
+    starts: dict[str, int] = {}
+    for position, entry in enumerate(entries, start=1):
+        unit = entry["unit_id"]
+        spans[unit] = spans.get(unit, 0) + 1
+        starts.setdefault(unit, position)
+    return [
+        {
+            "row_start": starts[entry["unit_id"]],
+            "row_span": spans[entry["unit_id"]],
+            "unit_id": entry["unit_id"],
+            "sap_code": entry["sap_code"],
+            "drug_name": entry["drug_name"],
+            "zone_label": entry["zone_label"],
+            "qty": entry["qty"],
+        }
+        for entry in entries
+    ]
+
+
+def _order_payload(comparison: dict[str, Any], session: SimulationSession) -> dict[str, Any]:
+    selected_id = comparison.get("selected_supplier")
+    proposals = [
+        _proposal_payload(proposal, session) for proposal in comparison.get("proposals") or []
+    ]
+    selected = next(
+        (
+            proposal
+            for proposal in comparison.get("proposals") or []
+            if proposal.get("supplier_id") == selected_id
+        ),
+        None,
+    )
+    oid = str(comparison.get("order_id") or "")
+    raw_rows = session.rows_by_order[oid]
+    first = raw_rows[0] if raw_rows else {}
+    return {
+        "order_id": oid,
+        "revision": session.revisions.get(oid, 0),
+        "draft_id": session.pending.get(oid),
+        "plan_no": str(first.get("plan_id") or ""),
+        "applicant": str(first.get("submitter") or ""),
+        "rows": _order_rows_payload(session, oid),
+        "status": _status(comparison, selected),
+        "selected_supplier_id": selected_id,
+        "selection_source": comparison.get("selection_source") or SELECTABLE_SOURCE,
+        "proposals": proposals,
+        "current_amount": _money((selected or {}).get("total_amount")),
+    }
+
+
+def _status(comparison: dict[str, Any], selected: dict[str, Any] | None) -> dict[str, Any]:
+    manual = (selected or {}).get("manual_quote") or {}
+    if manual.get("released"):
+        return {
+            "text": "人工指定·已计入",
+            "kind": "blue",
+            "complete": False,
+            "manual_released": True,
+        }
+    if selected and selected.get("complete"):
+        return {"text": "完整", "kind": "ok", "complete": True, "manual_released": False}
+    if not any(proposal.get("complete") for proposal in comparison.get("proposals") or []):
+        return {
+            "text": "无可用方案",
+            "kind": "warn",
+            "complete": False,
+            "manual_released": False,
+        }
+    return {
+        "text": "异常·未计入成本",
+        "kind": "warn",
+        "complete": False,
+        "manual_released": False,
+    }
+
+
+def _proposal_payload(proposal: dict[str, Any], session: SimulationSession) -> dict[str, Any]:
+    reasons: list[str] = []
+    display = str(proposal.get("incomplete_reasons_cn") or "")
+    if display:
+        reasons = [part for part in display.split("；") if part]
+    elif proposal.get("incomplete_reasons"):
+        reasons = [
+            str(item).rsplit(":", 1)[-1] for item in proposal.get("incomplete_reasons") or []
+        ]
+    if not proposal.get("under_constraint", True) and proposal.get("constraint_reason_cn"):
+        reasons.append(proposal["constraint_reason_cn"])
+    manual = proposal.get("manual_quote") or {}
+    editable = bool(proposal.get("complete")) or bool(manual.get("released"))
+    return {
+        "supplier_id": str(proposal.get("supplier_id") or ""),
+        "packing_status": proposal.get("packing_status"),
+        "supplier_name": session.names.get(str(proposal.get("supplier_id") or ""), ""),
+        "complete": bool(proposal.get("complete")),
+        "under_constraint": bool(proposal.get("under_constraint", True)),
+        "total_amount": _money(proposal.get("total_amount")),
+        "reasons": reasons,
+        "segments": [_segment_payload(line, editable) for line in proposal.get("lines") or []],
+    }
+
+
+def _segment_payload(line: dict[str, Any], editable: bool) -> dict[str, Any]:
+    boxes = line.get("boxes") or []
+    box_id = ",".join(str(box.get("box_id") or "") for box in boxes) or None
+    zone_id = line.get("zone_id") or None
+    zone_key = str(zone_id) if zone_id else ""
+    options = line.get("box_options") or [
+        {"box_id": str(box.get("box_id") or ""), "label": str(box.get("box_id") or "")}
+        for box in boxes
+        if box.get("box_id")
+    ]
+    parts = line.get("parts") or []
+    unit_price = line.get("unit_price")
+    if unit_price in (None, "") and len(parts) == 1:
+        unit_price = parts[0].get("unit_price")
+    return {
+        "unit_id": str(line.get("unit_id") or ""),
+        "zone_id": zone_id,
+        "zone_label": SCH.ZONE_CN.get(zone_key, zone_key),
+        "box_id": box_id,
+        "box_count": int(line.get("n_boxes") or 0),
+        "unit_price": _money(unit_price),
+        "manual_price": len(parts) == 1 and parts[0].get("rate_source") == MANUAL_SOURCE_PRICE,
+        "amount": _money(line.get("amount")),
+        "capacity_source": None,
+        "note": line.get("amount_status") or None,
+        "box_options": options,
+        "editable": bool(editable and box_id and "," not in str(box_id)),
+    }
+
+
+def cost(result: dict[str, Any], order_ids: list[str]) -> dict[str, Any]:
+    universe = result.get("_universe")
+    summary = CC.summarize_costs(
+        result, order_ids, universe if isinstance(universe, dict) else result
+    )
+    data = asdict(summary)
+    for order in data.get("orders") or []:
+        if "reason_cn" in order:
+            order["reason"] = order.pop("reason_cn")
+    return data

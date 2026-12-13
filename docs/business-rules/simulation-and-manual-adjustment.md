@@ -1,5 +1,7 @@
 # 模拟会话与人工调整
 
+[业务评审与样本对照](business-review.md)
+
 ## 会话生命周期
 
 - `POST /simulations` 创建会话：冻结数据集版本、参数（供应商、起点、α）与当次订单行，返回 `simulation_id`。
@@ -11,7 +13,9 @@
 
 - 每票维护独立 `revision`，初始为 0。
 - 预览与保存都必须携带 `expected_revision`；不匹配返回 `409 REVISION_CONFLICT`。
-- 预览在结果副本上计算，不写入权威状态；保存成功才替换该会话结果并 `revision + 1`。
+- 预览在副本上计算，校验成功后更新会话工作快照并生成 `order.draft_id`。刷新后仍可看到预览，成本汇总包含全部草稿。草稿仅存于进程内，退出应用或重新模拟后失效。
+- 继续编辑时传入当前 `draft_id`。保存原样草稿时传入 `draft_id`、`expected_revision` 和空 `segments`，无需重建报价。草稿标识冲突返回 `409 DRAFT_CONFLICT`。保存成功才递增订单版本并清除草稿标识。
+- 已有草稿时，省略或传空草稿编号也会触发冲突。撤销需携带当前草稿编号和订单版本，仅恢复本票上次保存的状态，版本保持不变，导出前仍需提交。
 - 单票保存只改目标票的 lines、金额与 dispatch 行，其他票逐字节不变。
 
 ## 调整能力
@@ -19,7 +23,7 @@
 | 能力 | 请求 | 行为 |
 |---|---|---|
 | 逐段改箱型/箱数 | `segments[{unit_id, box_id, box_count}]` | `reprice_order_segments`，逐段查真实报价 |
-| 人工单价 | `segments[].unit_price` | `reprice_manual_order`，B 档；未给单价的段沿用已保存人工价 |
+| 人工单价 | `segments[].unit_price` | `reprice_manual_order`，B 档；未给单价的段沿用已保存人工价，其余段查真实报价 |
 | 再次修改 | 已有人工票再次提交箱数 | 复用 `manual_quote` 中同温区单价，保留其他温段 |
 | 切换供应商 | `supplier_id` | 仅改目标票选中方案与 dispatch，`selection_source=manual` |
 
@@ -38,7 +42,7 @@
   - `applied` / `saved`；
   - `skipped`：修订冲突或会话过期；
   - `failed`：定位不到订单/温区、单价缺失、箱型不存在等。
-- 单票失败不影响其余票继续处理。
+- 单票业务校验失败不影响其余票。网页按票顺序发送请求，中止后等待当前票完成，跳过余下订单。
 
 ## 校验
 
@@ -48,7 +52,7 @@
 - `UNSAVED_ORDER`：存在已预览未保存的票；
 - `INCOMPLETE_ORDER`：选中方案不完整且未人工放行。
 
-存在任一阻断项时 `valid=false`，不得导出。导出与最终提交在批次 06 接入。
+存在任一阻断项时 `valid=false`，不得导出。修改后需重新提交才能导出。
 
 ## 三成本
 
@@ -65,6 +69,7 @@
 | POST | `/api/v1/simulations` |
 | GET | `/api/v1/simulations/{id}` |
 | POST | `/api/v1/simulations/{id}/orders/{orderId}/preview` |
+| POST | `/api/v1/simulations/{id}/orders/{orderId}/discard` |
 | PATCH | `/api/v1/simulations/{id}/orders/{orderId}` |
 | POST | `/api/v1/simulations/{id}/batch` |
 | GET | `/api/v1/simulations/{id}/validation` |

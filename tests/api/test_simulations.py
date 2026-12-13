@@ -211,6 +211,7 @@ def test_create_simulation_and_adjust_one_order(client: TestClient) -> None:
     saved = client.patch(
         f"/api/v1/simulations/{simulation['simulation_id']}/orders/{_path_order_id(target['order_id'])}",
         json={
+            "draft_id": preview.json()["order"]["draft_id"],
             "segments": [
                 {
                     "unit_id": segment["unit_id"],
@@ -361,6 +362,7 @@ def test_batch_reports_real_results_and_blocks_validation(client: TestClient) ->
             "mode": "save",
             "items": [
                 {
+                    "draft_id": body["items"][0]["order"]["draft_id"],
                     "order_id": first["order_id"],
                     "segments": [
                         {
@@ -636,3 +638,468 @@ def test_usable_volume_retains_sub_centiliter_precision(client: TestClient) -> N
     response = client.post("/api/v1/simulations", json={"parameters": {"suppliers": ["S1"]}})
     assert response.status_code == 200, response.text
     assert response.json()["orders"][0]["current_amount"] == "100.00"
+
+
+def test_drafts_preserve_supplier_price_and_aggregate_across_reload(client: TestClient) -> None:
+    _seed_all(client)
+    simulation = _create(client)
+    base = f"/api/v1/simulations/{simulation['simulation_id']}"
+    first, second = simulation["orders"]
+    assert first["selected_supplier_id"] == "S2"
+    unit = second["proposals"][0]["segments"][0]["unit_id"]
+    items = [
+        {"order_id": first["order_id"], "expected_revision": 0, "supplier_id": "S1"},
+        {
+            "order_id": second["order_id"],
+            "expected_revision": 0,
+            "segments": [{"unit_id": unit, "box_id": "B1", "box_count": 1, "unit_price": "123.45"}],
+        },
+    ]
+    applied = client.post(base + "/batch", json={"mode": "apply", "items": items}).json()
+    assert applied["succeeded"] == 2
+    refreshed = client.get(base).json()
+    assert refreshed["cost_summary"] == applied["cost_summary"]
+    assert refreshed["cost_summary"]["current"] == "323.45"
+    assert refreshed["orders"][0]["selected_supplier_id"] == "S1"
+    assert refreshed["orders"][1]["current_amount"] == "123.45"
+    assert client.post(base + "/commit").status_code == 409
+    saves = [
+        {"order_id": o["order_id"], "draft_id": o["draft_id"], "expected_revision": o["revision"]}
+        for o in refreshed["orders"]
+    ]
+    assert all(o["draft_id"] for o in saves)
+    path = base + "/orders/" + _path_order_id(first["order_id"])
+    for token in [None, "stale"]:
+        stale = {"expected_revision": 0, "draft_id": token, "supplier_id": "S2"}
+        for response in (
+            client.patch(path, json=stale),
+            client.post(path + "/preview", json=stale),
+        ):
+            assert response.status_code == 409
+            assert response.json()["code"] == "DRAFT_CONFLICT"
+    saved = client.post(base + "/batch", json={"mode": "save", "items": saves}).json()
+    assert saved["succeeded"] == 2
+    final = client.get(base).json()
+    assert final["cost_summary"] == refreshed["cost_summary"]
+    assert final["orders"][0]["selected_supplier_id"] == "S1"
+    assert final["orders"][1]["current_amount"] == "123.45"
+    assert all(not o["draft_id"] and o["revision"] == 1 for o in final["orders"])
+    assert client.post(base + "/commit").status_code == 200
+
+
+def test_failed_import_does_not_replace_orders_or_expire_simulation(client: TestClient) -> None:
+    _seed_all(client)
+    sim = _create(client)
+    original = client.get("/api/v1/orders").json()
+    for column in ("药物名称", "医院名称", "最小包装单位"):
+        row = _order_row("BAD", "01", "1")
+        row[column] = ""
+        response = client.post(
+            "/api/v1/orders/import",
+            files={"file": ("bad.csv", _order_csv([_order_row("ok", "02", "1"), row]), "text/csv")},
+        )
+        assert response.status_code == 422
+        assert client.get("/api/v1/orders").json() == original
+        assert not client.get(f"/api/v1/simulations/{sim['simulation_id']}").json()["expired"]
+
+
+def test_custom_scope_keeps_all_quotes_and_checks_competitor_capacity(client: TestClient) -> None:
+    _seed_all(client)
+    for limit, best in [(10, "270.00"), (4, "290.00")]:
+        _upload(
+            client,
+            "cap",
+            _csv(
+                CAP_COLUMNS,
+                [
+                    _row(
+                        CAP_COLUMNS,
+                        supplier_id="S2",
+                        box_id="B1",
+                        sap_code="SAP1",
+                        max_qty=str(limit),
+                    )
+                ],
+            ),
+        )
+        simulation = client.post(
+            "/api/v1/simulations", json={"parameters": {"mode": "scalar", "suppliers": ["S1"]}}
+        ).json()
+        target = simulation["orders"][0]
+        path = (
+            f"/api/v1/simulations/{simulation['simulation_id']}"
+            f"/orders/{_path_order_id(target['order_id'])}"
+        )
+        saved = client.patch(
+            path,
+            json={
+                "expected_revision": 0,
+                "segments": [{"unit_id": target["order_id"], "box_id": "B1", "box_count": 2}],
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        summary = saved.json()["cost_summary"]
+        assert summary["best"] == best
+        assert summary["worst"] == summary["current"] == "300.00"
+        assert len(saved.json()["order"]["proposals"]) == 1
+
+
+def test_no_route_requires_explicit_manual_price(client: TestClient) -> None:
+    _seed_all(client)
+    simulation = client.post(
+        "/api/v1/simulations",
+        json={"parameters": {"mode": "scalar", "suppliers": ["S1"], "default_origin_city": "南京"}},
+    ).json()
+    target = simulation["orders"][0]
+    assert target["selected_supplier_id"] is None
+    assert target["current_amount"] is None
+    segment = target["proposals"][0]["segments"][0]
+    path = (
+        f"/api/v1/simulations/{simulation['simulation_id']}"
+        f"/orders/{_path_order_id(target['order_id'])}"
+    )
+    body = {
+        "expected_revision": 0,
+        "supplier_id": "S1",
+        "segments": [{"unit_id": segment["unit_id"], "box_id": "B2", "box_count": 1}],
+    }
+    assert client.patch(path, json=body).status_code == 422
+    body["segments"][0]["unit_price"] = "123.45"
+    result = client.patch(path, json=body)
+    assert result.status_code == 200, result.text
+    assert result.json()["cost_summary"]["current"] == "123.45"
+    assert result.json()["cost_summary"]["manual_released"] == 1
+    assert result.json()["cost_summary"]["best"] == "0.00"
+    base = f"/api/v1/simulations/{simulation['simulation_id']}"
+    other = simulation["orders"][1]["order_id"]
+    body["segments"][0]["unit_id"] = other
+    assert client.patch(base + "/orders/" + _path_order_id(other), json=body).is_success
+    assert client.post(base + "/commit").is_success
+    book = load_workbook(io.BytesIO(client.get(base + "/exports/simulation").content))
+    assert book["比价情况"]["C2"].value == "人工指定·已计入"
+    assert book["成本汇总"]["B5"].value == "不可比"
+    assert book["异常内容"].max_row == 1
+
+
+def test_no_silent_row_loss_or_destination_merge(client: TestClient) -> None:
+    _seed_datasets(client)
+    first = _order_row("P001", "01", "3")
+    for changes, expected in [
+        ({"医院所在城市": "苏州"}, "DESTINATION_CONFLICT"),
+        ({"运输温区": "2~8℃|干冰"}, "ORDER_LINES_EXCLUDED"),
+        ({"药物SAP编码": "X"}, "ORDER_LINES_EXCLUDED"),
+    ]:
+        data = _order_csv([first, {**first, **changes}])
+        assert (
+            client.post(
+                "/api/v1/orders/import", files={"file": ("orders.csv", data, "text/csv")}
+            ).status_code
+            == 200
+        )
+        response = client.post(
+            "/api/v1/simulations", json={"parameters": {"mode": "scalar", "suppliers": ["S1"]}}
+        )
+        assert response.status_code == 422, response.text
+        assert response.json()["code"] == expected
+
+
+def test_discard_restores_only_target_quote_and_preserves_other_draft(client: TestClient) -> None:
+    _seed_all(client)
+    sim = _create(client)
+    base = f"/api/v1/simulations/{sim['simulation_id']}"
+    first, second = sim["orders"]
+    path = base + "/orders/" + _path_order_id(first["order_id"])
+    other = base + "/orders/" + _path_order_id(second["order_id"])
+    original = client.patch(path, json={"expected_revision": 0, "supplier_id": "S1"}).json()
+    preview = client.post(
+        path + "/preview",
+        json={
+            "expected_revision": 1,
+            "segments": [{"unit_id": first["order_id"], "box_id": "B1", "box_count": 3}],
+        },
+    ).json()
+    next_draft = client.post(
+        path + "/preview",
+        json={
+            "expected_revision": 1,
+            "draft_id": preview["order"]["draft_id"],
+            "supplier_id": "S2",
+        },
+    ).json()
+    pending = client.post(
+        other + "/preview", json={"expected_revision": 0, "supplier_id": "S1"}
+    ).json()
+    body = {"expected_revision": 1, "draft_id": preview["order"]["draft_id"]}
+    assert client.post(path + "/discard", json=body).status_code == 409
+    body["draft_id"] = next_draft["order"]["draft_id"]
+    restored = client.post(path + "/discard", json=body)
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["order"] == original["order"]
+    assert restored.json()["cost_summary"]["best"] == sim["cost_summary"]["best"]
+    assert restored.json()["cost_summary"]["current"] == "300.00"
+    assert client.get(base).json()["orders"][1] == pending["order"]
+    assert client.post(path + "/discard", json=body).status_code == 409
+    assert client.post(base + "/commit").status_code == 409
+
+
+def test_mixed_sap_limit_aggregates_repeated_lines(client: TestClient) -> None:
+    _seed_datasets(client)
+    _upload(
+        client,
+        "pv",
+        _csv(
+            PV_COLUMNS,
+            [
+                _row(PV_COLUMNS, sap_code=code, length_mm="100", width_mm="100", height_mm="100")
+                for code in ("SAP1", "SAP2")
+            ],
+        ),
+    )
+    _upload(
+        client,
+        "cap",
+        _csv(
+            CAP_COLUMNS,
+            [
+                _row(CAP_COLUMNS, supplier_id="S1", box_id=box, sap_code="SAP1", max_qty="2")
+                for box in ("B1", "B2")
+            ],
+        ),
+    )
+    row = _order_row("P001", "01", "2")
+    data = _order_csv([row, row, {**row, "药物SAP编码": "SAP2"}])
+    assert (
+        client.post(
+            "/api/v1/orders/import", files={"file": ("orders.csv", data, "text/csv")}
+        ).status_code
+        == 200
+    )
+    sim = client.post(
+        "/api/v1/simulations", json={"parameters": {"mode": "scalar", "suppliers": ["S1"]}}
+    ).json()
+    order = sim["orders"][0]
+    assert order["proposals"][0]["segments"][0]["box_count"] == 2
+    path = f"/api/v1/simulations/{sim['simulation_id']}/orders/" + _path_order_id(order["order_id"])
+    result = client.patch(
+        path,
+        json={
+            "expected_revision": 0,
+            "segments": [
+                {
+                    "unit_id": order["order_id"],
+                    "box_id": "B2",
+                    "box_count": 1,
+                    "unit_price": "100.00",
+                }
+            ],
+        },
+    )
+    assert result.status_code == 422
+    assert result.json()["code"] == "CAPACITY_EXCEEDED"
+
+
+def test_partial_manual_price_keeps_other_zone_on_live_tariff(client: TestClient) -> None:
+    _seed_datasets(client)
+    zones = ("2-8℃", "15-25℃")
+    _upload(
+        client,
+        "quotes",
+        _csv(
+            QUOTE_COLUMNS,
+            [
+                _row(
+                    QUOTE_COLUMNS,
+                    supplier_id="S1",
+                    temperature=t,
+                    volume_range=band,
+                    origin_city="苏州",
+                    dest_city="北京",
+                    unit_price=price,
+                )
+                for t in zones
+                for band, price in [("0-10", "100.00"), ("11-100", "200.00")]
+            ],
+        ),
+    )
+    _upload(
+        client,
+        "geo",
+        _csv(
+            GEO_COLUMNS,
+            [
+                _row(
+                    GEO_COLUMNS,
+                    supplier_id="S1",
+                    box_id=bid,
+                    billing_volume_l=v,
+                    temperature=t,
+                    inner_l_mm="200",
+                    inner_w_mm="200",
+                    inner_h_mm="200",
+                )
+                for t in zones
+                for bid, v in [("B1", "10"), ("B2", "30")]
+            ],
+        ),
+    )
+    data = _order_csv([{**_order_row("P001", "01", "1"), "运输温区": t} for t in zones])
+    assert client.post(
+        "/api/v1/orders/import", files={"file": ("orders.csv", data, "text/csv")}
+    ).is_success
+    sim = client.post(
+        "/api/v1/simulations", json={"parameters": {"mode": "scalar", "suppliers": ["S1"]}}
+    ).json()
+    order = sim["orders"][0]
+    path = f"/api/v1/simulations/{sim['simulation_id']}/orders/" + _path_order_id(order["order_id"])
+    first, second = order["proposals"][0]["segments"]
+    result = client.patch(
+        path,
+        json={
+            "expected_revision": 0,
+            "segments": [
+                {"unit_id": first["unit_id"], "box_id": "B1", "box_count": 1, "unit_price": "88.00"}
+            ],
+        },
+    )
+    assert result.status_code == 200, result.text
+    updated = result.json()["order"]
+    assert updated["current_amount"] == "188.00"
+    assert [s["manual_price"] for s in updated["proposals"][0]["segments"]] == [True, False]
+    result = client.patch(
+        path,
+        json={
+            "expected_revision": 1,
+            "segments": [{"unit_id": second["unit_id"], "box_id": "B2", "box_count": 1}],
+        },
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["order"]["current_amount"] == "288.00"
+
+
+def test_selection_strategies_choose_different_boxes_and_keep_freight(client: TestClient) -> None:
+    _seed_all(client)
+    _upload(
+        client,
+        "quotes",
+        _csv(
+            QUOTE_COLUMNS,
+            [
+                _row(
+                    QUOTE_COLUMNS,
+                    supplier_id="S1",
+                    temperature="2-8℃",
+                    volume_range=band,
+                    origin_city="苏州",
+                    dest_city="北京",
+                    unit_price=price,
+                )
+                for band, price in [("0-10", "90.00"), ("11-30", "200.00"), ("31-100", "380.00")]
+            ],
+        ),
+    )
+    _upload(
+        client,
+        "geo",
+        _csv(
+            GEO_COLUMNS,
+            [
+                _row(
+                    GEO_COLUMNS,
+                    supplier_id="S1",
+                    box_id=bid,
+                    billing_volume_l=v,
+                    temperature="2-8℃",
+                    inner_l_mm=x,
+                    inner_w_mm=x,
+                    inner_h_mm=z,
+                )
+                for bid, v, x, z in [
+                    ("B1", "10", "200", "200"),
+                    ("B2", "30", "300", "300"),
+                    ("B3", "40", "200", "400"),
+                ]
+            ],
+        ),
+    )
+    for mode in ("scalar", "preview_3d", "shadow_3d", "enforce_3d"):
+        for strategy, bid, n, price in [
+            ("boxes", "B3", 1, "380.00"),
+            ("cost", "B1", 2, "180.00"),
+            ("balanced", "B2", 1, "200.00"),
+        ]:
+            params = {"suppliers": ["S1"], "mode": mode, "strategy": strategy}
+            response = client.post("/api/v1/simulations", json={"parameters": params})
+            assert response.is_success, response.text
+            sim = response.json()
+            base = "/api/v1/simulations/" + sim["simulation_id"]
+            assert client.get(base).json()["parameters"]["strategy"] == strategy
+            order = sim["orders"][0]
+            proposal = order["proposals"][0]
+            segment = proposal["segments"][0]
+            assert (segment["box_id"], segment["box_count"], order["current_amount"]) == (
+                bid,
+                n,
+                price,
+            )
+            if mode == "enforce_3d":
+                assert proposal["packing_status"] == "FEASIBLE"
+            assert client.post(base + "/commit").is_success
+    assert (
+        client.post(
+            "/api/v1/simulations", json={"parameters": {"suppliers": ["S1"], "strategy": "other"}}
+        ).status_code
+        == 422
+    )
+
+
+def test_balanced_can_prefer_higher_freight_with_better_utilization(client: TestClient) -> None:
+    _seed_all(client)
+    _upload(
+        client,
+        "geo",
+        _csv(
+            GEO_COLUMNS,
+            [
+                _row(
+                    GEO_COLUMNS,
+                    supplier_id=sid,
+                    box_id="B2",
+                    billing_volume_l="30",
+                    temperature="2-8℃",
+                    inner_l_mm=x,
+                    inner_w_mm=x,
+                    inner_h_mm="400",
+                )
+                for sid, x in [("S1", "200"), ("S2", "400")]
+            ],
+        ),
+    )
+    for strategy, supplier in [("cost", "S2"), ("balanced", "S1")]:
+        result = client.post(
+            "/api/v1/simulations",
+            json={"parameters": {"suppliers": ["S1", "S2"], "strategy": strategy}},
+        ).json()
+        assert result["parameters"]["mode"] == "enforce_3d"
+        assert result["orders"][0]["selected_supplier_id"] == supplier
+        assert result["cost_summary"]["best"] == "380.00"
+        assert result["cost_summary"]["current"] == (
+            "400.00" if strategy == "balanced" else "380.00"
+        )
+
+
+def test_default_rejects_cheapest_box_when_orientation_fails(client: TestClient) -> None:
+    _seed_all(client)
+    _upload(
+        client,
+        "pv",
+        _csv(
+            PV_COLUMNS,
+            [_row(PV_COLUMNS, sap_code="SAP1", length_mm="250", width_mm="50", height_mm="50")],
+        ),
+    )
+    for extras in ({}, {"strategy": "cost"}, {"strategy": "balanced"}):
+        result = client.post(
+            "/api/v1/simulations", json={"parameters": {"suppliers": ["S1"], **extras}}
+        ).json()
+        assert result["parameters"]["strategy"] == extras.get("strategy", "boxes")
+        assert result["orders"][1]["proposals"][0]["segments"][0]["box_id"] == "B2"

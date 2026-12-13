@@ -19,37 +19,14 @@ export function OrderTableDialog({
   onOpenColumns,
 }: OrderTableDialogProps) {
   const visible = ORDER_COLUMNS.filter((column) => !hidden.includes(column.key));
-  const [draft, setDraft] = useState<string[][]>(() =>
-    rows.map((row) =>
-      visible.map((column) =>
-        String((row as unknown as Record<string, unknown>)[column.key] ?? ''),
-      ),
-    ),
-  );
-
-  const change = (rowIndex: number, columnIndex: number, value: string) => {
+  // Retain every field even when the user reorders or hides columns mid-edit.
+  const [draft, setDraft] = useState(() => rows.map((row) => ({ ...row, qty: String(row.qty) })));
+  const change = (rowIndex: number, key: keyof OrderRow, value: string) => {
     setDraft((current) =>
-      current.map((cells, index) =>
-        index === rowIndex
-          ? cells.map((cell, cellIndex) => (cellIndex === columnIndex ? value : cell))
-          : cells,
-      ),
+      current.map((row, index) => (index === rowIndex ? { ...row, [key]: value } : row)),
     );
   };
-
-  const submit = () => {
-    const next = rows.map((row, rowIndex) => {
-      const payload = { ...(row as unknown as Record<string, unknown>) } as Record<string, unknown>;
-      visible.forEach((column, columnIndex) => {
-        payload[column.key] =
-          column.key === 'qty'
-            ? Number(draft[rowIndex]?.[columnIndex] || 0)
-            : (draft[rowIndex]?.[columnIndex] ?? '');
-      });
-      return payload as unknown as OrderRow;
-    });
-    onSave(next);
-  };
+  const submit = () => onSave(draft.map((row) => ({ ...row, qty: Number(row.qty) })));
 
   return (
     <Modal
@@ -84,13 +61,13 @@ export function OrderTableDialog({
             {rows.map((_row, rowIndex) => (
               <tr key={rowIndex}>
                 <td>{rowIndex + 1}</td>
-                {visible.map((column, columnIndex) => (
+                {visible.map((column) => (
                   <td key={column.key}>
                     <input
                       className="input"
                       style={{ minWidth: 130 }}
-                      value={draft[rowIndex]?.[columnIndex] ?? ''}
-                      onChange={(event) => change(rowIndex, columnIndex, event.target.value)}
+                      value={draft[rowIndex]?.[column.key] ?? ''}
+                      onChange={(event) => change(rowIndex, column.key, event.target.value)}
                     />
                   </td>
                 ))}

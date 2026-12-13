@@ -30,19 +30,21 @@ export function AdjustmentDialog({
   onClose,
   onApplied,
 }: AdjustmentDialogProps) {
-  const selected = order.proposals.find(
-    (proposal) => proposal.supplier_id === order.selected_supplier_id,
+  const available = order.proposals.filter(
+    (p) =>
+      p.segments.length > 0 && p.segments.length === new Set(order.rows.map((r) => r.unit_id)).size,
   );
-  const [rows, setRows] = useState<Row[]>(
-    (selected?.segments ?? []).map((segment) => ({
+  const [supplier, setSupplier] = useState(order.selected_supplier_id ?? available[0]?.supplier_id);
+  const rowsFor = (id?: string): Row[] =>
+    (available.find((p) => p.supplier_id === id)?.segments ?? []).map((segment) => ({
       unitId: segment.unit_id,
       zoneLabel: segment.zone_label || segment.zone_id || '—',
       boxId: segment.box_id ?? '',
       boxCount: segment.box_count,
-      unitPrice: order.status.manual_released ? (segment.unit_price ?? '') : '',
+      unitPrice: segment.manual_price ? (segment.unit_price ?? '') : '',
       boxOptions: segment.box_options ?? [],
-    })),
-  );
+    }));
+  const [rows, setRows] = useState<Row[]>(() => rowsFor(supplier));
   const [preview, setPreview] = useState<AdjustmentResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -59,7 +61,12 @@ export function AdjustmentDialog({
     setBusy(true);
     setError('');
     try {
-      const body = { segments: payload(), expected_revision: order.revision };
+      const body = {
+        supplier_id: supplier,
+        segments: payload(),
+        expected_revision: order.revision,
+        draft_id: preview?.order.draft_id ?? order.draft_id,
+      };
       const result = saved
         ? await saveAdjustment(simulationId, order.order_id, body)
         : await previewAdjustment(simulationId, order.order_id, body);
@@ -82,13 +89,18 @@ export function AdjustmentDialog({
       onClose={onClose}
       footer={
         <>
-          <button type="button" className="btn sm" disabled={busy} onClick={() => void run(false)}>
+          <button
+            type="button"
+            className="btn sm"
+            disabled={busy || !rows.length}
+            onClick={() => void run(false)}
+          >
             预览
           </button>
           <button
             type="button"
             className="btn sm primary"
-            disabled={busy}
+            disabled={busy || !rows.length}
             onClick={() => void run(true)}
           >
             保存
@@ -96,6 +108,26 @@ export function AdjustmentDialog({
         </>
       }
     >
+      {!order.selected_supplier_id && available.length > 0 && (
+        <label>
+          人工指定供应商
+          <select
+            className="input"
+            value={supplier}
+            disabled={busy}
+            onChange={(event) => {
+              setSupplier(event.target.value);
+              setRows(rowsFor(event.target.value));
+            }}
+          >
+            {available.map((item) => (
+              <option key={item.supplier_id} value={item.supplier_id}>
+                {item.supplier_name || item.supplier_id}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {rows.length === 0 ? <p className="hint">该订单暂无可调整的温区段。</p> : null}
       <div className="tblwrap">
         <table>

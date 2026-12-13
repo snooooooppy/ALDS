@@ -43,3 +43,19 @@ def test_restore_database(tmp_path: Path) -> None:
 
     with sqlite3.connect(restored) as connection:
         assert connection.execute("SELECT x FROM t").fetchone() == (7,)
+
+
+def test_invalid_database_does_not_publish_or_prune(tmp_path: Path) -> None:
+    import pytest
+
+    source = tmp_path / "broken.db"
+    source.write_bytes(b"invalid database" * 20)
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    old = backups / "alds-valid.db"
+    old.touch()
+    with pytest.raises(sqlite3.DatabaseError):
+        backup_database(source, backups, keep=1)
+    assert list(backups.iterdir()) == [old]
+    with pytest.raises(ValueError):
+        backup_database(source, backups, keep=0)

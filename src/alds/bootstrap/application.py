@@ -19,9 +19,9 @@ from alds.adapters.persistence.repositories import DatasetRepository, Preference
 from alds.api.exception_handlers import register_exception_handlers
 from alds.api.router import router as api_router
 from alds.application.preferences import PreferencesService
-from alds.bootstrap.runtime_paths import resource_root
 from alds.bootstrap.workspace import Workspaces
 from alds.config.constants import API_PREFIX, APP_DISPLAY_NAME
+from alds.config.runtime_paths import resource_root
 from alds.config.settings import Settings
 from alds.infrastructure.logging.setup import configure_logging
 

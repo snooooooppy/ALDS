@@ -7,47 +7,8 @@ from __future__ import annotations
 
 from pydantic import Field
 
-from alds.api.schemas.common import ApiModel, Identifier
-
-
-class OrderRow(ApiModel):
-    """35 列订单行。数量必须为正整数，禁止静默截断。"""
-
-    submitter: str = ""
-    plan_id: Identifier
-    center_id: Identifier
-    logistics_review: str = ""
-    center_sap: Identifier
-    drug_name: Identifier
-    drug_sap: Identifier
-    zone_raw: Identifier
-    unit: Identifier
-    qty: int = Field(gt=0)
-    package_batch: str = ""
-    irt_order: str = ""
-    arrival_time: str = ""
-    special_requirement: str = ""
-    hospital_city: Identifier
-    hospital_name: Identifier
-    hospital_address: str = ""
-    receiver: str = ""
-    receiver_phone: str = ""
-    backup_receiver: str = ""
-    backup_contact: str = ""
-    attachment: str = ""
-    serial_requirement: str = ""
-    expiry_requirement: str = ""
-    submit_time: str = ""
-    update_time: str = ""
-    creator: str = ""
-    creator_dept: str = ""
-    creator_dept_tree: str = ""
-    creator_manager: str = ""
-    creator_title: str = ""
-    creator_email: str = ""
-    updater: str = ""
-    unique_value: str = ""
-    parent_record: str = ""
+from alds.shared.contracts import ApiModel
+from alds.shared.contracts import OrderRow as OrderRow
 
 
 class OrderImportRequest(ApiModel):

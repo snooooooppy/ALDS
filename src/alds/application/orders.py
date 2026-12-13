@@ -5,9 +5,12 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Iterable
 
+from pydantic import ValidationError
+
 from alds.adapters.spreadsheets.orders import parse_order_table
 from alds.adapters.spreadsheets.reader import TableReadError, read_table
 from alds.config.constants import MAX_UPLOAD_BYTES
+from alds.shared.contracts import OrderRow
 from alds.shared.errors import AppError
 
 
@@ -27,11 +30,21 @@ class OrderSession:
         except TableReadError as exc:
             raise AppError("ORDERS_READ_FAILED", f"{filename}：{exc}", 422) from exc
         rows = parse_order_table(table)
-        with self._lock:
-            self._rows = rows
-            if self._on_change:
-                self._on_change()
-        return [dict(row) for row in rows]
+        for index, row in enumerate(rows, start=2):
+            try:
+                OrderRow.model_validate(row)
+            except ValidationError as exc:
+                details = [
+                    {"row": index, "field": str(error["loc"][0]), "value": error["input"]}
+                    for error in exc.errors()
+                ]
+                raise AppError(
+                    "ORDER_INVALID",
+                    f"订单第 {index} 行字段无效：{details[0]['field']}",
+                    422,
+                    details,
+                ) from exc
+        return self.replace(rows)
 
     def replace(self, rows: Iterable[dict[str, str]]) -> list[dict[str, str]]:
         materialized = [dict(row) for row in rows]

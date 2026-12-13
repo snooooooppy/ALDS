@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { request } from '@/services/httpClient';
+
 import { useNavigate } from 'react-router-dom';
 import { orderKey } from '@/config/orderColumns';
 import { DatasetCard } from '@/modules/datasets/DatasetCard';
@@ -7,6 +7,7 @@ import { ColumnSettingsDialog } from '@/modules/orders/ColumnSettingsDialog';
 import { OrderTableDialog } from '@/modules/orders/OrderTableDialog';
 import {
   getDatasets,
+  validateDatasets,
   getOrders,
   getPreferences,
   importOrders,
@@ -37,32 +38,31 @@ export function DataPreparationPage() {
   const [columnDialogOpen, setColumnDialogOpen] = useState(false);
   const orderFileRef = useRef<HTMLInputElement>(null);
 
+  const requestId = useRef(0);
   const load = useCallback(async () => {
+    const id = ++requestId.current;
     try {
       const [datasetResponse, orderResponse, preferenceResponse] = await Promise.all([
         getDatasets(),
         getOrders(),
         getPreferences(),
       ]);
-      setChecks(null);
+      let messages: string[] | null = null;
       if (!datasetResponse.missing.length && orderResponse.rows.length) {
         try {
-          setChecks(
-            await request<string[]>(
-              '/api/v1/datasets/validate?origin=' +
-                encodeURIComponent(useWorkbenchStore.getState().origin || '苏州'),
-              { method: 'POST' },
-            ),
-          );
+          messages = await validateDatasets(useWorkbenchStore.getState().origin || '苏州');
         } catch (e) {
-          setChecks([String(e)]);
+          messages = [String(e)];
         }
       }
+      if (id !== requestId.current) return;
+      setChecks(messages);
       setDatasets(datasetResponse);
       setOrders(orderResponse.rows);
       setHidden(preferenceResponse.preferences.hidden_order_columns ?? []);
       setError('');
     } catch (caught) {
+      if (id !== requestId.current) return;
       setError(caught instanceof Error ? caught.message : String(caught));
     }
   }, []);
@@ -72,10 +72,10 @@ export function DataPreparationPage() {
   }, [load]);
 
   const saveHidden = async (next: string[]) => {
-    setHidden(next);
-    setColumnDialogOpen(false);
     try {
       await savePreferences(next);
+      setHidden(next);
+      setColumnDialogOpen(false);
       showToast('列显示设置已保存并记住', 'success');
     } catch (caught) {
       showToast(caught instanceof Error ? caught.message : String(caught), 'error');
@@ -134,8 +134,7 @@ export function DataPreparationPage() {
     }
   };
 
-  const tickets = new Set(orders.map((row) => orderKey(row as unknown as Record<string, unknown>)))
-    .size;
+  const tickets = new Set(orders.map(orderKey)).size;
   const missingLabels = datasets
     ? datasets.missing.map(
         (kind) => datasets.datasets.find((item) => item.kind === kind)?.label ?? kind,
@@ -176,7 +175,6 @@ export function DataPreparationPage() {
               待分析订单信息 <span className="badge blue">每次上传</span>
             </h2>
             <p className="hint">
-              模板与 35 列新表头一致（Backup 已拆成「Backup收货人 / Backup联系方式」两个独立列）。
               使用 35 列订单模板，备用收货人和联系方式分列填写。所有列均可在线编辑。
             </p>
             <div className="row">

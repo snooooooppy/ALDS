@@ -8,8 +8,25 @@ from time import monotonic
 from typing import Any
 
 from alds.adapters.solvers.packingsolver_adapter import pack
+from alds.config.constants import (
+    PACKING_COMBINATION_LIMIT,
+    PACKING_ITEM_LIMIT,
+    PACKING_PLAN_LIMIT,
+    PACKING_SEARCH_SECONDS,
+)
 from alds.domain import engine, master
-from alds.domain.packing3d.geometry import Row, Size, fits, metrics, oriented, validate
+from alds.domain.packing3d.geometry import (
+    Row,
+    Size,
+    balance,
+    fits,
+    mass_center,
+    metrics,
+    oriented,
+    shelves,
+    validate,
+)
+from alds.domain.selection import Strategy, plan_key
 
 
 def problem(ctx: Row, unit: Row, sid: str, boxes: list[Row]) -> Row:
@@ -64,8 +81,22 @@ def problem(ctx: Row, unit: Row, sid: str, boxes: list[Row]) -> Row:
 
 
 def candidates(
-    unit: Row, caps: dict[str, int], geo: dict[Any, Any], sid: str, cfg: Any
+    unit: Row,
+    caps: dict[str, int],
+    geo: dict[Any, Any],
+    sid: str,
+    cfg: Any,
+    *,
+    strategy: Strategy = "boxes",
+    prices: dict[str, Decimal] | None = None,
+    scalar: bool = False,
 ) -> list[Row]:
+    mixed = len({item["sap_code"] for item in unit["lines"]}) > 1
+    prices = prices or {}
+
+    def rank(plan: Row) -> tuple[Any, ...]:
+        return plan_key(plan, prices, strategy)
+
     plans = []
     for n in range(1, min(unit["qty"], cfg.max_boxes_per_order) + 1):
         choices = sorted(caps)
@@ -73,14 +104,17 @@ def candidates(
         pairs = (
             (a,) * k + (b,) * (n - k) for a, b in combinations(choices, 2) for k in range(1, n)
         )
-        for ids in islice(chain(singles, pairs if cfg.allow_combo and n > 1 else ()), 50000):
+        for ids in islice(
+            chain(singles, pairs if cfg.allow_combo and n > 1 else ()), PACKING_COMBINATION_LIMIT
+        ):
             usable = sum(geo[sid, b]["usable_volume_l"] for b in ids)
             capacity = sum(caps[b] for b in ids)
             if usable < unit["total_volume_l"] or not capacity:
                 continue
-            load = (Decimal(unit["qty"]) / capacity).quantize(
-                Decimal(".01"), rounding="ROUND_HALF_UP"
-            )
+            if (scalar or not mixed) and capacity < unit["qty"]:
+                continue
+            ratio = unit["total_volume_l"] / usable if mixed else Decimal(unit["qty"]) / capacity
+            load = ratio.quantize(Decimal(".01"), rounding="ROUND_HALF_UP")
             p = engine._mkplan(list(Counter(ids).items()), n, load, n if load >= cfg.T else 0)
             p.update(
                 volume_utilization=unit["total_volume_l"] / usable,
@@ -88,13 +122,50 @@ def candidates(
                 volume_usable_l=usable,
             )
             plans.append(p)
-        if len(plans) > 200:
+            if len(plans) >= PACKING_PLAN_LIMIT * 2:
+                plans = sorted(plans, key=rank)[:PACKING_PLAN_LIMIT]
+        if strategy == "boxes" and len(plans) >= PACKING_PLAN_LIMIT:
             break
-    return sorted(plans, key=lambda p: p["sort_key"])[:200]
+    return sorted(plans, key=rank)[:PACKING_PLAN_LIMIT]
 
 
 def failure(status: str, message: str) -> Row:
     return dict(status=status, message=message, bins=[])
+
+
+def fixed_grid(size: Size, item: Row) -> list[Row]:
+    """One orientation, identical items. Fill bottom layers before adding a new layer."""
+    rotation = item["rotations"][0]
+    x, y, z = oriented(item["size"], rotation)
+    nx, ny, nz = size[0] // x, size[1] // y, size[2] // z
+    if item.get("max_layers"):
+        nz = min(nz, item["max_layers"])
+    if item["qty"] > nx * ny * nz:
+        return []
+    return [
+        dict(
+            type=0, rotation=rotation, pos=((i % nx) * x, (i // nx % ny) * y, (i // (nx * ny)) * z)
+        )
+        for i in range(item["qty"])
+    ]
+
+
+def mixed_shelves(size: Size, items: list[Row]) -> list[Row]:
+    """Try two floor-first layouts for small, unweighted fixed-orientation mixes."""
+    if sum(i["qty"] for i in items) > 256 or any(
+        i.get("weight_g") or len(i["rotations"]) != 1 for i in items
+    ):
+        return []
+    pieces = [
+        dict(type=k, rotation=i["rotations"][0], size=oriented(i["size"], i["rotations"][0]))
+        for k, i in enumerate(items)
+        for _ in range(i["qty"])
+    ]
+    for swap in (False, True):
+        layout = shelves(size, pieces, swap)
+        if layout and not validate(size, items, layout):
+            return layout
+    return []
 
 
 def solve(req: Row, seconds: float = 2) -> Row:
@@ -104,8 +175,8 @@ def solve(req: Row, seconds: float = 2) -> Row:
     bins = req["bins"]
     items = req["items"]
     alpha = Decimal(req["alpha"])
-    if sum(x["qty"] for x in items) > 50000:
-        return failure("UNKNOWN", "单温区超过 50000 件")
+    if sum(x["qty"] for x in items) > PACKING_ITEM_LIMIT:
+        return failure("UNKNOWN", f"单温区超过 {PACKING_ITEM_LIMIT} 件")
     if sum(prod(i["size"]) * i["qty"] for i in items) > sum(prod(b["size"]) * alpha for b in bins):
         return failure("INFEASIBLE", "超过有效容积")
     choices = [
@@ -159,6 +230,8 @@ def solve(req: Row, seconds: float = 2) -> Row:
             counts[j][sap] += 1
             volumes[j] += v
             weights[j] += item.get("weight_g") or 0
+    import packingsolver  # type: ignore[import-untyped]
+
     result = []
     serial: Counter[str] = Counter()
     for idx, b in enumerate(bins):
@@ -177,25 +250,37 @@ def solve(req: Row, seconds: float = 2) -> Row:
         remaining = end - monotonic()
         if remaining <= 0:
             return failure("UNKNOWN", "达到求解时间上限")
-        status, placed = pack(size, subset, remaining)
+        engine_name = f"packingsolver.box {packingsolver.__version__}"
+        if len(subset) == 1 and len(subset[0]["rotations"]) == 1 and not weighted:
+            placed = fixed_grid(size, subset[0])
+            status = "FEASIBLE" if placed else "INFEASIBLE"
+            engine_name = "ALDS fixed grid"
+        elif len(subset) > 1 and (layout := mixed_shelves(size, subset)):
+            placed = layout
+            status = "FEASIBLE"
+            engine_name = "ALDS shelves"
+        else:
+            status, placed = pack(size, subset, remaining)
         if status != "FEASIBLE":
             return failure("UNKNOWN" if len(bins) > 1 else status, "未找到通过约束的完整布局")
         error = validate(size, subset, placed)
         if error:
             return failure("VALIDATION_FAILED", error)
+        masses = [i.get("weight_g") or 0 for i in subset]
+        offset = rule.get("max_offset_mm")
+        if weighted and offset is not None:
+            placed = balance(size, placed, masses)
+            error = validate(size, subset, placed)
+            if error:
+                return failure("VALIDATION_FAILED", error)
+            if any(
+                abs(v - size[d] / 2) > offset * 100
+                for d, v in enumerate(mass_center(placed, masses)[:2])
+            ):
+                return failure("VALIDATION_FAILED", "重心偏移超限")
         info = metrics(size, placed, float(alpha))
         if weighted:
-            center = [
-                sum(
-                    (r["pos"][d] + r["size"][d] / 2) * subset[r["type"]]["weight_g"] for r in placed
-                )
-                / weights[idx]
-                / 100
-                for d in range(3)
-            ]
-            offset = rule.get("max_offset_mm")
-            if offset is not None and any(abs(center[d] - size[d] / 200) > offset for d in (0, 1)):
-                return failure("VALIDATION_FAILED", "重心偏移超限")
+            center = [v / 100 for v in mass_center(placed, masses)]
             info.update(center_of_gravity_mm=center, packed_weight_g=weights[idx])
         output: list[Row] = []
         for step, r in enumerate(placed, 1):
@@ -219,6 +304,7 @@ def solve(req: Row, seconds: float = 2) -> Row:
                 temperature=req["temperature"],
                 inner_size_mm=[v / 100 for v in size],
                 sequence_mode="verified_loading",
+                engine=engine_name,
                 metrics=info,
                 placements=output,
                 checks=dict(
@@ -272,10 +358,37 @@ def verify_proposal(
     return dict(status="FEASIBLE", bins=bins)
 
 
+def ranked_plans(
+    ctx: Row,
+    unit: Row,
+    sid: str,
+    caps: dict[str, int],
+    geo: dict[Any, Any],
+    rates: dict[Any, Any],
+    *,
+    scalar: bool = False,
+) -> list[Row]:
+    prices = {}
+    for supplier, bid in geo:
+        rate = rates.get((supplier, unit["group_id"], bid, unit["origin_city"], unit["dest_city"]))
+        if rate is not None:
+            prices[bid] = rate["price"]
+    return candidates(
+        unit,
+        caps,
+        geo,
+        sid,
+        ctx["cfg"],
+        strategy=ctx.get("strategy", "boxes"),
+        prices=prices,
+        scalar=scalar,
+    )
+
+
 def select_verified(
-    ctx: Row, unit: Row, sid: str, caps: dict[str, int], geo: dict[Any, Any]
+    ctx: Row, unit: Row, sid: str, caps: dict[str, int], geo: dict[Any, Any], rates: dict[Any, Any]
 ) -> tuple[Row | None, str]:
-    end = monotonic() + 10
+    end = monotonic() + PACKING_SEARCH_SECONDS
     status = "UNKNOWN"
     # The scalar maximum SKU can exclude small boxes useful in a mixed shipment.
     for (supplier, bid), g in geo.items():
@@ -283,7 +396,7 @@ def select_verified(
             cap = int(g["usable_volume_l"] // min(i["volume_l_per_unit"] for i in unit["lines"]))
             if cap:
                 caps[bid] = cap
-    for plan in candidates(unit, caps, geo, sid, ctx["cfg"]):
+    for plan in ranked_plans(ctx, unit, sid, caps, geo, rates):
         if monotonic() >= end:
             return None, "UNKNOWN"
         boxes = [dict(box_id=b, n=n) for b, n in plan["boxes"]]
@@ -307,7 +420,7 @@ def alternatives(ctx: Row, units: list[Row], proposal: Row, rates: dict[Any, Any
         caps = capacities(ctx, unit, sid, geo)
         current = next(line for line in proposal["lines"] if line["unit_id"] == unit["unit_id"])
         frozen = dict(unit, total_volume_l=Decimal(unit["total_volume_l"]))
-        for plan in candidates(frozen, caps, geo, sid, ctx["cfg"]):
+        for plan in ranked_plans(ctx, frozen, sid, caps, geo, rates):
             if dict(plan["boxes"]) == {b["box_id"]: b["n"] for b in current["boxes"]}:
                 continue
             line = engine.price_unit(unit, plan, sid, ctx["volume_map"], rates, ctx["cfg"], [])

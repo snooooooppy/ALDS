@@ -11,6 +11,12 @@ from fastapi.responses import StreamingResponse
 
 from alds.api.dependencies import get_simulation_service
 from alds.api.schemas.exports import ExportKind
+from alds.api.schemas.packing import (
+    PackingBinDetail,
+    PackingJobCreated,
+    PackingJobStatus,
+    PackingPlanSummary,
+)
 from alds.api.schemas.simulations import (
     AdjustmentRequest,
     AdjustmentResult,
@@ -18,13 +24,12 @@ from alds.api.schemas.simulations import (
     BatchRequest,
     BatchResult,
     CommitResult,
+    DiscardRequest,
     SimulationRequest,
     SimulationResponse,
     ValidationResult,
 )
 from alds.application.simulations import SimulationService
-from alds.domain.packing3d.layouts import preview_layouts
-from alds.shared.errors import AppError
 
 router = APIRouter()
 
@@ -61,8 +66,23 @@ def preview_adjustment(
         [segment.model_dump() for segment in payload.segments],
         payload.expected_revision,
         payload.supplier_id,
+        payload.draft_id,
     )
     return AdjustmentResult.model_validate(view)
+
+
+@router.post(
+    "/simulations/{simulation_id}/orders/{order_id}/discard", response_model=AdjustmentResult
+)
+def discard_adjustment(
+    simulation_id: str,
+    order_id: str,
+    payload: DiscardRequest,
+    service: SimulationService = Depends(get_simulation_service),
+) -> AdjustmentResult:
+    return AdjustmentResult.model_validate(
+        service.discard(simulation_id, order_id, payload.expected_revision, payload.draft_id)
+    )
 
 
 @router.patch("/simulations/{simulation_id}/orders/{order_id}", response_model=AdjustmentResult)
@@ -78,6 +98,7 @@ def save_adjustment(
         [segment.model_dump() for segment in payload.segments],
         payload.expected_revision,
         payload.supplier_id,
+        payload.draft_id,
     )
     return AdjustmentResult.model_validate(view)
 
@@ -126,7 +147,11 @@ def export_simulation(
     )
 
 
-@router.post("/simulations/{simulation_id}/orders/{order_id}/packing-jobs", status_code=202)
+@router.post(
+    "/simulations/{simulation_id}/orders/{order_id}/packing-jobs",
+    status_code=202,
+    response_model=PackingJobCreated,
+)
 def start_job(
     simulation_id: str,
     order_id: str,
@@ -137,14 +162,11 @@ def start_job(
     return {"job_id": service.start_job(simulation_id, order_id, revision, deep)}
 
 
-@router.get("/packing-jobs/{job_id}")
+@router.get("/packing-jobs/{job_id}", response_model=PackingJobStatus)
 def job_status(
     job_id: str, service: SimulationService = Depends(get_simulation_service)
 ) -> dict[str, Any]:
-    j = service.jobs.get(job_id)
-    return {
-        k: j.get(k) for k in ("job_id", "revision", "status", "message", "progress", "elapsed_ms")
-    }
+    return service.jobs.status(job_id)
 
 
 @router.delete("/packing-jobs/{job_id}", status_code=204)
@@ -152,36 +174,18 @@ def cancel_job(job_id: str, service: SimulationService = Depends(get_simulation_
     service.jobs.cancel(job_id)
 
 
-@router.get("/packing-jobs/{job_id}/plans")
+@router.get("/packing-jobs/{job_id}/plans", response_model=list[PackingPlanSummary])
 def job_plans(
     job_id: str, service: SimulationService = Depends(get_simulation_service)
 ) -> list[dict[str, Any]]:
-    plans = []
-    for plan in service.jobs.get(job_id)["plans"]:
-        bins = [{k: v for k, v in b.items() if k != "placements"} for b in plan["bins"]]
-        plans.append({**plan, "bins": bins})
-    return plans
+    return service.jobs.plans(job_id)
 
 
-@router.get("/packing-jobs/{job_id}/plans/{plan_id}/bins/{bin_id}")
+@router.get("/packing-jobs/{job_id}/plans/{plan_id}/bins/{bin_id}", response_model=PackingBinDetail)
 def job_bin(
     job_id: str,
     plan_id: str,
     bin_id: str,
     service: SimulationService = Depends(get_simulation_service),
 ) -> dict[str, Any]:
-    job = service.jobs.get(job_id)
-    for plan in job["plans"]:
-        if plan["plan_id"] == plan_id:
-            for b in plan["bins"]:
-                if b["bin_id"] == bin_id:
-                    return dict(
-                        **{
-                            **b,
-                            **preview_layouts(b, plan["supplier"], job["session"].context["rules"]),
-                        },
-                        revision=job["revision"],
-                        schema_version="1.0",
-                        engine="packingsolver.box 0.1.1429",
-                    )
-    raise AppError("BIN_NOT_FOUND", "箱体不存在", 404)
+    return service.jobs.bin_detail(job_id, plan_id, bin_id)

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { strategies } from '@/modules/simulation-results/strategies';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   commitSimulation,
@@ -22,7 +23,7 @@ export function ValidationExportPage() {
   const [busy, setBusy] = useState(false);
   const simulationId = store.simulationId;
 
-  const load = async () => {
+  const load = useCallback(async () => {
     if (!simulationId) {
       return;
     }
@@ -37,12 +38,11 @@ export function ValidationExportPage() {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     }
-  };
+  }, [simulationId]);
 
   useEffect(() => {
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [simulationId]);
+  }, [load]);
 
   if (!simulationId) {
     return (
@@ -118,13 +118,20 @@ export function ValidationExportPage() {
         </div>
         <div className="right">
           <span className="pill">模拟 {simulation.simulation_id.slice(0, 8)}</span>
+          <span className="pill" title={strategies[simulation.parameters.strategy].hint}>
+            {strategies[simulation.parameters.strategy].name}
+          </span>
+          {simulation.parameters.mode === 'enforce_3d' ? (
+            <span className="pill blue">三维强校验</span>
+          ) : (
+            <span className="pill">未启用三维强校验</span>
+          )}
           {simulation.committed ? (
             <span className="pill blue">已提交</span>
           ) : (
             <span className="pill">未提交</span>
           )}
           {simulation.expired ? <span className="pill">结果已过期</span> : null}
-          {simulation.committed ? <span className="pill blue">已提交</span> : null}
           <button type="button" className="btn sm" onClick={() => navigate('/simulation-results')}>
             返回结果页
           </button>
@@ -134,15 +141,15 @@ export function ValidationExportPage() {
       <div className="kpis">
         <div className="kpi">
           <div className="lb">最优</div>
-          <div className="vl">{cost.best}</div>
+          <div className="vl">{cost.comparable ? cost.best : '无可比方案'}</div>
         </div>
         <div className="kpi">
           <div className="lb">当前</div>
-          <div className="vl">{cost.current}</div>
+          <div className="vl">{cost.comparable ? cost.current : '无可比方案'}</div>
         </div>
         <div className="kpi">
           <div className="lb">最差</div>
-          <div className="vl">{cost.worst}</div>
+          <div className="vl">{cost.comparable ? cost.worst : '无可比方案'}</div>
         </div>
         <div className="kpi">
           <div className="lb">覆盖</div>
