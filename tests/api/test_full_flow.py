@@ -147,8 +147,8 @@ def test_full_execution_flow(seeded_client: TestClient) -> None:
     assert summary_rows[2][1] == refreshed["cost_summary"]["current"]
 
     appointment_book = load_workbook(io.BytesIO(appointment_export.content))
-    assert appointment_book.sheetnames == ["原订单推荐信息", "供应商预约信息", "箱型数量汇总"]
-    detail_rows = list(appointment_book["供应商预约信息"].iter_rows(values_only=True))
+    assert appointment_book.sheetnames == ["Sheet1"]
+    detail_rows = list(appointment_book["Sheet1"].iter_rows(values_only=True))
     assert len(detail_rows) > 1
 
     # 保存后撤销提交，导出重新被拦截

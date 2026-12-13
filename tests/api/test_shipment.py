@@ -40,7 +40,7 @@ def test_confirmed_subset_and_archive(client: TestClient) -> None:
         if kind == "appointment":
             rows = list(book.worksheets[0].values)
             assert len(rows) == 2
-            assert rows[1][1] == order["plan_no"]
+            assert rows[1][3] == order["plan_no"]
         else:
             assert list(book["成本汇总"].values)[-1][1] == confirmed["saving"]
         book.close()

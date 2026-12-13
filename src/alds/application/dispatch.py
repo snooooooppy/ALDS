@@ -103,7 +103,7 @@ class ReportArchive:
                 batch.names,
                 list(batch.context.get("capacity_notes") or []),
             ),
-            "appointment": build_appointment_workbook(batch.result, batch.raw_orders, batch.names),
+            "appointment": build_appointment_workbook(presenter.appointment_orders(batch)),
         }
         with self.lock:
             if source.expired:

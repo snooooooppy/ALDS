@@ -99,6 +99,14 @@ def _order_rows_payload(session: SimulationSession, oid: str) -> list[dict[str, 
     ]
 
 
+def appointment_orders(session: SimulationSession) -> list[dict[str, Any]]:
+    return [
+        _order_payload(comparison, session)
+        for comparison in session.result["comparisons"]
+        if comparison.get("selected_supplier")
+    ]
+
+
 def _order_payload(comparison: dict[str, Any], session: SimulationSession) -> dict[str, Any]:
     selected_id = comparison.get("selected_supplier")
     proposals = [

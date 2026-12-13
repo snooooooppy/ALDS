@@ -384,7 +384,7 @@ class SimulationService:
                     "VALIDATION_FAILED", "存在阻断项，无法导出", 409, validation["blockers"]
                 )
             if kind == "appointment":
-                data = build_appointment_workbook(session.result, session.raw_orders, session.names)
+                data = build_appointment_workbook(presenter.appointment_orders(session))
                 return f"预约单_{session.simulation_id[:8]}.xlsx", data
             cost = presenter.cost(session.result, session.order_ids)
             data = build_result_workbook(

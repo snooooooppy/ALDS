@@ -8,22 +8,23 @@ from __future__ import annotations
 
 import io
 import re
-from collections import Counter, defaultdict
+from collections import defaultdict
+from collections.abc import Iterable
 from decimal import Decimal
 from typing import Any
 
 from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, Side
+from openpyxl.utils import get_column_letter
 
-from alds.adapters.spreadsheets.orders import ORDER_CN_TO_EN
 from alds.domain import costs as CC
 from alds.domain import schema as SCH
 
-EXTRA_COLS = ["推荐供应商", "推荐箱型信息", "发运温区", "方案金额（元）", "方案状态"]
 _DANGEROUS = ("=", "+", "-", "@", "\t", "\r")
 _NUMERIC = re.compile(r"^-?\d+(?:\.\d+)?$")
 
 
-def safe_cell(value: object) -> object:
+def safe_cell[T](value: T) -> T | str:
     """外部文本以 = + - @ 等开头时加前导单引号，避免被 Excel 当公式执行。"""
     if isinstance(value, str) and value[:1] in _DANGEROUS and not _NUMERIC.match(value):
         return "'" + value
@@ -256,111 +257,116 @@ def build_result_workbook(
     )
 
 
-def _raw_to_cn(raw: dict[str, Any]) -> list[str]:
-    return [str(raw.get(ORDER_CN_TO_EN[column], "") or "") for column in SCH.ORDER_COLUMNS]
+_APPOINTMENT_HEADERS = (
+    "选择",
+    "供应商",
+    "申请人",
+    "方案编号",
+    "中心编号",
+    "SAP编码",
+    "药品名称",
+    "温区",
+    "数量",
+    "状态",
+    "推荐箱型",
+    "箱数",
+    "单箱金额",
+    "整票金额",
+)
 
 
-def build_appointment_workbook(
-    result: dict[str, Any],
-    raw_orders: list[dict[str, Any]],
-    supplier_names: dict[str, str],
-) -> bytes:
-    comparisons = result.get("comparisons") or []
-    selected: dict[str, str] = {}
-    amounts: dict[str, str] = {}
-    selected_proposals: dict[str, dict[str, Any]] = {}
-    for comparison in comparisons:
-        oid = str(comparison.get("order_id") or "")
-        sid = str(comparison.get("selected_supplier") or "")
-        selected[oid] = sid
-        proposal = next(
-            (item for item in comparison.get("proposals") or [] if item.get("supplier_id") == sid),
-            None,
-        )
-        if proposal is not None:
-            selected_proposals[oid] = proposal
-            amounts[oid] = str(proposal.get("total_amount") or "")
+def build_appointment_workbook(orders: Iterable[dict[str, Any]]) -> bytes:
+    """与结果页共用已保存的药品行、温区分段及最终选定报价。"""
+    workbook = Workbook()
+    sheet = workbook.worksheets[0]
+    sheet.title = "Sheet1"
+    sheet.append(_APPOINTMENT_HEADERS)
+    for col, width in enumerate((7, 20, 14, 19, 14, 22, 37, 17, 9, 20, 20, 9, 14, 15), 1):
+        sheet.column_dimensions[get_column_letter(col)].width = width
 
-    dispatch_by_order: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for row in result.get("dispatch") or []:
-        dispatch_by_order[str(row.get("order_id") or "")].append(row)
+    def merge(start: int, end: int, cols: tuple[int, ...]) -> None:
+        if end > start:
+            for col in cols:
+                sheet.merge_cells(start_row=start, end_row=end, start_column=col, end_column=col)
 
-    rows: list[list[Any]] = []
-    for raw in raw_orders:
-        oid = "|".join(
-            str(raw.get(key, "") or "").strip() for key in ("plan_id", "center_id", "center_sap")
-        )
-        dispatch = dispatch_by_order.get(oid, [])
-        box_text = "；".join(
-            f"{row['zone_id']}:{row['box_id']}（{row['n_boxes']}箱）" for row in dispatch
-        )
-        zone_text = "；".join(dict.fromkeys(str(row["zone_id"]) for row in dispatch))
-        proposal = selected_proposals.get(oid)
-        manual = (proposal or {}).get("manual_quote") or {}
-        ok = bool(proposal and (proposal.get("complete") or manual.get("released")) and dispatch)
-        rows.append(
-            _raw_to_cn(raw)
-            + [
-                selected.get(oid) or "",
-                box_text,
-                zone_text,
-                amounts.get(oid) or "",
-                "已选方案" if ok else "方案异常",
-            ]
-        )
-
-    detail: list[list[Any]] = [
-        [
-            "订单号",
-            "供应商编码",
-            "业务日期",
-            "温区",
-            "始发城市",
-            "目的城市",
-            "发运单元",
-            "预约箱型",
-            "箱型数量",
-            "体积档",
-            "金额（元）",
-            "起点来源",
-        ]
-    ]
-    for row in result.get("dispatch") or []:
-        detail.append(
-            [
-                row.get("order_id", ""),
-                row.get("supplier_id", ""),
-                row.get("business_date", ""),
-                row.get("zone_id", ""),
-                row.get("origin_city", ""),
-                row.get("dest_city", ""),
-                row.get("unit_id", ""),
-                row.get("box_id", ""),
-                row.get("n_boxes", 0),
-                row.get("band_id", ""),
-                row.get("amount", ""),
-                row.get("origin_source", ""),
-            ]
-        )
-
-    counter: Counter[tuple[str, str]] = Counter()
-    for comparison in comparisons:
-        proposal = selected_proposals.get(str(comparison.get("order_id") or ""))
-        if proposal is None:
+    cursor = 2
+    for order in orders:
+        sid = order["selected_supplier_id"]
+        selected = next(p for p in order["proposals"] if p["supplier_id"] == sid)
+        if selected["total_amount"] is None:
             continue
-        sid = str(proposal.get("supplier_id") or "")
-        for line in proposal.get("lines") or []:
-            for box in line.get("boxes") or []:
-                counter[(sid, str(box.get("box_id") or ""))] += int(box.get("n") or 0)
-    summary: list[list[Any]] = [["供应商编码", "箱型编码", "预约箱数"]]
-    for (sid, box), count in sorted(counter.items()):
-        summary.append([sid, box, count])
+        by_unit: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for row in order["rows"]:
+            by_unit[row["unit_id"]].append(row)
+        first = cursor
+        for segment in selected["segments"]:
+            if segment["amount"] is None:
+                continue
+            drugs = by_unit[segment["unit_id"]]
+            parts = segment["box_parts"] or [
+                {
+                    "box_id": segment["box_id"],
+                    "count": segment["box_count"],
+                    "unit_price": segment["unit_price"],
+                }
+            ]
+            start = cursor
+            for drug in drugs:
+                for col, value in enumerate(
+                    (
+                        drug["sap_code"],
+                        drug["drug_name"],
+                        drug["zone_label"].replace("~", "-")
+                        if not drug["zone_label"].startswith("-")
+                        else drug["zone_label"],
+                        int(drug["qty"]),
+                    ),
+                    6,
+                ):
+                    sheet.cell(cursor, col, safe_cell(value))
+                cursor += 1
+            # 混合箱型逐行列出，不能重复药品数量或将不同单价平均。
+            cursor = max(cursor, start + len(parts))
+            for idx, part in enumerate(parts, start):
+                sheet.cell(idx, 11, safe_cell(part["box_id"]))
+                sheet.cell(idx, 12, part["count"])
+                if part["unit_price"] is not None:
+                    sheet.cell(idx, 13, Decimal(part["unit_price"]))
+            if len(parts) == 1:
+                merge(start, cursor - 1, (11, 12, 13))
+        if cursor == first:
+            continue
+        for col, value in enumerate(
+            (
+                "⚪",
+                selected["supplier_name"] or sid,
+                order["applicant"],
+                order["plan_no"],
+                order["center_id"],
+            ),
+            1,
+        ):
+            sheet.cell(first, col, safe_cell(value))
+        sheet.cell(first, 10, safe_cell(order["status"]["text"]))
+        sheet.cell(first, 14, Decimal(selected["total_amount"]))
+        merge(first, cursor - 1, (1, 2, 3, 4, 5, 10, 14))
 
-    text_columns = tuple(SCH.derive_text_columns(SCH.ORDER_COLUMNS))
-    return _build_bytes(
-        [
-            ("原订单推荐信息", [SCH.ORDER_COLUMNS + EXTRA_COLS] + rows, text_columns),
-            ("供应商预约信息", detail, tuple(range(1, 13))),
-            ("箱型数量汇总", summary, (1, 2)),
-        ]
-    )
+    thin = Side(style="thin")
+    grid = Border(left=thin, right=thin, top=thin, bottom=thin)
+    center = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    regular = Font(name="等线", size=11)
+    symbol = Font(name="Segoe UI Symbol", size=11)
+    for row_index, row in enumerate(sheet.iter_rows(), 1):
+        for cell in row:
+            cell.border = grid
+            cell.font = symbol if cell.column == 1 and row_index > 1 else regular
+            if row_index > 1:
+                if cell.column not in (7, 8, 9):
+                    cell.alignment = center
+                if cell.column in (4, 5, 6):
+                    cell.number_format = "@"
+                elif cell.column in (13, 14):
+                    cell.number_format = "0.00"
+    stream = io.BytesIO()
+    workbook.save(stream)
+    return stream.getvalue()
