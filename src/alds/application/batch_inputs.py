@@ -7,14 +7,13 @@ from decimal import Decimal
 
 from alds.domain.errors import DomainError
 from alds.domain.inputs import BatchInputs, ZoneSpec
-from alds.domain.models import BoxType, Order, OrderLine, Product, Rate
+from alds.domain.models import BoxType, Order, OrderLine, PackingScheme, Product, Rate
 from alds.domain.rules import BatchParams
 
 REQUIRED_KINDS = (
     "quotes",
     "geo",
     "pv",
-    "cap",
     "orders",
     "region",
     "zones",
@@ -62,6 +61,7 @@ def _orders(rows: Sequence[dict]) -> tuple[Order, ...]:
                 unit=str(row.get("unit", "")),
                 business_date=str(row.get("arrival_time", ""))[:10],
                 remark=str(row.get("special_requirement", "")),
+                hospital_address=str(row.get("hospital_address", "")),
             )
         )
         meta.setdefault(
@@ -133,6 +133,10 @@ def build_inputs(
             volume_l_per_unit=Decimal(str(row["volume_l_per_unit"])),
             unit=str(row.get("unit", "")),
             packaging_spec=str(row.get("packaging_spec", "")),
+            length_mm=_decimal(row.get("length_mm")),
+            width_mm=_decimal(row.get("width_mm")),
+            height_mm=_decimal(row.get("height_mm")),
+            dim_unit=str(row.get("dim_unit") or "mm"),
         )
         for row in rows_by_kind["pv"]
     )
@@ -160,6 +164,30 @@ def build_inputs(
     for row in rows_by_kind["region"]:
         region[str(row["raw_city"])] = str(row["standard_city"])
 
+    scheme_groups: dict[tuple[str, str, str, str], dict] = {}
+    for row in rows_by_kind.get("packing", []):
+        key = (
+            str(row["supplier_id"]),
+            str(row["zone_id"]),
+            str(row["box_id"]),
+            str(row["scheme_id"]),
+        )
+        group = scheme_groups.setdefault(key, {"contents": {}, "evidence": ""})
+        group["contents"][str(row["sap_code"])] = int(row["qty_per_box"])
+        if not group["evidence"]:
+            group["evidence"] = str(row.get("evidence", ""))
+    packing = tuple(
+        PackingScheme(
+            supplier_id=supplier_id,
+            zone_id=zone_id,
+            box_id=box_id,
+            scheme_id=scheme_id,
+            contents=tuple(sorted(group["contents"].items())),
+            evidence=group["evidence"],
+        )
+        for (supplier_id, zone_id, box_id, scheme_id), group in sorted(scheme_groups.items())
+    )
+
     rates = tuple(
         Rate(
             supplier_id=str(row["supplier_id"]),
@@ -178,13 +206,44 @@ def build_inputs(
 
     if params.supplier_ids:
         requested = set(params.supplier_ids)
+        available = {rate.supplier_id for rate in rates}
+        unknown = requested - available
+        if unknown:
+            raise DomainError(
+                "SUPPLIER_UNKNOWN",
+                "报价中不存在这些供应商：" + "、".join(sorted(unknown)),
+            )
         rates = tuple(rate for rate in rates if rate.supplier_id in requested)
+
+    scheme_groups: dict[tuple[str, str, str, str], dict] = {}
+    for row in rows_by_kind.get("packing", []):
+        key = (
+            str(row["supplier_id"]),
+            str(row["zone_id"]),
+            str(row["box_id"]),
+            str(row["scheme_id"]),
+        )
+        group = scheme_groups.setdefault(key, {"contents": {}, "evidence": ""})
+        group["contents"][str(row["sap_code"])] = int(row["qty_per_box"])
+        if not group["evidence"]:
+            group["evidence"] = str(row.get("evidence", ""))
+    packing = tuple(
+        PackingScheme(
+            supplier_id=supplier_id,
+            zone_id=zone_id,
+            box_id=box_id,
+            scheme_id=scheme_id,
+            contents=tuple(sorted(group["contents"].items())),
+            evidence=group["evidence"],
+        )
+        for (supplier_id, zone_id, box_id, scheme_id), group in sorted(scheme_groups.items())
+    )
 
     return BatchInputs(
         rates=rates,
         boxes=boxes,
         products=products,
-        capacity=_capacity(rows_by_kind["cap"], boxes, orders),
+        capacity=_capacity(rows_by_kind.get("cap", ()), boxes, orders),
         volume_map=tuple(
             (
                 str(row["supplier_id"]),
@@ -200,6 +259,8 @@ def build_inputs(
         orders=orders,
         alpha=params.alpha,
         origin_city=params.origin_city,
+        packing=packing,
+        orders_raw=tuple(dict(row) for row in rows_by_kind["orders"]),
         source_files=tuple(source_files),
     )
 

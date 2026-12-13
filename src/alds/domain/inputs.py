@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
-from alds.domain.models import BoxType, Order, OrderLine, Product, Rate
+from alds.domain.models import BoxType, Order, OrderLine, PackingScheme, Product, Rate
 
 
 @dataclass(frozen=True)
@@ -33,6 +33,8 @@ class BatchInputs:
     orders: tuple[Order, ...]
     alpha: Decimal
     origin_city: str
+    packing: tuple[PackingScheme, ...] = ()
+    orders_raw: tuple[dict, ...] = ()
     source_files: tuple[dict, ...] = ()
 
 
@@ -133,6 +135,18 @@ def freeze_inputs(inputs: BatchInputs) -> dict:
             }
             for order in inputs.orders
         ],
+        "packing": [
+            {
+                "supplier_id": scheme.supplier_id,
+                "zone_id": scheme.zone_id,
+                "box_id": scheme.box_id,
+                "scheme_id": scheme.scheme_id,
+                "contents": [[sap, qty] for sap, qty in scheme.contents],
+                "evidence": scheme.evidence,
+            }
+            for scheme in inputs.packing
+        ],
+        "orders_raw": [dict(row) for row in inputs.orders_raw],
         "alpha": _s(inputs.alpha),
         "origin_city": inputs.origin_city,
         "source_files": list(inputs.source_files),
@@ -177,6 +191,10 @@ def thaw_inputs(snapshot: dict) -> BatchInputs:
                 volume_l_per_unit=Decimal(item["volume_l_per_unit"]),
                 unit=item.get("unit", ""),
                 packaging_spec=item.get("packaging_spec", ""),
+                length_mm=_d(item.get("length_mm")),
+                width_mm=_d(item.get("width_mm")),
+                height_mm=_d(item.get("height_mm")),
+                dim_unit=item.get("dim_unit", "mm"),
             )
             for item in snapshot.get("products", [])
         ),
@@ -226,6 +244,18 @@ def thaw_inputs(snapshot: dict) -> BatchInputs:
             )
             for item in snapshot.get("orders", [])
         ),
+        packing=tuple(
+            PackingScheme(
+                supplier_id=item["supplier_id"],
+                zone_id=item["zone_id"],
+                box_id=item["box_id"],
+                scheme_id=item["scheme_id"],
+                contents=tuple((sap, int(qty)) for sap, qty in item.get("contents", [])),
+                evidence=item.get("evidence", ""),
+            )
+            for item in snapshot.get("packing", [])
+        ),
+        orders_raw=tuple(dict(row) for row in snapshot.get("orders_raw", [])),
         alpha=Decimal(snapshot["alpha"]),
         origin_city=snapshot["origin_city"],
         source_files=tuple(snapshot.get("source_files", [])),

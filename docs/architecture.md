@@ -28,7 +28,8 @@ orders/quotes/geo/pv/cap  ─┘        │
 ```
 
 - **批次输入**：`domain/inputs.py` 把解析后的费率、箱型、产品、容量、体积档、区域、温区、订单与参数冻结成 JSON；解冻后直接构造领域对象，不读文件。
-- **修订快照**：`domain/serialization.py` 对 `BatchResult` 做完整往返；页面与两类 Excel 都从同一份快照渲染。
+- **修订快照**：`domain/serialization.py` 对 `BatchResult` 做完整往返；页面与两类 Excel 都从同一份快照渲染。快照带 `schema_version`；旧版本草稿不能直接放行，需用原数据新建批次，已放行的旧修订仍可导出。
+- **双目标方案**：每家供应商保留「最少箱 / 最低价」两个方案，稳定 `proposal_id`；同案自动选中，异案待选择（`selection_pending`）。
 - **逐票版本**：`order_version(batch_id, order_id, version)`；保存时校验 `expected_order_version`，同票冲突返回 409。
 - **幂等**：`revision.mutation_id` 唯一；重复请求返回原修订。
 - **审计**：追加写，记录操作者、动作、对象、前后值、原因与请求号。

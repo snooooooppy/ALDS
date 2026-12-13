@@ -179,9 +179,12 @@ def result_workbook(snapshot: dict) -> bytes:
     )
 
     gap = summary.get("gap_cents")
-    if summary.get("best_cents") is None:
-        gap_text = "不可比"
-        gap_note = "当前没有可比方案"
+    if not summary.get("comparable", False):
+        gap_text = (
+            f"不可比（当前覆盖 {summary.get('covered', 0)} 票，"
+            f"最优基准 {summary.get('benchmark_covered', 0)} 票）"
+        )
+        gap_note = "仅对同时具备基准价与执行价的订单计算差额"
     else:
         negative = gap is not None and gap < 0
         gap_text = f"{cents_to_str(gap)}（异常）" if negative else _amount(gap)
@@ -247,6 +250,18 @@ def result_workbook(snapshot: dict) -> bytes:
 
 
 def _selected_proposal(comparison: dict) -> dict | None:
+    proposal_id = comparison.get("selected_proposal_id")
+    if proposal_id:
+        found = next(
+            (
+                proposal
+                for proposal in comparison.get("proposals", [])
+                if proposal.get("proposal_id") == proposal_id
+            ),
+            None,
+        )
+        if found is not None:
+            return found
     supplier_id = comparison.get("selected_supplier_id")
     return next(
         (
@@ -304,25 +319,26 @@ def appointment_workbook(snapshot: dict, order_rows: list[dict]) -> bytes:
             continue
         for segment in selected["segments"]:
             meta = segment["segment"]
-            parts = segment.get("parts", [])
-            dispatch_rows.append(
-                [
-                    comparison["order_id"],
-                    selected["supplier_id"],
-                    meta.get("business_date", ""),
-                    meta["zone_id"],
-                    meta.get("origin_city", ""),
-                    meta.get("dest_city", ""),
-                    meta["unit_id"],
-                    ",".join(sorted({part["box_id"] for part in parts})),
-                    sum(int(part["n_boxes"]) for part in parts),
-                    ",".join(sorted({part["band_id"] for part in parts if part.get("band_id")})),
-                    _amount(segment.get("amount_cents")),
-                    meta.get("origin_source", "default"),
-                ]
-            )
-            for part in parts:
-                box_counter[(selected["supplier_id"], part["box_id"])] += int(part["n_boxes"])
+            for part in segment.get("parts", []):
+                dispatch_rows.append(
+                    [
+                        comparison["order_id"],
+                        selected["supplier_id"],
+                        meta.get("business_date", ""),
+                        meta["zone_id"],
+                        meta.get("origin_city", ""),
+                        meta.get("dest_city", ""),
+                        meta["unit_id"],
+                        part["box_id"],
+                        int(part["n_boxes"]),
+                        part.get("band_id", ""),
+                        _amount(part.get("amount_cents")),
+                        meta.get("origin_source", "default"),
+                    ]
+                )
+                box_counter[(selected["supplier_id"], part["box_id"])] += int(
+                    part["n_boxes"]
+                )
     dispatch_rows.sort(key=lambda row: (row[1], row[2], row[3], row[6], row[7]))
 
     box_rows = [

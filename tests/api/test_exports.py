@@ -93,6 +93,9 @@ def test_result_export_has_five_sheets(client, csrf) -> None:
     batch = _create_batch(client, csrf)
     assert batch["revision_no"] == 0
     assert batch["result"]["order_ids"] == [ORDER_ID]
+    assert batch["params"]["alpha"] == "0.80"
+    assert "orders" in batch["dataset_version_ids"]
+    assert any(item["version_id"] for item in batch["source_files"])
 
     response = client.post(
         f"/api/v1/batches/{batch['batch_id']}/exports",
@@ -238,3 +241,14 @@ def test_batch_list_and_revision_history(client, csrf) -> None:
     revisions = history.json()["revisions"]
     assert [item["revision_no"] for item in revisions] == [0, 1]
     assert revisions[1]["kind"] == "released"
+
+
+def test_release_rejects_stale_expected_revision(client, csrf) -> None:
+    batch = _create_batch(client, csrf)
+    response = client.post(
+        f"/api/v1/batches/{batch['batch_id']}/release",
+        json={"reason": "放行", "expected_revision_no": 99},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 409
+    assert response.json()["code"] == "REVISION_CONFLICT"

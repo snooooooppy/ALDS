@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import ROUND_HALF_UP, Decimal
 
 from alds.domain.errors import DomainError
@@ -19,6 +19,9 @@ class OrderSegments:
     segments: tuple[Segment, ...] = ()
     anomalies: tuple[Anomaly, ...] = ()
     blocked: bool = False
+    review_required: bool = False
+    review_reasons: tuple[str, ...] = ()
+    has_excluded_lines: bool = False
 
 
 @dataclass
@@ -84,8 +87,12 @@ def build_order_segments(
 
     anomalies: list[Anomaly] = []
     buckets: dict[str, _Bucket] = {}
-    first_dest: str | None = None
     dest_failed = False
+    dest_values: set[str] = set()
+    address_values: set[str] = set()
+    date_values: set[str] = set()
+    address_missing = 0
+    date_missing = 0
 
     for line in order.lines:
         try:
@@ -104,19 +111,17 @@ def build_order_segments(
             dest_failed = True
             continue
 
-        if first_dest is None:
-            first_dest = dest
-        elif dest != first_dest:
-            anomalies.append(
-                Anomaly(
-                    level=AnomalyLevel.WARN,
-                    code="DEST_MISMATCH",
-                    message="同一订单出现多个目的城市，按首个城市处理",
-                    order_id=order.order_id,
-                    field="医院所在城市",
-                    current_value=dest,
-                )
-            )
+        dest_values.add(dest)
+        address = str(line.hospital_address or "").strip()
+        if address:
+            address_values.add(address)
+        else:
+            address_missing += 1
+        date = str(line.business_date or "").strip()
+        if date:
+            date_values.add(date)
+        else:
+            date_missing += 1
 
         tokens = split_zone_raw(line.zone_raw)
         if not tokens:
@@ -170,6 +175,21 @@ def build_order_segments(
             )
             continue
 
+        unit = str(line.unit or "").strip()
+        if unit and unit != product.unit:
+            anomalies.append(
+                _fatal(
+                    "UNIT_MISMATCH",
+                    "订单单位与产品主数据单位不一致，需核对",
+                    line,
+                    field_name="最小包装单位",
+                    current=f"{unit}≠{product.unit}",
+                    suggestion="留空或改为主数据单位",
+                )
+            )
+            continue
+        effective_line = replace(line, unit=product.unit)
+
         project_id = line.project_id.strip()
         if not project_id:
             anomalies.append(
@@ -192,13 +212,19 @@ def build_order_segments(
                 dest_city=dest,
             )
             buckets[zone.zone_id] = bucket
-        elif bucket.dest_city != dest:
-            bucket.dest_mismatch = True
-        bucket.lines.append((line, product))
+        bucket.lines.append((effective_line, product))
         bucket.projects.add(project_id)
 
+    accepted = sum(len(bucket.lines) for bucket in buckets.values())
+    has_excluded_lines = dest_failed or accepted < len(order.lines)
+
     if dest_failed and not buckets:
-        return OrderSegments(order_id=order.order_id, blocked=True, anomalies=tuple(anomalies))
+        return OrderSegments(
+            order_id=order.order_id,
+            blocked=True,
+            anomalies=tuple(anomalies),
+            has_excluded_lines=True,
+        )
 
     multi_zone = len(buckets) > 1
     segments: list[Segment] = []
@@ -212,6 +238,7 @@ def build_order_segments(
                     current="、".join(sorted(bucket.projects)),
                 )
             )
+            has_excluded_lines = True
             continue
         bucket.lines.sort(key=lambda item: (item[0].line_no, item[0].sap_code))
         lines = tuple(line for line, _ in bucket.lines)
@@ -239,11 +266,30 @@ def build_order_segments(
             )
         )
 
+    review_reasons: list[str] = []
+    if len(dest_values) > 1:
+        review_reasons.append(
+            "同一订单出现多个目的城市：" + " / ".join(sorted(dest_values))
+        )
+    if len(address_values) > 1:
+        review_reasons.append("同一订单出现多个收货地址")
+    elif address_values and address_missing:
+        review_reasons.append("部分行缺少收货地址，无法确认一致")
+    if len(date_values) > 1:
+        review_reasons.append(
+            "同一订单出现多个到货日期：" + " / ".join(sorted(date_values))
+        )
+    elif date_values and date_missing:
+        review_reasons.append("部分行缺到货日期，无法确认一致")
+
     return OrderSegments(
         order_id=order.order_id,
         segments=tuple(segments),
         anomalies=tuple(anomalies),
         blocked=not segments,
+        review_required=bool(review_reasons),
+        review_reasons=tuple(review_reasons),
+        has_excluded_lines=has_excluded_lines,
     )
 
 

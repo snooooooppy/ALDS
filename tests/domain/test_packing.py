@@ -5,6 +5,7 @@ from alds.domain.models import (
     BoxType,
     CapacitySource,
     OrderLine,
+    PackingScheme,
     Product,
     Segment,
 )
@@ -74,23 +75,14 @@ def test_usable_volume_falls_back_to_nominal() -> None:
     assert usable == Decimal("80.00")
 
 
-def test_matrix_capacity_wins_and_takes_minimum() -> None:
-    segment = _segment(
-        10,
-        (
-            OrderLine("O1", 1, "SAP1", "药1", 5, "2-8℃", "北京", "P1"),
-            OrderLine("O1", 2, "SAP2", "药2", 5, "2-8℃", "北京", "P1"),
-        ),
-    )
-    products = {
-        "SAP1": Product("SAP1", "药1", Decimal("10"), "盒"),
-        "SAP2": Product("SAP2", "药2", Decimal("10"), "盒"),
-    }
-    matrix = {("S1", "B1", "SAP1"): 10, ("S1", "B1", "SAP2"): 6}
+def test_matrix_capacity_is_an_upper_bound() -> None:
+    segment = _segment(10)
+    products = {"SAP1": Product("SAP1", "药1", Decimal("10"), "盒")}
+    matrix = {("S1", "B1", "SAP1"): 6}
     outcome = choose_plan(
         segment=segment,
         supplier_id="S1",
-        boxes=[_box("B1")],
+        boxes=[_box("B1", Decimal("100"))],
         allowed_box_ids=frozenset({"B1"}),
         products=products,
         matrix=matrix,
@@ -231,3 +223,135 @@ def test_capacity_source_is_reported() -> None:
         alpha=ALPHA,
     )
     assert candidates[0].source is CapacitySource.GEOMETRY
+
+
+def test_grid_capacity_limits_single_sku() -> None:
+    segment = _segment(3)
+    products = {"SAP1": Product("SAP1", "药1", Decimal("1"), "盒", "5支/盒",
+                               Decimal("100"), Decimal("100"), Decimal("100"), "mm")}
+    box = BoxType(
+        "S1", "B1", "B1", Decimal("10"),
+        Decimal("250"), Decimal("150"), Decimal("100"), "mm",
+    )
+    outcome = choose_plan(
+        segment=segment,
+        supplier_id="S1",
+        boxes=[box],
+        allowed_box_ids=frozenset({"B1"}),
+        products=products,
+        matrix={},
+        alpha=ALPHA,
+        config=RuleConfig(),
+    )
+    assert outcome.plan is not None
+    assert outcome.plan.boxes == (("B1", 2),)
+    assert len(outcome.plan.allocations) == 2
+    allocated = sum(
+        qty for allocation in outcome.plan.allocations for _, qty in allocation.contents
+    )
+    assert allocated == 3
+
+
+def test_mixed_requires_verified_scheme() -> None:
+    segment = _segment(
+        4,
+        (
+            OrderLine("O1", 1, "SAP1", "药1", 2, "2-8℃", "北京", "P1"),
+            OrderLine("O1", 2, "SAP2", "药2", 2, "2-8℃", "北京", "P1"),
+        ),
+    )
+    products = {
+        "SAP1": Product("SAP1", "药1", Decimal("1"), "盒"),
+        "SAP2": Product("SAP2", "药2", Decimal("1"), "盒"),
+    }
+    outcome = choose_plan(
+        segment=segment,
+        supplier_id="S1",
+        boxes=[_box("B1", Decimal("100"))],
+        allowed_box_ids=frozenset({"B1"}),
+        products=products,
+        matrix={("S1", "B1", "SAP1"): 10, ("S1", "B1", "SAP2"): 10},
+        alpha=ALPHA,
+        config=RuleConfig(),
+    )
+    assert outcome.plan is None
+    assert any(anomaly.code == "PACKING_UNVERIFIED" for anomaly in outcome.anomalies)
+
+
+def test_mixed_plan_uses_verified_scheme() -> None:
+    segment = _segment(
+        4,
+        (
+            OrderLine("O1", 1, "SAP1", "药1", 2, "2-8℃", "北京", "P1"),
+            OrderLine("O1", 2, "SAP2", "药2", 2, "2-8℃", "北京", "P1"),
+        ),
+    )
+    products = {
+        "SAP1": Product("SAP1", "药1", Decimal("1"), "盒"),
+        "SAP2": Product("SAP2", "药2", Decimal("1"), "盒"),
+    }
+    scheme = PackingScheme(
+        "S1", "Z_2_8", "B1", "SC1",
+        (("SAP1", 1), ("SAP2", 1)), "供应商书面确认",
+    )
+    outcome = choose_plan(
+        segment=segment,
+        supplier_id="S1",
+        boxes=[_box("B1", Decimal("100"))],
+        allowed_box_ids=frozenset({"B1"}),
+        products=products,
+        matrix={},
+        alpha=ALPHA,
+        config=RuleConfig(),
+        schemes=[scheme],
+    )
+    assert outcome.plan is not None
+    assert outcome.plan.n_boxes == 2
+    assert outcome.plan.boxes == (("B1", 2),)
+    assert len(outcome.plan.allocations) == 2
+    assert all(
+        dict(allocation.contents) == {"SAP1": 1, "SAP2": 1}
+        for allocation in outcome.plan.allocations
+    )
+
+
+def test_single_sku_scheme_capacity_is_strictest() -> None:
+    segment = _segment(10)
+    products = {"SAP1": Product("SAP1", "药1", Decimal("10"), "盒")}
+    scheme = PackingScheme(
+        "S1", "Z_2_8", "B1", "SC1", (("SAP1", 4),), "供应商书面确认"
+    )
+    outcome = choose_plan(
+        segment=segment,
+        supplier_id="S1",
+        boxes=[_box("B1", Decimal("100"))],
+        allowed_box_ids=frozenset({"B1"}),
+        products=products,
+        matrix={("S1", "B1", "SAP1"): 10},
+        alpha=ALPHA,
+        config=RuleConfig(),
+        schemes=[scheme],
+    )
+    assert outcome.plan is not None
+    assert outcome.plan.boxes == (("B1", 3),)
+    allocated = sum(
+        qty for allocation in outcome.plan.allocations for _, qty in allocation.contents
+    )
+    assert allocated == 10
+
+
+def test_volume_capacity_requires_three_boxes() -> None:
+    segment = _segment(3)
+    products = {"SAP1": Product("SAP1", "药1", Decimal("6"), "盒")}
+    outcome = choose_plan(
+        segment=segment,
+        supplier_id="S1",
+        boxes=[_box("B1", Decimal("12.5"))],
+        allowed_box_ids=frozenset({"B1"}),
+        products=products,
+        matrix={},
+        alpha=ALPHA,
+        config=RuleConfig(),
+    )
+    assert outcome.plan is not None
+    assert outcome.plan.boxes == (("B1", 3),)

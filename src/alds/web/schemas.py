@@ -18,6 +18,16 @@ class AccountPatchRequest(BaseModel):
     password: str | None = Field(default=None, min_length=8, max_length=256)
 
 
+class DatasetRowPatch(BaseModel):
+    index: int = Field(ge=0)
+    values: dict = Field(default_factory=dict)
+
+
+class DatasetRowsRequest(BaseModel):
+    expected_sha256: str | None = None
+    patches: list[DatasetRowPatch] = Field(min_length=1)
+
+
 class BatchCreateRequest(BaseModel):
     dataset_version_ids: dict[str, int | list[int]]
     alpha: str = Field(default="0.80")
@@ -36,9 +46,26 @@ class SaveRequest(BaseModel):
     reason: str | None = None
 
 
+class BulkChangeItem(BaseModel):
+    order_id: str = Field(min_length=1, max_length=256)
+    expected_order_version: int = Field(ge=1)
+    changes: dict = Field(default_factory=dict)
+
+
+class BulkPreviewRequest(BaseModel):
+    items: list[BulkChangeItem] = Field(min_length=1)
+
+
+class BulkChangeRequest(BaseModel):
+    items: list[BulkChangeItem] = Field(min_length=1)
+    mutation_id: str = Field(min_length=1, max_length=64)
+    reason: str | None = None
+
+
 class ReleaseRequest(BaseModel):
     reason: str = Field(min_length=1)
     revision_no: int | None = None
+    expected_revision_no: int | None = None
 
 
 class ExportRequest(BaseModel):
@@ -50,6 +77,11 @@ __all__ = [
     "AccountCreateRequest",
     "AccountPatchRequest",
     "BatchCreateRequest",
+    "BulkChangeItem",
+    "BulkChangeRequest",
+    "BulkPreviewRequest",
+    "DatasetRowPatch",
+    "DatasetRowsRequest",
     "ExportRequest",
     "PreviewRequest",
     "ReleaseRequest",

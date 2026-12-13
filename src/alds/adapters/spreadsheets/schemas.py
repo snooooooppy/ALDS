@@ -164,6 +164,18 @@ VOLUME_MAP_FIELDS = (
     Field("volume_band_id", "体积档编码"),
 )
 
+PACKING_FIELDS = (
+    Field("supplier_id", "供应商编码"),
+    Field("zone_id", "温区编码"),
+    Field("box_id", "箱型编码"),
+    Field("scheme_id", "适配方案编号"),
+    Field("sap_code", "药品SAP编码"),
+    Field("qty_per_box", "每箱件数"),
+    Field("evidence", "确认依据"),
+    Field("confirmed_by", "确认人", required=False),
+    Field("confirmed_at", "确认日期", required=False),
+)
+
 ORDER_FIELDS = (
     Field("submitter", "提交人", required=False),
     Field("plan_id", "方案编号"),
@@ -323,6 +335,7 @@ __all__ = [
     "HeaderError",
     "Field",
     "ORDER_FIELDS",
+    "PACKING_FIELDS",
     "PV_EXTRA",
     "PV_FIELDS",
     "QUOTES_EXTRA",

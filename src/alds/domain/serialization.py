@@ -8,6 +8,7 @@ from alds.domain.models import (
     Anomaly,
     AnomalyLevel,
     BatchResult,
+    BoxAllocation,
     BoxPart,
     CostSummary,
     ManualQuote,
@@ -78,6 +79,10 @@ def _priced_to_dict(item: PricedSegment) -> dict:
         "parts": [_part_to_dict(part) for part in item.parts],
         "amount_cents": item.amount_cents,
         "status": item.status,
+        "allocations": [
+            {"box_id": allocation.box_id, "contents": [list(pair) for pair in allocation.contents]}
+            for allocation in item.allocations
+        ],
     }
 
 
@@ -104,6 +109,9 @@ def _proposal_to_dict(proposal: Proposal) -> dict:
         "is_recommended": proposal.is_recommended,
         "is_selected": proposal.is_selected,
         "manual_quote": _manual_to_dict(proposal.manual_quote) if proposal.manual_quote else None,
+        "proposal_id": proposal.proposal_id,
+        "objective": proposal.objective,
+        "box_count": proposal.box_count,
     }
 
 
@@ -116,6 +124,16 @@ def _comparison_to_dict(comparison: OrderComparison) -> dict:
         "selected_supplier_id": comparison.selected_supplier_id,
         "selected_complete": comparison.selected_complete,
         "blocked": comparison.blocked,
+        "selected_proposal_id": comparison.selected_proposal_id,
+        "fewest_proposal_id": comparison.fewest_proposal_id,
+        "cheapest_proposal_id": comparison.cheapest_proposal_id,
+        "selection_pending": comparison.selection_pending,
+        "review_required": comparison.review_required,
+        "review_reasons": list(comparison.review_reasons),
+        "has_excluded_lines": comparison.has_excluded_lines,
+        "bookable": comparison.bookable,
+        "benchmark_best_cents": comparison.benchmark_best_cents,
+        "benchmark_worst_cents": comparison.benchmark_worst_cents,
     }
 
 
@@ -133,22 +151,32 @@ def _anomaly_to_dict(anomaly: Anomaly) -> dict:
     }
 
 
+def comparison_payload(comparison: OrderComparison) -> dict:
+    return _comparison_to_dict(comparison)
+
+
+def cost_summary_payload(summary: CostSummary) -> dict:
+    return {
+        "best_cents": summary.best_cents,
+        "current_cents": summary.current_cents,
+        "worst_cents": summary.worst_cents,
+        "gap_cents": summary.gap_cents,
+        "covered": summary.covered,
+        "total": summary.total,
+        "no_plan": summary.no_plan,
+        "blocked": summary.blocked,
+        "comparable": summary.comparable,
+        "manual_released": summary.manual_released,
+        "benchmark_covered": summary.benchmark_covered,
+        "pending_selection": summary.pending_selection,
+    }
+
+
 def result_to_dict(result: BatchResult) -> dict:
     return {
         "comparisons": [_comparison_to_dict(item) for item in result.comparisons],
         "anomalies": [_anomaly_to_dict(item) for item in result.anomalies],
-        "cost_summary": {
-            "best_cents": result.cost_summary.best_cents,
-            "current_cents": result.cost_summary.current_cents,
-            "worst_cents": result.cost_summary.worst_cents,
-            "gap_cents": result.cost_summary.gap_cents,
-            "covered": result.cost_summary.covered,
-            "total": result.cost_summary.total,
-            "no_plan": result.cost_summary.no_plan,
-            "blocked": result.cost_summary.blocked,
-            "comparable": result.cost_summary.comparable,
-            "manual_released": result.cost_summary.manual_released,
-        },
+        "cost_summary": cost_summary_payload(result.cost_summary),
         "supplier_ids": list(result.supplier_ids),
         "order_ids": list(result.order_ids),
         "engine_version": result.engine_version,
@@ -196,6 +224,15 @@ def _priced_from_dict(data: dict) -> PricedSegment:
         parts=tuple(_part_from_dict(part) for part in data.get("parts", [])),
         amount_cents=data.get("amount_cents"),
         status=data.get("status", "OK"),
+        allocations=tuple(
+            BoxAllocation(
+                box_id=allocation["box_id"],
+                contents=tuple(
+                    (sap, int(qty)) for sap, qty in allocation.get("contents", [])
+                ),
+            )
+            for allocation in data.get("allocations", [])
+        ),
     )
 
 
@@ -223,6 +260,9 @@ def _proposal_from_dict(data: dict) -> Proposal:
         is_recommended=bool(data.get("is_recommended", False)),
         is_selected=bool(data.get("is_selected", False)),
         manual_quote=_manual_from_dict(manual) if manual else None,
+        proposal_id=data.get("proposal_id", ""),
+        objective=data.get("objective", ""),
+        box_count=int(data.get("box_count", 0)),
     )
 
 
@@ -235,6 +275,16 @@ def _comparison_from_dict(data: dict) -> OrderComparison:
         selected_supplier_id=data.get("selected_supplier_id"),
         selected_complete=bool(data.get("selected_complete", False)),
         blocked=bool(data.get("blocked", False)),
+        selected_proposal_id=data.get("selected_proposal_id"),
+        fewest_proposal_id=data.get("fewest_proposal_id"),
+        cheapest_proposal_id=data.get("cheapest_proposal_id"),
+        selection_pending=bool(data.get("selection_pending", False)),
+        review_required=bool(data.get("review_required", False)),
+        review_reasons=tuple(data.get("review_reasons", [])),
+        has_excluded_lines=bool(data.get("has_excluded_lines", False)),
+        bookable=bool(data.get("bookable", True)),
+        benchmark_best_cents=data.get("benchmark_best_cents"),
+        benchmark_worst_cents=data.get("benchmark_worst_cents"),
     )
 
 
@@ -268,6 +318,8 @@ def result_from_dict(data: dict) -> BatchResult:
             blocked=int(summary.get("blocked", 0)),
             comparable=bool(summary.get("comparable", False)),
             manual_released=int(summary.get("manual_released", 0)),
+            benchmark_covered=int(summary.get("benchmark_covered", 0)),
+            pending_selection=int(summary.get("pending_selection", 0)),
         ),
         supplier_ids=tuple(data.get("supplier_ids", [])),
         order_ids=tuple(data.get("order_ids", [])),
@@ -277,4 +329,9 @@ def result_from_dict(data: dict) -> BatchResult:
     )
 
 
-__all__ = ["result_from_dict", "result_to_dict"]
+__all__ = [
+    "comparison_payload",
+    "cost_summary_payload",
+    "result_from_dict",
+    "result_to_dict",
+]

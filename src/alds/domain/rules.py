@@ -11,7 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 ENGINE_VERSION = "alds-1.0.0"
 RULE_VERSION = "rules-2026.12"
-SNAPSHOT_SCHEMA_VERSION = 1
+SNAPSHOT_SCHEMA_VERSION = 2
 
 CENT = Decimal("0.01")
 DEFAULT_ALPHA = Decimal("0.80")

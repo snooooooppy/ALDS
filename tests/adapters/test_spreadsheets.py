@@ -10,6 +10,8 @@ from alds.adapters.spreadsheets.reader import read_rows
 from alds.adapters.spreadsheets.schemas import (
     BACKUP_MERGED,
     ORDER_FIELDS,
+    PACKING_FIELDS,
+    PV_FIELDS,
     HeaderError,
 )
 
@@ -198,3 +200,85 @@ def test_split_backup_cases(raw: str, name: str, contact: str) -> None:
     assert split.name == name
     assert split.contact == contact
     assert split.need_review is False
+
+
+def _pv_row(**overrides: str) -> dict:
+    values = {
+        "sap_code": "SAPX",
+        "drug_name": "测试药品",
+        "length_mm": "100",
+        "width_mm": "100",
+        "height_mm": "100",
+        "dim_unit": "mm",
+        "dim_volume_l_calc": "",
+        "volume_l_per_unit": "0.1",
+        "packaging_spec": "1支/盒",
+        "unit": "盒",
+    }
+    values.update(overrides)
+    return values
+
+
+def _pv_csv(row: dict) -> bytes:
+    return _csv_bytes(
+        [field.cn for field in PV_FIELDS],
+        [[row.get(field.key, "") for field in PV_FIELDS]],
+    )
+
+
+def test_products_recompute_volume_from_dimensions() -> None:
+    parsed = parse_dataset("pv", "p.csv", _pv_csv(_pv_row()))
+    assert parsed.rows[0]["volume_l_per_unit"] == "1.0000"
+    assert any(
+        "SAPX" in warning and "0.1000" in warning and "1.0000" in warning
+        for warning in parsed.warnings
+    )
+
+
+def test_products_old_volume_column_may_be_blank() -> None:
+    parsed = parse_dataset("pv", "p.csv", _pv_csv(_pv_row(volume_l_per_unit="")))
+    assert parsed.rows[0]["volume_l_per_unit"] == "1.0000"
+    assert parsed.warnings == []
+
+
+def test_products_cm_units() -> None:
+    parsed = parse_dataset(
+        "pv",
+        "p.csv",
+        _pv_csv(
+            _pv_row(
+                dim_unit="cm",
+                length_mm="10",
+                width_mm="10",
+                height_mm="10",
+                volume_l_per_unit="1",
+            )
+        ),
+    )
+    assert parsed.rows[0]["volume_l_per_unit"] == "1.0000"
+    assert parsed.warnings == []
+
+
+def test_products_non_finite_dimension_rejected() -> None:
+    with pytest.raises(DatasetValidationError):
+        parse_dataset("pv", "p.csv", _pv_csv(_pv_row(length_mm="NaN")))
+
+
+def test_parse_packing_schemes() -> None:
+    header = [field.cn for field in PACKING_FIELDS]
+    rows = [
+        ["S1", "Z_2_8", "BX28", "SC1", "SAP1", "2", "供应商书面确认", "张三", "2026-12-01"],
+        ["S1", "Z_2_8", "BX28", "SC1", "SAP2", "1", "供应商书面确认", "张三", "2026-12-01"],
+    ]
+    parsed = parse_dataset("packing", "packing.csv", _csv_bytes(header, rows))
+    assert len(parsed.rows) == 2
+    assert parsed.rows[0]["scheme_id"] == "SC1"
+    assert parsed.rows[0]["qty_per_box"] == "2"
+
+
+def test_packing_duplicate_combination_rejected() -> None:
+    header = [field.cn for field in PACKING_FIELDS]
+    row = ["S1", "Z_2_8", "BX28", "SC1", "SAP1", "2", "确认", "", ""]
+    with pytest.raises(DatasetValidationError) as exc:
+        parse_dataset("packing", "packing.csv", _csv_bytes(header, [row, row]))
+    assert "重复" in str(exc.value)

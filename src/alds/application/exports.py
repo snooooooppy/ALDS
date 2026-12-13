@@ -7,14 +7,14 @@ from typing import Literal
 
 from sqlalchemy.orm import Session
 
-from alds.adapters.persistence.models import Batch, DatasetVersion, ExportArtifact
+from alds.adapters.persistence.models import Batch, ExportArtifact
 from alds.adapters.persistence.repositories import (
     append_audit,
     get_export,
     save_export,
 )
 from alds.adapters.spreadsheets.workbooks import appointment_workbook, result_workbook
-from alds.application.batches import get_batch_result
+from alds.application.batches import batch_order_rows, get_batch_result
 from alds.domain.errors import DomainError
 
 ExportKind = Literal["result", "appointment"]
@@ -29,17 +29,6 @@ class ExportOutcome:
 def _filename(batch_id: int, revision_no: int, kind: str) -> str:
     label = "模拟结果" if kind == "result" else "预约单"
     return f"{label}-{batch_id}-R{revision_no}.xlsx"
-
-
-def _order_rows(db: Session, batch: Batch) -> list[dict]:
-    ids = batch.dataset_version_ids.get("orders", [])
-    id_list = [ids] if isinstance(ids, int) else list(ids)
-    rows: list[dict] = []
-    for version_id in id_list:
-        version = db.get(DatasetVersion, version_id)
-        if version is not None:
-            rows.extend(version.parsed_rows)
-    return rows
 
 
 def export_revision(
@@ -74,7 +63,7 @@ def export_revision(
         batch = db.get(Batch, batch_id)
         if batch is None:
             raise DomainError("BATCH_NOT_FOUND", "批次不存在", status=404)
-        blob = appointment_workbook(snapshot, _order_rows(db, batch))
+        blob = appointment_workbook(snapshot, batch_order_rows(db, batch))
 
     artifact = save_export(
         db,

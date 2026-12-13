@@ -94,14 +94,22 @@ def price_segment(
     if status != "OK":
         return PriceOutcome(
             segment=PricedSegment(
-                segment=segment, parts=tuple(parts), amount_cents=None, status=status
+                segment=segment,
+                parts=tuple(parts),
+                amount_cents=None,
+                status=status,
+                allocations=plan.allocations,
             ),
             code=status,
             message=message,
         )
     return PriceOutcome(
         segment=PricedSegment(
-            segment=segment, parts=tuple(parts), amount_cents=total_cents, status="OK"
+            segment=segment,
+            parts=tuple(parts),
+            amount_cents=total_cents,
+            status="OK",
+            allocations=plan.allocations,
         ),
         code="OK",
     )

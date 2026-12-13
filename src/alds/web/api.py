@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from typing import Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
@@ -19,8 +20,10 @@ from alds.adapters.persistence.models import (
     Revision,
 )
 from alds.adapters.persistence.repositories import append_audit
+from alds.adapters.spreadsheets.catalog import catalog_payload
 from alds.adapters.spreadsheets.parsers import DatasetValidationError
-from alds.adapters.spreadsheets.schemas import HeaderError
+from alds.adapters.spreadsheets.schemas import ORDER_FIELDS, HeaderError
+from alds.adapters.spreadsheets.templates import template_filename, template_workbook
 from alds.application.accounts import (
     change_password,
     create_account,
@@ -28,23 +31,44 @@ from alds.application.accounts import (
     enable_account,
 )
 from alds.application.batches import (
+    batch_release_problems,
+    commit_changes,
     create_batch,
     get_batch_result,
+    order_detail,
+    order_options,
     preview_change,
+    preview_changes,
     release_batch,
     save_change,
 )
-from alds.application.datasets import import_dataset
+from alds.application.datasets import (
+    delete_dataset,
+    delete_datasets_by_kind,
+    import_dataset,
+    list_suppliers,
+    preview_dataset,
+    update_dataset_rows,
+)
 from alds.application.exports import export_revision
+from alds.application.samples import load_samples, sample_diagnostics
 from alds.config import MAX_UPLOAD_BYTES
-from alds.domain.rules import BatchParams
-from alds.domain.serialization import result_to_dict
+from alds.domain.rules import SNAPSHOT_SCHEMA_VERSION, BatchParams
+from alds.domain.serialization import (
+    comparison_payload,
+    cost_summary_payload,
+    result_from_dict,
+    result_to_dict,
+)
 from alds.web.deps import get_auth, get_db, require_admin, require_csrf
 from alds.web.errors import ApiError
 from alds.web.schemas import (
     AccountCreateRequest,
     AccountPatchRequest,
     BatchCreateRequest,
+    BulkChangeRequest,
+    BulkPreviewRequest,
+    DatasetRowsRequest,
     ExportRequest,
     PreviewRequest,
     ReleaseRequest,
@@ -74,13 +98,23 @@ def _order_versions(db: Session, batch_id: int) -> dict[str, int]:
 def _batch_payload(
     db: Session, batch_id: int, revision: Revision, result: dict
 ) -> dict:
+    batch = db.get(Batch, batch_id)
+    snapshot = (batch.input_snapshot or {}) if batch is not None else {}
     return {
         "batch_id": batch_id,
         "revision_no": revision.revision_no,
         "revision_kind": revision.kind,
         "result": result,
         "order_versions": _order_versions(db, batch_id),
+        "params": (batch.params if batch is not None else {}) or {},
+        "dataset_version_ids": (batch.dataset_version_ids if batch is not None else {}) or {},
+        "source_files": snapshot.get("source_files", []),
     }
+
+
+@router.get("/dataset-kinds")
+def dataset_kinds(auth=Depends(get_auth)) -> dict:
+    return {"kinds": catalog_payload()}
 
 
 @router.post("/datasets")
@@ -142,6 +176,108 @@ def list_datasets(
             for version in versions
         ]
     }
+
+
+@router.get("/templates/{kind}")
+def template_route(
+    kind: str,
+    shape: str | None = Query(default=None),
+    auth=Depends(get_auth),
+) -> Response:
+    try:
+        blob = template_workbook(kind, shape)
+        filename = template_filename(kind)
+    except ValueError as exc:
+        raise ApiError("DATASET_KIND_UNKNOWN", str(exc), status=404) from None
+    return Response(
+        content=blob,
+        media_type=XLSX,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"
+        },
+    )
+
+
+@router.get("/datasets/{dataset_id}/preview")
+def dataset_preview_route(
+    dataset_id: int,
+    limit: int = Query(default=2000, ge=1, le=2000),
+    alpha: str = Query(default="0.80"),
+    auth=Depends(get_auth),
+    db: Session = Depends(get_db),
+) -> dict:
+    return preview_dataset(db, dataset_id, limit=limit, alpha=alpha)
+
+
+@router.put("/datasets/{dataset_id}/rows")
+def dataset_rows_route(
+    dataset_id: int,
+    body: DatasetRowsRequest,
+    auth=Depends(require_csrf),
+    db: Session = Depends(get_db),
+) -> dict:
+    version = update_dataset_rows(
+        db,
+        dataset_id,
+        expected_sha256=body.expected_sha256,
+        patches=[patch.model_dump() for patch in body.patches],
+    )
+    return {
+        "version": {
+            "id": version.id,
+            "kind": version.kind,
+            "sha256": version.content_sha256,
+            "rows": len(version.parsed_rows),
+        }
+    }
+
+
+@router.delete("/datasets/{dataset_id}")
+def dataset_delete_route(
+    dataset_id: int,
+    auth=Depends(require_csrf),
+    db: Session = Depends(get_db),
+) -> dict:
+    return delete_dataset(db, dataset_id)
+
+
+@router.delete("/datasets")
+def dataset_delete_kind_route(
+    kind: str = Query(...),
+    auth=Depends(require_csrf),
+    db: Session = Depends(get_db),
+) -> dict:
+    return delete_datasets_by_kind(db, kind)
+
+
+@router.get("/dataset-suppliers")
+def dataset_suppliers_route(
+    ids: str = Query(...),
+    auth=Depends(get_auth),
+    db: Session = Depends(get_db),
+) -> dict:
+    try:
+        version_ids = [int(item) for item in ids.split(",") if item.strip()]
+    except ValueError:
+        raise ApiError("IDS_INVALID", "ids 必须是逗号分隔的版本号", status=422) from None
+    if not version_ids:
+        raise ApiError("IDS_INVALID", "ids 不能为空", status=422)
+    return {"suppliers": list_suppliers(db, version_ids)}
+
+
+@router.get("/samples/diagnostics")
+def sample_diagnostics_route(auth=Depends(get_auth)) -> dict:
+    return sample_diagnostics()
+
+
+@router.post("/samples/load")
+def samples_load_route(
+    scenario: Literal["standard", "full", "references"] = "standard",
+    auth=Depends(require_csrf),
+    db: Session = Depends(get_db),
+) -> dict:
+    kinds = {"region", "zones", "allowed_boxes", "volume_map"} if scenario == "references" else None
+    return {"versions": load_samples(db, actor=auth.account.id, scenario=scenario, kinds=kinds)}
 
 
 @router.post("/batches")
@@ -238,6 +374,89 @@ def get_batch_route(
     return _batch_payload(db, batch_id, revision_row, snapshot)
 
 
+def _bulk_payload(db: Session, batch_id: int, outcome) -> dict:
+    return {
+        "batch_id": batch_id,
+        "revision_no": outcome.revision_no,
+        "idempotent": outcome.idempotent,
+        "results": outcome.results,
+        "comparisons": [comparison_payload(item) for item in outcome.changed],
+        "cost_summary": cost_summary_payload(outcome.cost_summary),
+        "order_versions": _order_versions(db, batch_id),
+    }
+
+
+@router.post("/batches/{batch_id}/changes/preview")
+def bulk_preview_route(
+    batch_id: int,
+    body: BulkPreviewRequest,
+    auth=Depends(require_csrf),
+    db: Session = Depends(get_db),
+) -> dict:
+    outcome = preview_changes(
+        db,
+        batch_id=batch_id,
+        items=[item.model_dump() for item in body.items],
+    )
+    return _bulk_payload(db, batch_id, outcome)
+
+
+@router.post("/batches/{batch_id}/changes")
+def bulk_commit_route(
+    batch_id: int,
+    body: BulkChangeRequest,
+    auth=Depends(require_csrf),
+    db: Session = Depends(get_db),
+) -> dict:
+    outcome = commit_changes(
+        db,
+        actor=auth.account.id,
+        batch_id=batch_id,
+        items=[item.model_dump() for item in body.items],
+        mutation_id=body.mutation_id,
+        reason=body.reason,
+    )
+    return _bulk_payload(db, batch_id, outcome)
+
+
+@router.get("/batches/{batch_id}/orders/{order_id}/detail")
+def order_detail_route(
+    batch_id: int,
+    order_id: str,
+    auth=Depends(get_auth),
+    db: Session = Depends(get_db),
+) -> dict:
+    return {
+        "columns": [{"key": field.key, "cn": field.cn} for field in ORDER_FIELDS],
+        "rows": order_detail(db, batch_id=batch_id, order_id=order_id),
+    }
+
+
+@router.get("/batches/{batch_id}/validation")
+def batch_validation_route(
+    batch_id: int,
+    revision: int | None = Query(default=None),
+    auth=Depends(get_auth),
+    db: Session = Depends(get_db),
+) -> dict:
+    row, snapshot = get_batch_result(db, batch_id, revision)
+    return {
+        "revision_no": row.revision_no,
+        "snapshot_current": row.schema_version >= SNAPSHOT_SCHEMA_VERSION,
+        "problems": batch_release_problems(result_from_dict(snapshot)),
+    }
+
+
+@router.get("/batches/{batch_id}/orders/{order_id}/options")
+def order_options_route(
+    batch_id: int,
+    order_id: str,
+    auth=Depends(get_auth),
+    db: Session = Depends(get_db),
+) -> dict:
+    return order_options(db, batch_id=batch_id, order_id=order_id)
+
+
 @router.post("/batches/{batch_id}/orders/{order_id}/preview")
 def preview_route(
     batch_id: int,
@@ -271,12 +490,8 @@ def save_route(
         reason=body.reason,
     )
     return {
-        "batch_id": batch_id,
-        "revision_no": outcome.revision.revision_no,
-        "revision_kind": outcome.revision.kind,
+        **_batch_payload(db, batch_id, outcome.revision, result_to_dict(outcome.result)),
         "idempotent": outcome.idempotent,
-        "order_versions": _order_versions(db, batch_id),
-        "result": result_to_dict(outcome.result),
     }
 
 
@@ -293,6 +508,7 @@ def release_route(
         batch_id=batch_id,
         reason=body.reason,
         revision_no=body.revision_no,
+        expected_revision_no=body.expected_revision_no,
     )
     return {
         "batch_id": batch_id,

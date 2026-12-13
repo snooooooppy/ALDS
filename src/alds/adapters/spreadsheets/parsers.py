@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from alds.adapters.spreadsheets.backup import split_backup
 from alds.adapters.spreadsheets.reader import read_table
@@ -15,6 +15,7 @@ from alds.adapters.spreadsheets.schemas import (
     GEO_EXTRA,
     GEO_FIELDS,
     ORDER_FIELDS,
+    PACKING_FIELDS,
     PV_EXTRA,
     PV_FIELDS,
     QUOTES_EXTRA,
@@ -72,6 +73,9 @@ def _positive(
 ) -> Decimal | None:
     parsed = _decimal(value, row=row, column=column, errors=errors)
     if parsed is None:
+        return None
+    if not parsed.is_finite():
+        errors.append(RowError(row, column, "必须是有限数字"))
         return None
     if integer and parsed != parsed.to_integral_value():
         errors.append(RowError(row, column, "必须为整数"))
@@ -246,9 +250,14 @@ def parse_geo(header: list[str], data: list[list[str]]) -> ParsedDataset:
     return ParsedDataset(kind="geo", rows=rows, warnings=warnings)
 
 
+Q4 = Decimal("0.0001")
+_DIM_DIV = {"mm": Decimal("1000000"), "cm": Decimal("1000")}
+
+
 def parse_products(header: list[str], data: list[list[str]]) -> ParsedDataset:
     mapping = resolve_header(header, PV_FIELDS, allow_extra=PV_EXTRA)
     errors: list[RowError] = []
+    warnings: list[str] = []
     rows: list[dict] = []
     seen: dict[str, int] = {}
 
@@ -259,14 +268,35 @@ def parse_products(header: list[str], data: list[list[str]]) -> ParsedDataset:
         unit = values["dim_unit"].lower()
         if unit not in {"mm", "cm"}:
             errors.append(RowError(row_no, "dim_unit", "只能是 mm 或 cm"))
-        for key in ("length_mm", "width_mm", "height_mm", "volume_l_per_unit"):
+        dims = [
             _positive(values[key], row=row_no, column=key, errors=errors)
-        if values["dim_volume_l_calc"]:
+            for key in ("length_mm", "width_mm", "height_mm")
+        ]
+        reported = (
             _positive(
-                values["dim_volume_l_calc"],
+                values["volume_l_per_unit"],
                 row=row_no,
-                column="dim_volume_l_calc",
+                column="volume_l_per_unit",
                 errors=errors,
+            )
+            if values["volume_l_per_unit"]
+            else None
+        )
+
+        computed = None
+        if all(dim is not None for dim in dims) and unit in _DIM_DIV:
+            computed = (
+                dims[0] * dims[1] * dims[2] / _DIM_DIV[unit]
+            ).quantize(Q4, rounding=ROUND_HALF_UP)
+        if (
+            computed is not None
+            and reported is not None
+            and reported.quantize(Q4, rounding=ROUND_HALF_UP) != computed
+        ):
+            warnings.append(
+                f"第{row_no}行 SAP {values['sap_code']}：单件体积填报 "
+                f"{reported.quantize(Q4, rounding=ROUND_HALF_UP)} L 与几何重算 "
+                f"{computed} L 不一致，装箱按重算值"
             )
 
         sap = values["sap_code"]
@@ -283,8 +313,9 @@ def parse_products(header: list[str], data: list[list[str]]) -> ParsedDataset:
                 "width_mm": values["width_mm"],
                 "height_mm": values["height_mm"],
                 "dim_unit": unit,
-                "dim_volume_l_calc": values["dim_volume_l_calc"],
-                "volume_l_per_unit": values["volume_l_per_unit"],
+                "dim_volume_l_calc": format(computed, "f") if computed is not None else "",
+                "volume_l_per_unit": format(computed, "f") if computed is not None else "",
+                "volume_reported": format(reported, "f") if reported is not None else "",
                 "packaging_spec": values["packaging_spec"],
                 "unit": values["unit"],
             }
@@ -292,7 +323,7 @@ def parse_products(header: list[str], data: list[list[str]]) -> ParsedDataset:
 
     if errors:
         raise DatasetValidationError("pv", errors)
-    return ParsedDataset(kind="pv", rows=rows)
+    return ParsedDataset(kind="pv", rows=rows, warnings=warnings)
 
 
 def parse_capacity(header: list[str], data: list[list[str]]) -> ParsedDataset:
@@ -426,6 +457,51 @@ def parse_volume_map(header: list[str], data: list[list[str]]) -> ParsedDataset:
     return ParsedDataset(kind="volume_map", rows=rows)
 
 
+def parse_packing(header: list[str], data: list[list[str]]) -> ParsedDataset:
+    mapping = resolve_header(header, PACKING_FIELDS)
+    errors: list[RowError] = []
+    rows: list[dict] = []
+    seen: dict[tuple, int] = {}
+    for row_no, raw in enumerate(data, start=1):
+        values = {key: _cell(raw, index) for key, index in mapping.items()}
+        for key in ("supplier_id", "zone_id", "box_id", "scheme_id", "sap_code", "evidence"):
+            _require(values[key], row=row_no, column=key, errors=errors)
+        _positive(
+            values["qty_per_box"],
+            row=row_no,
+            column="qty_per_box",
+            errors=errors,
+            integer=True,
+        )
+        key = (
+            values["supplier_id"],
+            values["zone_id"],
+            values["box_id"],
+            values["scheme_id"],
+            values["sap_code"],
+        )
+        if key in seen:
+            errors.append(RowError(row_no, "sap_code", f"与第{seen[key]}行适配组合重复"))
+        else:
+            seen[key] = row_no
+        rows.append(
+            {
+                "supplier_id": values["supplier_id"],
+                "zone_id": values["zone_id"],
+                "box_id": values["box_id"],
+                "scheme_id": values["scheme_id"],
+                "sap_code": values["sap_code"],
+                "qty_per_box": values["qty_per_box"],
+                "evidence": values["evidence"],
+                "confirmed_by": values["confirmed_by"],
+                "confirmed_at": values["confirmed_at"],
+            }
+        )
+    if errors:
+        raise DatasetValidationError("packing", errors)
+    return ParsedDataset(kind="packing", rows=rows)
+
+
 def parse_orders(header: list[str], data: list[list[str]]) -> ParsedDataset:
     mode, mapping = normalize_order_header(header)
     errors: list[RowError] = []
@@ -468,6 +544,7 @@ def parse_dataset(kind: str, filename: str, content: bytes) -> ParsedDataset:
         "pv": parse_products,
         "cap": parse_capacity,
         "orders": parse_orders,
+        "packing": parse_packing,
         "region": parse_region,
         "zones": parse_zones,
         "allowed_boxes": parse_allowed_boxes,

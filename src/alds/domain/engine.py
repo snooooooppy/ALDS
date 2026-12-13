@@ -40,6 +40,7 @@ def run_batch(inputs: BatchInputs, config: RuleConfig) -> BatchResult:
         capacity_matrix={(s, b, sap): qty for s, b, sap, qty in inputs.capacity},
         volume_map={(s, g, b): band for s, g, b, band in inputs.volume_map},
         rate_index=build_rate_index(inputs.rates),
+        packing_schemes=inputs.packing,
     )
     supplier_ids = tuple(sorted({rate.supplier_id for rate in inputs.rates}))
 
@@ -60,6 +61,9 @@ def run_batch(inputs: BatchInputs, config: RuleConfig) -> BatchResult:
             catalog=catalog,
             alpha=inputs.alpha,
             config=config,
+            review_required=segments.review_required,
+            review_reasons=segments.review_reasons,
+            has_excluded_lines=segments.has_excluded_lines,
         )
         comparisons.append(outcome.comparison)
         anomalies.extend(segments.anomalies)

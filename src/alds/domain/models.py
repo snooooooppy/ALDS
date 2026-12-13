@@ -88,6 +88,22 @@ class Product:
     volume_l_per_unit: Decimal
     unit: str
     packaging_spec: str = ""
+    length_mm: Decimal | None = None
+    width_mm: Decimal | None = None
+    height_mm: Decimal | None = None
+    dim_unit: str = "mm"
+
+
+@dataclass(frozen=True)
+class PackingScheme:
+    """供应商确认的装箱适配组合：一箱各 SAP 的最大件数。"""
+
+    supplier_id: str
+    zone_id: str
+    box_id: str
+    scheme_id: str
+    contents: tuple[tuple[str, int], ...]
+    evidence: str = ""
 
 
 @dataclass(frozen=True)
@@ -103,6 +119,7 @@ class OrderLine:
     unit: str = ""
     business_date: str = ""
     remark: str = ""
+    hospital_address: str = ""
 
 
 @dataclass(frozen=True)
@@ -160,11 +177,18 @@ class BoxPart:
 
 
 @dataclass(frozen=True)
+class BoxAllocation:
+    box_id: str
+    contents: tuple[tuple[str, int], ...] = ()
+
+
+@dataclass(frozen=True)
 class PricedSegment:
     segment: Segment
     parts: tuple[BoxPart, ...] = ()
     amount_cents: int | None = None
     status: str = "OK"
+    allocations: tuple[BoxAllocation, ...] = ()
 
     @property
     def box_id(self) -> str:
@@ -197,6 +221,9 @@ class Proposal:
     is_recommended: bool = False
     is_selected: bool = False
     manual_quote: ManualQuote | None = None
+    proposal_id: str = ""
+    objective: str = ""
+    box_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -224,6 +251,16 @@ class OrderComparison:
     selected_supplier_id: str | None = None
     selected_complete: bool = False
     blocked: bool = False
+    selected_proposal_id: str | None = None
+    fewest_proposal_id: str | None = None
+    cheapest_proposal_id: str | None = None
+    selection_pending: bool = False
+    review_required: bool = False
+    review_reasons: tuple[str, ...] = ()
+    has_excluded_lines: bool = False
+    bookable: bool = True
+    benchmark_best_cents: int | None = None
+    benchmark_worst_cents: int | None = None
 
 
 @dataclass(frozen=True)
@@ -251,6 +288,8 @@ class CostSummary:
     blocked: int = 0
     comparable: bool = True
     manual_released: int = 0
+    benchmark_covered: int = 0
+    pending_selection: int = 0
 
 
 @dataclass(frozen=True)
@@ -272,6 +311,7 @@ __all__ = [
     "Anomaly",
     "AnomalyLevel",
     "BatchResult",
+    "BoxAllocation",
     "BoxOption",
     "BoxPart",
     "BoxPlan",
@@ -283,6 +323,7 @@ __all__ = [
     "Order",
     "OrderComparison",
     "OrderLine",
+    "PackingScheme",
     "PricedSegment",
     "Product",
     "Proposal",

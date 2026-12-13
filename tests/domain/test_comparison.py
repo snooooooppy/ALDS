@@ -210,3 +210,50 @@ def test_cost_summary_counts_blocked_and_no_plan() -> None:
     assert summary.covered == 0
     assert summary.total == 2
     assert not summary.comparable
+
+
+def test_dual_objectives_pending() -> None:
+    segment = _segments(_order("2-8℃", qty=3)).segments[0]
+    products = {"SAP1": Product("SAP1", "药", Decimal("1"), "盒")}
+    boxes = [
+        BoxType("S1", "BIG", "大箱", Decimal("100"), None, None, None),
+        BoxType("S1", "SMALL", "小箱", Decimal("100"), None, None, None),
+    ]
+    catalog = SupplierCatalog(
+        boxes_by_supplier={"S1": boxes},
+        allowed_by_zone={"Z_2_8": frozenset({"BIG", "SMALL"})},
+        products=products,
+        capacity_matrix={("S1", "BIG", "SAP1"): 3, ("S1", "SMALL", "SAP1"): 1},
+        volume_map={("S1", "G1", "BIG"): "V2", ("S1", "G1", "SMALL"): "V1"},
+        rate_index=build_rate_index(
+            [
+                Rate("S1", "G1", "V1", "苏州", "北京", Decimal("15.00")),
+                Rate("S1", "G1", "V2", "苏州", "北京", Decimal("100.00")),
+            ]
+        ),
+    )
+    outcome = compare_order(
+        order_id="O1",
+        segments=[segment],
+        supplier_ids=["S1"],
+        catalog=catalog,
+        alpha=ALPHA,
+        config=RuleConfig(),
+    )
+    comparison = outcome.comparison
+    assert comparison.selection_pending
+    assert comparison.selected_proposal_id is None
+    by_objective = {proposal.objective: proposal for proposal in comparison.proposals}
+    assert by_objective["fewest"].box_count == 1
+    assert by_objective["fewest"].total_cents == 10000
+    assert by_objective["cheapest"].box_count == 3
+    assert by_objective["cheapest"].total_cents == 4500
+    assert comparison.fewest_proposal_id != comparison.cheapest_proposal_id
+
+    summary = summarize_costs({"O1": comparison}, ["O1"])
+    assert summary.pending_selection == 1
+    assert summary.covered == 0
+    assert summary.best_cents == 4500
+    assert summary.worst_cents == 10000
+    assert summary.gap_cents is None
+    assert summary.comparable is False

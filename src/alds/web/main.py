@@ -5,12 +5,27 @@ from __future__ import annotations
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.responses import Response
+from starlette.types import Scope
 
 from alds.config import ROOT
 from alds.domain.errors import DomainError
 from alds.web.api import router as api_router
 from alds.web.auth import router as auth_router
 from alds.web.errors import ApiError
+
+
+class SPAStaticFiles(StaticFiles):
+    """Serve the SPA shell for client-side routes; keep API 404s as JSON."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            if exc.status_code == 404 and not scope["path"].startswith("/api/"):
+                return await super().get_response("index.html", scope)
+            raise
 
 
 def create_app() -> FastAPI:
@@ -43,7 +58,7 @@ def create_app() -> FastAPI:
 
     dist = ROOT / "web" / "dist"
     if dist.exists():
-        app.mount("/", StaticFiles(directory=dist, html=True), name="web")
+        app.mount("/", SPAStaticFiles(directory=dist, html=True), name="web")
 
     return app
 

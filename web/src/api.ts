@@ -19,7 +19,11 @@ export function setCsrf(token: string | null): void {
   else storage?.removeItem("alds.csrf");
 }
 
-async function raw(path: string, init: RequestInit = {}): Promise<Response> {
+async function raw(
+  path: string,
+  init: RequestInit = {},
+  retry = true,
+): Promise<Response> {
   const headers = new Headers(init.headers);
   const method = (init.method ?? "GET").toUpperCase();
   if (init.body && !(init.body instanceof FormData)) {
@@ -39,6 +43,23 @@ async function raw(path: string, init: RequestInit = {}): Promise<Response> {
       payload = await response.json();
     } catch {
       // non-JSON error body
+    }
+    if (
+      retry &&
+      method !== "GET" &&
+      response.status === 403 &&
+      payload.code === "CSRF_INVALID"
+    ) {
+      const refreshed = await fetch("/api/v1/auth/me", {
+        credentials: "include",
+      });
+      if (refreshed.ok) {
+        const data = (await refreshed.json()) as LoginResponse;
+        if (data.csrf_token) {
+          setCsrf(data.csrf_token);
+          return raw(path, init, false);
+        }
+      }
     }
     throw new ApiError(
       response.status,
@@ -169,6 +190,9 @@ export interface Proposal {
   is_recommended: boolean;
   is_selected: boolean;
   manual_quote: ManualQuote | null;
+  proposal_id: string;
+  objective: string;
+  box_count: number;
 }
 
 export interface OrderComparison {
@@ -179,6 +203,14 @@ export interface OrderComparison {
   selected_supplier_id: string | null;
   selected_complete: boolean;
   blocked: boolean;
+  selected_proposal_id: string | null;
+  fewest_proposal_id: string | null;
+  cheapest_proposal_id: string | null;
+  selection_pending: boolean;
+  bookable: boolean;
+  review_required: boolean;
+  review_reasons: string[];
+  has_excluded_lines: boolean;
 }
 
 export interface Anomaly {
@@ -204,6 +236,8 @@ export interface CostSummary {
   blocked: number;
   comparable: boolean;
   manual_released: number;
+  benchmark_covered: number;
+  pending_selection: number;
 }
 
 export interface BatchResult {
@@ -223,6 +257,90 @@ export interface BatchPayload {
   result: BatchResult;
   order_versions: Record<string, number>;
   idempotent?: boolean;
+  params?: Record<string, unknown>;
+  dataset_version_ids?: Record<string, number | number[]>;
+  source_files?: { kind: string; version_id: number; filename: string; sha256: string }[];
+}
+
+export interface DatasetKindColumn {
+  key: string;
+  cn: string;
+  required: boolean;
+  note: string;
+}
+
+export interface DatasetKind {
+  key: string;
+  label: string;
+  description: string;
+  required: boolean;
+  optional: boolean;
+  multi: boolean;
+  template: boolean;
+  columns: DatasetKindColumn[];
+}
+
+export interface DatasetPreview {
+  version_id: number;
+  kind: string;
+  label: string;
+  sha256: string;
+  filename: string;
+  uploaded_at: string;
+  columns: DatasetKindColumn[];
+  rows: Record<string, unknown>[];
+  total: number;
+  notes: string[];
+}
+
+export interface OrderDetail {
+  columns: { key: string; cn: string }[];
+  rows: (Record<string, unknown> & { line_no: number; backup_need_review?: boolean })[];
+}
+
+export interface BatchValidation {
+  revision_no: number;
+  snapshot_current: boolean;
+  problems: { order_id: string; reasons: string[] }[];
+}
+
+export interface DatasetSupplier {
+  supplier_id: string;
+  supplier_name: string;
+  rows: number;
+}
+
+export interface BulkItemResult {
+  order_id: string;
+  status: "applied" | "conflict" | "rejected" | string;
+  code?: string;
+  message?: string;
+  order_version?: number;
+  actual?: number;
+}
+
+export interface BulkResult {
+  batch_id: number;
+  revision_no: number;
+  idempotent: boolean;
+  results: BulkItemResult[];
+  comparisons: OrderComparison[];
+  cost_summary: CostSummary;
+  order_versions: Record<string, number>;
+}
+
+export interface OrderOptions {
+  order_id: string;
+  suppliers: {
+    supplier_id: string;
+    proposal_id: string;
+    objective: string;
+    complete: boolean;
+    total_cents: number | null;
+  }[];
+  zones: { zone_id: string; zone_label: string; unit_id: string }[];
+  boxes: Record<string, Record<string, { box_id: string; box_name: string; has_rate: boolean }[]>>;
+  missing_fields: string[];
 }
 
 export function yuan(cents: number | null | undefined): string {
@@ -239,13 +357,55 @@ export const api = {
     setCsrf(result.csrf_token);
     return result;
   },
-  me: () => json<LoginResponse>("/auth/me"),
+  me: async () => {
+    const result = await json<LoginResponse>("/auth/me");
+    setCsrf(result.csrf_token);
+    return result;
+  },
   async logout(): Promise<void> {
     await json("/auth/logout", { method: "POST" });
     setCsrf(null);
   },
   datasets: (kind: string) =>
     json<{ versions: DatasetVersion[] }>(`/datasets?kind=${encodeURIComponent(kind)}`),
+  datasetKinds: () => json<{ kinds: DatasetKind[] }>("/dataset-kinds"),
+  async template(kind: string, shape?: string): Promise<Blob> {
+    const suffix = shape ? `?shape=${encodeURIComponent(shape)}` : "";
+    const response = await raw(`/templates/${encodeURIComponent(kind)}${suffix}`);
+    return response.blob();
+  },
+  previewDataset: (versionId: number, params: { limit?: number; alpha?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.limit !== undefined) query.set("limit", String(params.limit));
+    if (params.alpha) query.set("alpha", params.alpha);
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return json<DatasetPreview>(`/datasets/${versionId}/preview${suffix}`);
+  },
+  updateDatasetRows: (
+    versionId: number,
+    body: {
+      expected_sha256?: string;
+      patches: { index: number; values: Record<string, string> }[];
+    },
+  ) =>
+    json<{ version: { id: number; kind: string; sha256: string; rows: number } }>(
+      `/datasets/${versionId}/rows`,
+      { method: "PUT", body: JSON.stringify(body) },
+    ),
+  deleteDataset: (versionId: number) =>
+    json<{ id: number; kind: string }>(`/datasets/${versionId}`, { method: "DELETE" }),
+  deleteDatasetKind: (kind: string) =>
+    json<{ kind: string; deleted: number }>(
+      `/datasets?kind=${encodeURIComponent(kind)}`,
+      { method: "DELETE" },
+    ),
+  datasetSuppliers: (versionIds: number[]) =>
+    json<{ suppliers: DatasetSupplier[] }>(
+      `/dataset-suppliers?ids=${versionIds.join(",")}`,
+    ),
+  sampleDiagnostics: () => json<{ checks: { name: string; passed: boolean }[] }>("/samples/diagnostics"),
+  loadSamples: (scenario: "standard" | "full" | "references" = "standard") =>
+    json<{ versions: Record<string, number[]> }>(`/samples/load?scenario=${scenario}`, { method: "POST" }),
   upload: (kind: string, file: File) => {
     const form = new FormData();
     form.append("kind", kind);
@@ -256,6 +416,7 @@ export const api = {
     dataset_version_ids: Record<string, number | number[]>;
     alpha: string;
     origin_city: string;
+    supplier_ids?: string[];
   }) => json<BatchPayload>("/batches", { method: "POST", body: JSON.stringify(body) }),
   getBatch: (id: number, revision?: number) =>
     json<BatchPayload>(
@@ -280,19 +441,48 @@ export const api = {
       `/batches/${batchId}/orders/${encodeURIComponent(orderId)}`,
       { method: "PATCH", body: JSON.stringify(body) },
     ),
-  release: (batchId: number, reason: string) =>
+  release: (batchId: number, reason: string, expectedRevision?: number) =>
     json<{ revision_no: number; revision_kind: string }>(
       `/batches/${batchId}/release`,
-      { method: "POST", body: JSON.stringify({ reason }) },
+      {
+        method: "POST",
+        body: JSON.stringify({ reason, expected_revision_no: expectedRevision }),
+      },
     ),
-  async exportBatch(batchId: number, kind: "result" | "appointment"): Promise<Blob> {
+  async exportBatch(batchId: number, kind: "result" | "appointment", revisionNo?: number): Promise<Blob> {
     const response = await raw(`/batches/${batchId}/exports`, {
       method: "POST",
-      body: JSON.stringify({ kind }),
+      body: JSON.stringify({ kind, revision_no: revisionNo }),
     });
     return response.blob();
   },
   batches: () => json<{ batches: BatchSummary[] }>("/batches"),
+  bulkPreview: (
+    batchId: number,
+    items: { order_id: string; expected_order_version: number; changes: unknown }[],
+  ) =>
+    json<BulkResult>(`/batches/${batchId}/changes/preview`, {
+      method: "POST",
+      body: JSON.stringify({ items }),
+    }),
+  bulkCommit: (
+    batchId: number,
+    items: { order_id: string; expected_order_version: number; changes: unknown }[],
+    mutationId: string,
+    reason?: string,
+  ) =>
+    json<BulkResult>(`/batches/${batchId}/changes`, {
+      method: "POST",
+      body: JSON.stringify({ items, mutation_id: mutationId, reason }),
+    }),
+  orderDetail: (batchId: number, orderId: string) =>
+    json<OrderDetail>(`/batches/${batchId}/orders/${encodeURIComponent(orderId)}/detail`),
+  validateBatch: (batchId: number, revisionNo: number) =>
+    json<BatchValidation>(`/batches/${batchId}/validation?revision=${revisionNo}`),
+  orderOptions: (batchId: number, orderId: string) =>
+    json<OrderOptions>(
+      `/batches/${batchId}/orders/${encodeURIComponent(orderId)}/options`,
+    ),
   revisions: (batchId: number) =>
     json<{ revisions: RevisionSummary[] }>(`/batches/${batchId}/revisions`),
   audit: (params: Record<string, string>) =>
