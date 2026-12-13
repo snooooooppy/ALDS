@@ -60,6 +60,14 @@ class OrderImportResult(ApiModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class OrderRowsUpdate(ApiModel):
+    rows: list[OrderRow] = Field(min_length=1)
+
+
+class OrderListResponse(ApiModel):
+    rows: list[OrderRow]
+
+
 class OrderPatch(ApiModel):
     """单票编辑意图；后端校验后生成新的权威状态。"""
 

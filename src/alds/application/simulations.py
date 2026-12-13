@@ -1,0 +1,660 @@
+"""模拟会话、单票调整与批量操作。"""
+
+from __future__ import annotations
+
+import copy
+import json
+import threading
+import uuid
+from collections import OrderedDict
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+from alds.adapters.persistence.repositories import DatasetRepository
+from alds.application.orders import OrderSession
+from alds.application.simulation_engine import build_context, order_id, run_scope
+from alds.domain import adjustments as ADP
+from alds.domain import costs as CC
+from alds.domain import engine as B
+from alds.domain import packing as V
+from alds.domain import schema as SCH
+from alds.shared.errors import AppError
+
+SELECTABLE_SOURCE = "recommended_auto"
+
+
+def _now() -> str:
+    return datetime.now(UTC).replace(microsecond=0).isoformat()
+
+
+def _money(value: object) -> str | None:
+    return None if value in (None, "") else str(value)
+
+
+def _slim_universe(result: dict[str, Any]) -> dict[str, Any]:
+    comparisons = []
+    for comparison in result.get("comparisons") or []:
+        comparisons.append(
+            {
+                "order_id": comparison.get("order_id"),
+                "selected_supplier": comparison.get("selected_supplier"),
+                "proposals": [
+                    {
+                        "supplier_id": proposal.get("supplier_id"),
+                        "complete": bool(proposal.get("complete")),
+                        "under_constraint": bool(proposal.get("under_constraint", True)),
+                        "total_amount": proposal.get("total_amount"),
+                    }
+                    for proposal in comparison.get("proposals") or []
+                ],
+            }
+        )
+    return {
+        "comparisons": comparisons,
+        "excluded": result.get("excluded") or [],
+        "rejects": result.get("rejects") or [],
+    }
+
+
+def _sync_universe(result: dict[str, Any], oid: str) -> None:
+    universe = result.get("_universe")
+    if not universe:
+        return
+    comparison = next(
+        (item for item in result.get("comparisons") or [] if item.get("order_id") == oid), None
+    )
+    if comparison is None:
+        return
+    entry = {
+        "order_id": oid,
+        "selected_supplier": comparison.get("selected_supplier"),
+        "proposals": [
+            {
+                "supplier_id": proposal.get("supplier_id"),
+                "complete": bool(proposal.get("complete")),
+                "under_constraint": bool(proposal.get("under_constraint", True)),
+                "total_amount": proposal.get("total_amount"),
+            }
+            for proposal in comparison.get("proposals") or []
+        ],
+    }
+    universe["comparisons"] = [
+        item for item in universe.get("comparisons") or [] if item.get("order_id") != oid
+    ] + [entry]
+
+
+@dataclass(frozen=True)
+class SimulationParametersView:
+    suppliers: list[str]
+    default_origin_city: str
+    alpha: str
+
+    def payload(self) -> dict[str, Any]:
+        return {
+            "suppliers": list(self.suppliers),
+            "default_origin_city": self.default_origin_city,
+            "alpha": self.alpha,
+        }
+
+
+@dataclass
+class SimulationSession:
+    simulation_id: str
+    created_at: str
+    parameters: SimulationParametersView
+    raw_orders: list[dict[str, str]]
+    order_ids: list[str]
+    result: dict[str, Any]
+    context: dict[str, Any]
+    rate_index: dict[Any, Any]
+    cfg: Any
+    names: dict[str, str]
+    revisions: dict[str, int] = field(default_factory=dict)
+    pending: set[str] = field(default_factory=set)
+    saved_at: dict[str, str] = field(default_factory=dict)
+    expired: bool = False
+    lock: Any = field(default_factory=threading.RLock)
+
+
+class SimulationStore:
+    def __init__(self, limit: int = 20) -> None:
+        self._limit = limit
+        self._items: OrderedDict[str, SimulationSession] = OrderedDict()
+        self._lock = threading.RLock()
+
+    def add(self, session: SimulationSession) -> None:
+        with self._lock:
+            for other in self._items.values():
+                other.expired = True
+            self._items[session.simulation_id] = session
+            while len(self._items) > self._limit:
+                self._items.popitem(last=False)
+
+    def get(self, simulation_id: str) -> SimulationSession:
+        with self._lock:
+            session = self._items.get(simulation_id)
+        if session is None:
+            raise AppError("SIMULATION_NOT_FOUND", "模拟会话不存在或已过期", 404)
+        return session
+
+    def expire_all(self) -> None:
+        with self._lock:
+            for session in self._items.values():
+                session.expired = True
+
+
+class SimulationService:
+    def __init__(
+        self,
+        store: SimulationStore,
+        datasets: DatasetRepository,
+        orders: OrderSession,
+    ) -> None:
+        self._store = store
+        self._datasets = datasets
+        self._orders = orders
+
+    def create(
+        self, parameters: dict[str, Any], order_rows: list[dict[str, str]] | None = None
+    ) -> dict[str, Any]:
+        rows = order_rows if order_rows is not None else self._orders.rows()
+        if not rows:
+            raise AppError("ORDERS_EMPTY", "请先导入订单", 409)
+
+        origin = str(parameters.get("default_origin_city") or "苏州").strip() or "苏州"
+        alpha = str(parameters.get("alpha") or SCH.DEFAULT_ALPHA)
+        datasets = self._datasets.latest_many(
+            ["quotes", "geo", "pv", "cap", "zones", "region", "allowed_boxes", "volume_map"]
+        )
+        ctx, cfg = build_context(datasets, rows, origin, alpha)
+        all_suppliers = list(ctx["suppliers"])
+        if not all_suppliers:
+            raise AppError("NO_SUPPLIERS", "当前没有可用报价，请先导入供应商报价", 409)
+
+        requested = parameters.get("suppliers")
+        selected = (
+            sorted({str(item).strip() for item in requested if str(item).strip()})
+            if requested
+            else list(all_suppliers)
+        )
+        if not selected:
+            raise AppError("NO_SUPPLIERS_SELECTED", "请至少勾选一家供应商", 422)
+        unknown = [supplier for supplier in selected if supplier not in all_suppliers]
+        if unknown:
+            raise AppError("SUPPLIER_UNKNOWN", f"供应商不在报价清单中：{unknown}", 422)
+
+        scope = (
+            "multi"
+            if set(selected) == set(all_suppliers)
+            else "custom:" + ",".join(sorted(selected))
+        )
+        result = json.loads(V.canonical_json(run_scope(ctx, scope, suppliers_override=selected)))
+        universe = (
+            result
+            if set(selected) == set(all_suppliers)
+            else json.loads(
+                V.canonical_json(run_scope(ctx, "multi", suppliers_override=sorted(all_suppliers)))
+            )
+        )
+        result["_universe"] = _slim_universe(universe)
+        result["batch"] = ADP.append_alpha_to_batch(result["batch"], ctx["alpha"])
+        result["capacity_source_map"] = ctx["capacity_source_map"]
+        for comparison in result["comparisons"]:
+            for proposal in comparison["proposals"]:
+                codes = [
+                    str(item).rsplit(":", 1)[-1]
+                    for item in (proposal.get("incomplete_reasons") or [])
+                ]
+                proposal["incomplete_reasons_cn"] = SCH.scrub_internal_codes("；".join(codes))
+
+        names: dict[str, str] = {}
+        for rate in ctx["rates"]:
+            sid = str(rate.get("supplier_id") or "")
+            if sid:
+                names.setdefault(sid, str(rate.get("supplier_name") or sid))
+
+        order_ids: list[str] = []
+        for row in rows:
+            oid = order_id(row)
+            if oid not in order_ids:
+                order_ids.append(oid)
+
+        session = SimulationSession(
+            simulation_id=uuid.uuid4().hex,
+            created_at=_now(),
+            parameters=SimulationParametersView(
+                suppliers=selected, default_origin_city=origin, alpha=ctx["alpha"]
+            ),
+            raw_orders=[dict(row) for row in rows],
+            order_ids=order_ids,
+            result=result,
+            context=ctx,
+            rate_index=B.build_rate_index(ctx["rates"], [], []),
+            cfg=cfg,
+            names=names,
+        )
+        self._store.add(session)
+        return self._view(session)
+
+    def get(self, simulation_id: str) -> dict[str, Any]:
+        return self._view(self._store.get(simulation_id))
+
+    def preview(
+        self,
+        simulation_id: str,
+        oid: str,
+        segments: Sequence[dict[str, Any]],
+        expected_revision: int,
+        supplier_id: str | None = None,
+    ) -> dict[str, Any]:
+        session = self._store.get(simulation_id)
+        self._ensure_active(session)
+        with session.lock:
+            self._check_revision(session, oid, expected_revision)
+            work = copy.deepcopy(session.result)
+            rec = self._apply(session, work, oid, segments, supplier_id)
+            session.pending.add(oid)
+            return self._adjustment_view(session, work, oid, rec, expected_revision + 1)
+
+    def save(
+        self,
+        simulation_id: str,
+        oid: str,
+        segments: Sequence[dict[str, Any]],
+        expected_revision: int,
+        supplier_id: str | None = None,
+    ) -> dict[str, Any]:
+        session = self._store.get(simulation_id)
+        self._ensure_active(session)
+        with session.lock:
+            self._check_revision(session, oid, expected_revision)
+            work = copy.deepcopy(session.result)
+            rec = self._apply(session, work, oid, segments, supplier_id)
+            session.result = work
+            session.revisions[oid] = expected_revision + 1
+            session.pending.discard(oid)
+            session.saved_at[oid] = _now()
+            return self._adjustment_view(session, work, oid, rec, expected_revision + 1)
+
+    def batch(
+        self,
+        simulation_id: str,
+        mode: str,
+        items: Sequence[dict[str, Any]],
+    ) -> dict[str, Any]:
+        session = self._store.get(simulation_id)
+        self._ensure_active(session)
+        results: list[dict[str, Any]] = []
+        succeeded = failed = skipped = 0
+        for item in items:
+            oid = str(item.get("order_id") or "")
+            segments = item.get("segments") or []
+            supplier_id = item.get("supplier_id")
+            expected = int(item.get("expected_revision") or 0)
+            try:
+                if mode == "save":
+                    self.save(simulation_id, oid, segments, expected, supplier_id)
+                    status = "saved"
+                else:
+                    self.preview(simulation_id, oid, segments, expected, supplier_id)
+                    status = "applied"
+                succeeded += 1
+                results.append(
+                    {"order_id": oid, "status": status, "revision": expected + 1, "message": ""}
+                )
+            except AppError as exc:
+                if exc.code in {"REVISION_CONFLICT", "SIMULATION_EXPIRED"}:
+                    status = "skipped"
+                    skipped += 1
+                else:
+                    status = "failed"
+                    failed += 1
+                results.append(
+                    {
+                        "order_id": oid,
+                        "status": status,
+                        "revision": expected,
+                        "message": exc.message,
+                    }
+                )
+        return {
+            "mode": mode,
+            "total": len(items),
+            "succeeded": succeeded,
+            "failed": failed,
+            "skipped": skipped,
+            "items": results,
+            "cost_summary": self._cost(session.result, session.order_ids),
+        }
+
+    def validate(self, simulation_id: str) -> dict[str, Any]:
+        session = self._store.get(simulation_id)
+        blockers: list[dict[str, Any]] = []
+        if session.expired:
+            blockers.append(
+                {
+                    "code": "SIMULATION_EXPIRED",
+                    "order_id": None,
+                    "message": "参数或数据已变化，请重新模拟",
+                }
+            )
+        for oid in sorted(session.pending):
+            blockers.append(
+                {"code": "UNSAVED_ORDER", "order_id": oid, "message": "存在未保存的修改"}
+            )
+        for comparison in session.result.get("comparisons") or []:
+            selected = next(
+                (
+                    proposal
+                    for proposal in comparison.get("proposals") or []
+                    if proposal.get("supplier_id") == comparison.get("selected_supplier")
+                ),
+                None,
+            )
+            manual = (selected or {}).get("manual_quote") or {}
+            if not (selected and selected.get("complete")) and not manual.get("released"):
+                blockers.append(
+                    {
+                        "code": "INCOMPLETE_ORDER",
+                        "order_id": comparison.get("order_id"),
+                        "message": "该票没有完整可计价方案",
+                    }
+                )
+        return {"valid": not blockers, "expired": session.expired, "blockers": blockers}
+
+    def _ensure_active(self, session: SimulationSession) -> None:
+        if session.expired:
+            raise AppError("SIMULATION_EXPIRED", "参数或数据已变化，请重新模拟", 409)
+
+    def _check_revision(self, session: SimulationSession, oid: str, expected: int) -> None:
+        current = session.revisions.get(oid, 0)
+        if expected != current:
+            raise AppError(
+                "REVISION_CONFLICT",
+                "该订单已被其他操作修改，请刷新后重试",
+                409,
+                [{"row": None, "field": "expected_revision", "value": expected}],
+            )
+
+    def _apply(
+        self,
+        session: SimulationSession,
+        work: dict[str, Any],
+        oid: str,
+        segments: Sequence[dict[str, Any]],
+        supplier_id: str | None = None,
+    ) -> Any:
+        if supplier_id:
+            self._switch_supplier(session, work, oid, supplier_id)
+        if not segments:
+            if supplier_id:
+                return None
+            raise AppError("NOTHING_TO_APPLY", "请提供供应商或逐段调整", 422)
+        comparison = next(
+            (item for item in work.get("comparisons") or [] if item.get("order_id") == oid), None
+        )
+        if comparison is None:
+            raise AppError("ORDER_NOT_FOUND", "未找到该订单", 404)
+        selected = next(
+            (
+                proposal
+                for proposal in comparison.get("proposals") or []
+                if proposal.get("supplier_id") == comparison.get("selected_supplier")
+            ),
+            None,
+        )
+        manual = (selected or {}).get("manual_quote") or {}
+        use_manual = any(segment.get("unit_price") is not None for segment in segments) or bool(
+            manual.get("released")
+        )
+        try:
+            if use_manual:
+                specs = self._manual_specs(selected or {}, segments, manual)
+                return ADP.reprice_manual_order(
+                    work,
+                    oid,
+                    specs,
+                    session.rate_index,
+                    session.context["volume_map"],
+                    session.cfg,
+                    supplier_id=comparison.get("selected_supplier"),
+                    order_ids=session.order_ids,
+                    missing_fields=manual.get("missing_fields") or [],
+                    order_fields=manual.get("order_fields") or {},
+                )
+            payload = [
+                {
+                    "unit_id": str(segment.get("unit_id") or ""),
+                    "box_id": str(segment.get("box_id") or ""),
+                    "n_boxes": segment.get("box_count"),
+                }
+                for segment in segments
+            ]
+            rec = ADP.reprice_order_segments(
+                work,
+                oid,
+                payload,
+                session.rate_index,
+                session.context["volume_map"],
+                session.cfg,
+            )
+            _sync_universe(work, oid)
+            return rec
+        except ADP.RecalcRejected as exc:
+            detail = getattr(exc, "detail", None)
+            raise AppError(
+                str(getattr(exc, "code", "RECALC_REJECTED")),
+                str(exc),
+                422,
+                [detail] if isinstance(detail, dict) else [],
+            ) from exc
+
+    def _switch_supplier(
+        self,
+        session: SimulationSession,
+        work: dict[str, Any],
+        oid: str,
+        supplier_id: str,
+    ) -> None:
+        comparison = next(
+            (item for item in work.get("comparisons") or [] if item.get("order_id") == oid), None
+        )
+        if comparison is None:
+            raise AppError("ORDER_NOT_FOUND", "未找到该订单", 404)
+        proposal = next(
+            (
+                item
+                for item in comparison.get("proposals") or []
+                if item.get("supplier_id") == supplier_id
+            ),
+            None,
+        )
+        if proposal is None:
+            raise AppError("SUPPLIER_NOT_FOUND", f"该票没有供应商 {supplier_id} 的方案", 404)
+        comparison["selected_supplier"] = supplier_id
+        comparison["selection_source"] = "manual"
+        comparison["selected_complete"] = bool(proposal.get("complete"))
+        for item in comparison.get("proposals") or []:
+            item["is_selected"] = item.get("supplier_id") == supplier_id
+        work["dispatch"] = [
+            row for row in work.get("dispatch") or [] if row.get("order_id") != oid
+        ] + B.build_dispatch(comparison, session.cfg)
+
+    def _manual_specs(
+        self,
+        selected: dict[str, Any],
+        segments: Sequence[dict[str, Any]],
+        manual: dict[str, Any],
+    ) -> list[ADP.ManualSpec]:
+        lines = {str(line.get("unit_id") or ""): line for line in selected.get("lines") or []}
+        specs: list[ADP.ManualSpec] = []
+        for segment in segments:
+            uid = str(segment.get("unit_id") or "")
+            line = lines.get(uid)
+            if line is None:
+                raise AppError("UNIT_NOT_FOUND", "未找到该温区段，请重新模拟", 422)
+            zone = str(line.get("zone_id") or "")
+            price = segment.get("unit_price")
+            if price is None:
+                for old in manual.get("segments") or []:
+                    if old.get("zone_id") == zone:
+                        price = old.get("unit_price")
+                        break
+            if price in (None, ""):
+                raise AppError("MANUAL_UNIT_PRICE_REQUIRED", "请填写人工单价", 422)
+            boxes = line.get("boxes") or []
+            box = str(segment.get("box_id") or (boxes[0].get("box_id") if boxes else ""))
+            if not box:
+                raise AppError("MANUAL_BOX_REQUIRED", "请选择箱型", 422)
+            count = segment.get("box_count")
+            if not isinstance(count, int) or count <= 0:
+                raise AppError("N_BOXES_INVALID", "箱数必须是正整数", 422)
+            specs.append(
+                ADP.ManualSpec(
+                    zone_id=zone,
+                    group_id=str(line.get("group_id") or ""),
+                    box_id=box,
+                    n_boxes=count,
+                    unit_id=uid,
+                    unit_price=str(price),
+                    origin_city=str(line.get("origin_city") or ""),
+                    dest_city=str(line.get("dest_city") or ""),
+                    business_date=str(line.get("business_date") or ""),
+                    origin_source=str(line.get("origin_source") or ""),
+                )
+            )
+        return specs
+
+    def _view(self, session: SimulationSession) -> dict[str, Any]:
+        return {
+            "simulation_id": session.simulation_id,
+            "created_at": session.created_at,
+            "parameters": session.parameters.payload(),
+            "orders": [
+                self._order_payload(comparison, session)
+                for comparison in session.result.get("comparisons") or []
+            ],
+            "cost_summary": self._cost(session.result, session.order_ids),
+            "expired": session.expired,
+        }
+
+    def _adjustment_view(
+        self,
+        session: SimulationSession,
+        work: dict[str, Any],
+        oid: str,
+        rec: Any,
+        revision: int,
+    ) -> dict[str, Any]:
+        comparison = next(
+            item for item in work.get("comparisons") or [] if item.get("order_id") == oid
+        )
+        return {
+            "order": self._order_payload(comparison, session),
+            "revision": revision,
+            "changed": bool(getattr(rec, "manually_adjusted", True)),
+            "cost_summary": self._cost(work, session.order_ids),
+        }
+
+    def _order_payload(
+        self, comparison: dict[str, Any], session: SimulationSession
+    ) -> dict[str, Any]:
+        selected_id = comparison.get("selected_supplier")
+        proposals = [
+            self._proposal_payload(proposal, session)
+            for proposal in comparison.get("proposals") or []
+        ]
+        selected = next(
+            (
+                proposal
+                for proposal in comparison.get("proposals") or []
+                if proposal.get("supplier_id") == selected_id
+            ),
+            None,
+        )
+        return {
+            "order_id": str(comparison.get("order_id") or ""),
+            "status": self._status(comparison, selected),
+            "selected_supplier_id": selected_id,
+            "selection_source": comparison.get("selection_source") or SELECTABLE_SOURCE,
+            "proposals": proposals,
+            "current_amount": _money((selected or {}).get("total_amount")),
+        }
+
+    def _status(
+        self, comparison: dict[str, Any], selected: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        manual = (selected or {}).get("manual_quote") or {}
+        if manual.get("released"):
+            return {
+                "text": "人工指定·已计入",
+                "kind": "blue",
+                "complete": False,
+                "manual_released": True,
+            }
+        if selected and selected.get("complete"):
+            return {"text": "完整", "kind": "ok", "complete": True, "manual_released": False}
+        if not any(proposal.get("complete") for proposal in comparison.get("proposals") or []):
+            return {
+                "text": "无可用方案",
+                "kind": "warn",
+                "complete": False,
+                "manual_released": False,
+            }
+        return {
+            "text": "异常·未计入成本",
+            "kind": "warn",
+            "complete": False,
+            "manual_released": False,
+        }
+
+    def _proposal_payload(
+        self, proposal: dict[str, Any], session: SimulationSession
+    ) -> dict[str, Any]:
+        reasons: list[str] = []
+        display = str(proposal.get("incomplete_reasons_cn") or "")
+        if display:
+            reasons = [part for part in display.split("；") if part]
+        elif proposal.get("incomplete_reasons"):
+            reasons = [
+                str(item).rsplit(":", 1)[-1] for item in proposal.get("incomplete_reasons") or []
+            ]
+        return {
+            "supplier_id": str(proposal.get("supplier_id") or ""),
+            "supplier_name": session.names.get(str(proposal.get("supplier_id") or ""), ""),
+            "complete": bool(proposal.get("complete")),
+            "under_constraint": bool(proposal.get("under_constraint", True)),
+            "total_amount": _money(proposal.get("total_amount")),
+            "reasons": reasons,
+            "segments": [self._segment_payload(line) for line in proposal.get("lines") or []],
+        }
+
+    def _segment_payload(self, line: dict[str, Any]) -> dict[str, Any]:
+        boxes = line.get("boxes") or []
+        box_id = ",".join(str(box.get("box_id") or "") for box in boxes) or None
+        zone_id = line.get("zone_id") or None
+        zone_key = str(zone_id) if zone_id else ""
+        return {
+            "unit_id": str(line.get("unit_id") or ""),
+            "zone_id": zone_id,
+            "zone_label": SCH.ZONE_CN.get(zone_key, zone_key),
+            "box_id": box_id,
+            "box_count": int(line.get("n_boxes") or 0),
+            "unit_price": _money(line.get("unit_price")),
+            "amount": _money(line.get("amount")),
+            "capacity_source": None,
+            "note": line.get("amount_status") or None,
+        }
+
+    def _cost(self, result: dict[str, Any], order_ids: list[str]) -> dict[str, Any]:
+        universe = result.get("_universe")
+        summary = CC.summarize_costs(
+            result, order_ids, universe if isinstance(universe, dict) else result
+        )
+        data = asdict(summary)
+        for order in data.get("orders") or []:
+            if "reason_cn" in order:
+                order["reason"] = order.pop("reason_cn")
+        return data

@@ -16,7 +16,9 @@ from alds.adapters.spreadsheets.catalog import DatasetCatalog
 from alds.api.exception_handlers import register_exception_handlers
 from alds.api.router import router as api_router
 from alds.application.datasets import DatasetService
+from alds.application.orders import OrderSession
 from alds.application.preferences import PreferencesService
+from alds.application.simulations import SimulationService, SimulationStore
 from alds.config.constants import APP_DISPLAY_NAME
 from alds.config.settings import Settings
 from alds.infrastructure.logging.setup import configure_logging
@@ -30,6 +32,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     database = Database(app_settings.paths.database_path, app_settings.paths.backup_dir)
     database.initialize()
 
+    dataset_repository = DatasetRepository(database.session_factory)
+    simulation_store = SimulationStore()
+    order_session = OrderSession()
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         yield
@@ -39,7 +45,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = app_settings
     app.state.database = database
     app.state.dataset_service = DatasetService(
-        DatasetRepository(database.session_factory), DatasetCatalog()
+        dataset_repository, DatasetCatalog(), on_change=simulation_store.expire_all
+    )
+    app.state.order_session = order_session
+    app.state.simulation_service = SimulationService(
+        simulation_store, dataset_repository, order_session
     )
     app.state.preferences_service = PreferencesService(
         PreferencesRepository(database.session_factory)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -48,9 +48,15 @@ class DatasetPreviewResult:
 
 
 class DatasetService:
-    def __init__(self, repository: DatasetRepository, catalog: DatasetCatalog) -> None:
+    def __init__(
+        self,
+        repository: DatasetRepository,
+        catalog: DatasetCatalog,
+        on_change: Callable[[], None] | None = None,
+    ) -> None:
         self._repository = repository
         self._catalog = catalog
+        self._on_change = on_change
 
     def statuses(self) -> tuple[DatasetStatusResult, ...]:
         specs = self._catalog.all()
@@ -97,6 +103,8 @@ class DatasetService:
         self._check_duplicates(spec, combined)
         source = "、".join(Path(filename).name for filename, _ in files)
         self._repository.save(kind.value, source, spec.columns, combined)
+        if self._on_change is not None:
+            self._on_change()
         return DatasetImportResult(kind=kind, imported=len(combined), replaced=True, warnings=[])
 
     def preview(self, kind: DatasetKind) -> DatasetPreviewResult:
@@ -117,6 +125,8 @@ class DatasetService:
     def clear(self, kind: DatasetKind) -> None:
         self._catalog.get(kind)
         self._repository.clear(kind.value)
+        if self._on_change is not None:
+            self._on_change()
 
     def template(self, kind: DatasetKind) -> tuple[str, bytes]:
         spec = self._catalog.get(kind)

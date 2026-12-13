@@ -12,11 +12,22 @@ from alds.api.schemas.datasets import (
     ImportResult,
 )
 from alds.api.schemas.exports import ExportRequest
-from alds.api.schemas.orders import OrderImportRequest, OrderImportResult, OrderPatch, OrderRow
+from alds.api.schemas.orders import (
+    OrderImportRequest,
+    OrderImportResult,
+    OrderListResponse,
+    OrderPatch,
+    OrderRow,
+    OrderRowsUpdate,
+)
 from alds.api.schemas.preferences import Preferences, PreferencesResponse
 from alds.api.schemas.simulations import (
     AdjustmentRequest,
     AdjustmentResult,
+    BatchItem,
+    BatchItemResult,
+    BatchRequest,
+    BatchResult,
     CostSummary,
     OrderCost,
     OrderResult,
@@ -27,6 +38,8 @@ from alds.api.schemas.simulations import (
     SimulationRequest,
     SimulationResponse,
     SupplierProposal,
+    ValidationBlocker,
+    ValidationResult,
 )
 
 CONTRACT_MODELS: tuple[type[BaseModel], ...] = (
@@ -43,6 +56,8 @@ CONTRACT_MODELS: tuple[type[BaseModel], ...] = (
     OrderRow,
     OrderImportRequest,
     OrderImportResult,
+    OrderRowsUpdate,
+    OrderListResponse,
     OrderPatch,
     OrderStatus,
     SimulationParameters,
@@ -56,4 +71,10 @@ CONTRACT_MODELS: tuple[type[BaseModel], ...] = (
     SegmentAdjustment,
     AdjustmentRequest,
     AdjustmentResult,
+    BatchItem,
+    BatchRequest,
+    BatchItemResult,
+    BatchResult,
+    ValidationBlocker,
+    ValidationResult,
 )

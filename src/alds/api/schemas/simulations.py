@@ -110,6 +110,7 @@ class SimulationResponse(ApiModel):
     parameters: SimulationParameters
     orders: list[OrderResult] = Field(default_factory=list)
     cost_summary: CostSummary
+    expired: bool = False
 
 
 class SegmentAdjustment(ApiModel):
@@ -120,7 +121,8 @@ class SegmentAdjustment(ApiModel):
 
 
 class AdjustmentRequest(ApiModel):
-    segments: list[SegmentAdjustment] = Field(min_length=1)
+    segments: list[SegmentAdjustment] = Field(default_factory=list)
+    supplier_id: Identifier | None = None
     expected_revision: int = Field(ge=0)
     reason: str = ""
 
@@ -129,3 +131,57 @@ class AdjustmentResult(ApiModel):
     order: OrderResult
     revision: int = Field(ge=0)
     changed: bool
+    cost_summary: CostSummary
+
+
+class BatchMode(StrEnum):
+    APPLY = "apply"
+    SAVE = "save"
+
+
+class BatchItem(ApiModel):
+    order_id: Identifier
+    segments: list[SegmentAdjustment] = Field(default_factory=list)
+    supplier_id: Identifier | None = None
+    expected_revision: int = Field(ge=0)
+
+
+class BatchRequest(ApiModel):
+    mode: BatchMode = BatchMode.APPLY
+    items: list[BatchItem] = Field(min_length=1)
+
+
+class BatchItemStatus(StrEnum):
+    APPLIED = "applied"
+    SAVED = "saved"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+
+
+class BatchItemResult(ApiModel):
+    order_id: Identifier
+    status: BatchItemStatus
+    revision: int = Field(ge=0)
+    message: str = ""
+
+
+class BatchResult(ApiModel):
+    mode: BatchMode
+    total: int = Field(ge=0)
+    succeeded: int = Field(ge=0)
+    failed: int = Field(ge=0)
+    skipped: int = Field(ge=0)
+    items: list[BatchItemResult] = Field(default_factory=list)
+    cost_summary: CostSummary
+
+
+class ValidationBlocker(ApiModel):
+    code: str
+    order_id: Identifier | None = None
+    message: str
+
+
+class ValidationResult(ApiModel):
+    valid: bool
+    expired: bool
+    blockers: list[ValidationBlocker] = Field(default_factory=list)

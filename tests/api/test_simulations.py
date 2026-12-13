@@ -1,0 +1,474 @@
+from __future__ import annotations
+
+import csv
+import io
+from pathlib import Path
+from urllib.parse import quote
+
+from fastapi.testclient import TestClient
+
+from alds.bootstrap.application import create_app
+from alds.bootstrap.runtime_paths import RuntimePaths
+from alds.config.settings import Settings
+from alds.domain import schema
+
+QUOTE_COLUMNS = list(schema.EXPECTED_EN["quotes"])
+GEO_COLUMNS = list(schema.EXPECTED_EN["geo"])
+PV_COLUMNS = list(schema.EXPECTED_EN["pv"])
+CAP_COLUMNS = list(schema.EXPECTED_EN["cap"])
+
+
+def _csv(headers: list[str], rows: list[list[str]]) -> bytes:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(headers)
+    writer.writerows(rows)
+    return buffer.getvalue().encode("utf-8")
+
+
+def _row(columns: list[str], **values: str) -> list[str]:
+    return [values.get(column, "") for column in columns]
+
+
+def _upload(client: TestClient, kind: str, payload: bytes, filename: str | None = None) -> None:
+    response = client.post(
+        f"/api/v1/datasets/{kind}/import",
+        files=[("files", (filename or f"{kind}.csv", payload, "text/csv"))],
+    )
+    assert response.status_code == 200, response.text
+
+
+def _seed_datasets(client: TestClient) -> None:
+    quote_rows = []
+    for supplier, price_small, price_large in (
+        ("S1", "100.00", "200.00"),
+        ("S2", "90.00", "190.00"),
+    ):
+        for band, label, low, high, price in (
+            ("V1", "小档", "0", "10", price_small),
+            ("V2", "大档", "10", "100", price_large),
+        ):
+            quote_rows.append(
+                _row(
+                    QUOTE_COLUMNS,
+                    supplier_id=supplier,
+                    supplier_name=f"供应商{supplier}",
+                    tax_included="是",
+                    price_zone_group_id="G1",
+                    group_zones="2~8",
+                    volume_band_id=band,
+                    band_label=label,
+                    min_l=low,
+                    max_l=high,
+                    origin_city="苏州",
+                    dest_city="北京",
+                    unit_price=price,
+                )
+            )
+    _upload(client, "quotes", _csv(QUOTE_COLUMNS, quote_rows))
+
+    geo_rows = [
+        _row(
+            GEO_COLUMNS,
+            supplier_id=supplier,
+            box_id=box,
+            box_name=box,
+            nominal_volume_l=nominal,
+            inner_l_mm=inner,
+            inner_w_mm=inner,
+            inner_h_mm=inner,
+            dim_unit="mm",
+        )
+        for supplier in ("S1", "S2")
+        for box, nominal, inner in (("B1", "10", "200"), ("B2", "30", "300"))
+    ]
+    _upload(client, "geo", _csv(GEO_COLUMNS, geo_rows))
+
+    _upload(
+        client,
+        "pv",
+        _csv(
+            PV_COLUMNS,
+            [
+                _row(
+                    PV_COLUMNS,
+                    sap_code="SAP1",
+                    drug_name="示例药品",
+                    length_mm="100",
+                    width_mm="100",
+                    height_mm="100",
+                    dim_unit="mm",
+                    dim_volume_l_calc="1.0000",
+                    volume_l_per_unit="1",
+                    packaging_spec="",
+                    unit="盒",
+                )
+            ],
+        ),
+    )
+
+    cap_rows = [
+        _row(CAP_COLUMNS, supplier_id=supplier, box_id=box, sap_code="SAP1", max_qty=qty, unit="盒")
+        for supplier in ("S1", "S2")
+        for box, qty in (("B1", "10"), ("B2", "20"))
+    ]
+    _upload(client, "cap", _csv(CAP_COLUMNS, cap_rows))
+
+    zones = b"zone_id,price_zone_group_id,zone_name,raw_aliases,is_dry_ice\nZ1,G1,2-8,2~8,false\n"
+    _upload(client, "zones", zones)
+    region = "raw_city,standard_city,region_level\n北京,北京,市\n苏州,苏州,市\n".encode()
+    _upload(client, "region", region)
+    allowed = b"zone_id,box_id\nZ1,B1\nZ1,B2\n"
+    _upload(client, "allowed_boxes", allowed)
+    volume = (
+        b"supplier_id,price_zone_group_id,box_id,volume_band_id\n"
+        b"S1,G1,B1,V1\nS1,G1,B2,V2\nS2,G1,B1,V1\nS2,G1,B2,V2\n"
+    )
+    _upload(client, "volume_map", volume)
+
+
+def _order_row(plan: str, center: str, qty: str) -> dict[str, str]:
+    row = dict.fromkeys(schema.ORDER_COLUMNS, "")
+    row.update(
+        {
+            "提交人": "测试",
+            "方案编号": plan,
+            "中心编号（如：01， 02）": center,
+            "收货中心SAP编号": f"00{center}",
+            "药物名称": "示例药品",
+            "药物SAP编码": "SAP1",
+            "运输温区": "2~8℃",
+            "最小包装单位": "盒",
+            "数量（不拆盒发货，单只产品请注意数量）": qty,
+            "到货时间": "2026-12-15 10:00",
+            "医院所在城市": "北京",
+            "医院名称": "示例医院",
+        }
+    )
+    return row
+
+
+def _order_csv(rows: list[dict[str, str]]) -> bytes:
+    header = list(schema.ORDER_COLUMNS)
+    return _csv(header, [[row.get(column, "") for column in header] for row in rows])
+
+
+def _order_id(plan: str, center: str) -> str:
+    return f"{plan}|{center}|00{center}"
+
+
+def _path_order_id(oid: str) -> str:
+    return quote(oid, safe="")
+
+
+def _create(client: TestClient) -> dict:
+    response = client.post(
+        "/api/v1/simulations",
+        json={
+            "parameters": {
+                "suppliers": ["S1", "S2"],
+                "default_origin_city": "苏州",
+                "alpha": "0.80",
+            }
+        },
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _seed_all(client: TestClient) -> None:
+    _seed_datasets(client)
+    response = client.post(
+        "/api/v1/orders/import",
+        files={
+            "file": (
+                "orders.csv",
+                _order_csv([_order_row("P001", "01", "10"), _order_row("P002", "02", "3")]),
+                "text/csv",
+            )
+        },
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_create_simulation_and_adjust_one_order(client: TestClient) -> None:
+    _seed_all(client)
+    simulation = _create(client)
+
+    assert simulation["simulation_id"]
+    assert len(simulation["orders"]) == 2
+    assert all(order["status"]["kind"] == "ok" for order in simulation["orders"])
+    target = simulation["orders"][0]
+    other_before = simulation["orders"][1]["current_amount"]
+    segment = target["proposals"][0]["segments"][0]
+
+    preview = client.post(
+        f"/api/v1/simulations/{simulation['simulation_id']}/orders/{_path_order_id(target['order_id'])}/preview",
+        json={
+            "segments": [
+                {
+                    "unit_id": segment["unit_id"],
+                    "box_id": "B1",
+                    "box_count": 2,
+                }
+            ],
+            "expected_revision": 0,
+        },
+    )
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["revision"] == 1
+
+    saved = client.patch(
+        f"/api/v1/simulations/{simulation['simulation_id']}/orders/{_path_order_id(target['order_id'])}",
+        json={
+            "segments": [
+                {
+                    "unit_id": segment["unit_id"],
+                    "box_id": "B1",
+                    "box_count": 2,
+                }
+            ],
+            "expected_revision": 0,
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["revision"] == 1
+
+    refreshed = client.get(f"/api/v1/simulations/{simulation['simulation_id']}").json()
+    target_after = next(
+        order for order in refreshed["orders"] if order["order_id"] == target["order_id"]
+    )
+    other_after = next(
+        order for order in refreshed["orders"] if order["order_id"] != target["order_id"]
+    )
+    assert target_after["current_amount"] != target["current_amount"]
+    assert other_after["current_amount"] == other_before
+    assert refreshed["cost_summary"]["current"] == saved.json()["cost_summary"]["current"]
+
+    stale = client.patch(
+        f"/api/v1/simulations/{simulation['simulation_id']}/orders/{_path_order_id(target['order_id'])}",
+        json={
+            "segments": [
+                {
+                    "unit_id": segment["unit_id"],
+                    "box_id": "B1",
+                    "box_count": 1,
+                }
+            ],
+            "expected_revision": 0,
+        },
+    )
+    assert stale.status_code == 409
+    assert stale.json()["code"] == "REVISION_CONFLICT"
+
+
+def test_manual_price_and_remodification(client: TestClient) -> None:
+    _seed_all(client)
+    simulation = _create(client)
+    target = simulation["orders"][0]
+    segment = target["proposals"][0]["segments"][0]
+    path = (
+        f"/api/v1/simulations/{simulation['simulation_id']}"
+        f"/orders/{_path_order_id(target['order_id'])}"
+    )
+
+    first = client.patch(
+        path,
+        json={
+            "segments": [
+                {
+                    "unit_id": segment["unit_id"],
+                    "box_id": segment["box_id"],
+                    "box_count": 1,
+                    "unit_price": "150.00",
+                }
+            ],
+            "expected_revision": 0,
+        },
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["order"]["status"]["text"] == "人工指定·已计入"
+    assert first.json()["order"]["current_amount"] == "150.00"
+
+    second = client.patch(
+        path,
+        json={
+            "segments": [
+                {
+                    "unit_id": segment["unit_id"],
+                    "box_id": segment["box_id"],
+                    "box_count": 2,
+                }
+            ],
+            "expected_revision": 1,
+        },
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["order"]["status"]["text"] == "人工指定·已计入"
+    assert second.json()["order"]["current_amount"] == "300.00"
+    assert second.json()["revision"] == 2
+
+    validation = client.get(f"/api/v1/simulations/{simulation['simulation_id']}/validation").json()
+    assert validation["valid"] is True
+
+
+def test_batch_reports_real_results_and_blocks_validation(client: TestClient) -> None:
+    _seed_all(client)
+    simulation = _create(client)
+    first, second = simulation["orders"]
+    first_segment = first["proposals"][0]["segments"][0]
+    second_segment = second["proposals"][0]["segments"][0]
+    sid = simulation["simulation_id"]
+
+    applied = client.post(
+        f"/api/v1/simulations/{sid}/batch",
+        json={
+            "mode": "apply",
+            "items": [
+                {
+                    "order_id": first["order_id"],
+                    "segments": [
+                        {
+                            "unit_id": first_segment["unit_id"],
+                            "box_id": "B1",
+                            "box_count": 2,
+                        }
+                    ],
+                    "expected_revision": 0,
+                },
+                {
+                    "order_id": second["order_id"],
+                    "segments": [
+                        {
+                            "unit_id": second_segment["unit_id"],
+                            "box_id": "B1",
+                            "box_count": 1,
+                        }
+                    ],
+                    "expected_revision": 0,
+                },
+                {
+                    "order_id": "UNKNOWN",
+                    "segments": [{"unit_id": "UNKNOWN", "box_id": "B1", "box_count": 1}],
+                    "expected_revision": 0,
+                },
+            ],
+        },
+    )
+    assert applied.status_code == 200, applied.text
+    body = applied.json()
+    assert body["succeeded"] == 2
+    assert body["failed"] == 1
+    assert [item["status"] for item in body["items"]] == ["applied", "applied", "failed"]
+
+    validation = client.get(f"/api/v1/simulations/{sid}/validation").json()
+    assert validation["valid"] is False
+    assert {blocker["code"] for blocker in validation["blockers"]} >= {"UNSAVED_ORDER"}
+
+    saved = client.post(
+        f"/api/v1/simulations/{sid}/batch",
+        json={
+            "mode": "save",
+            "items": [
+                {
+                    "order_id": first["order_id"],
+                    "segments": [
+                        {
+                            "unit_id": first_segment["unit_id"],
+                            "box_id": "B1",
+                            "box_count": 2,
+                        }
+                    ],
+                    "expected_revision": 0,
+                },
+                {
+                    "order_id": first["order_id"],
+                    "segments": [
+                        {
+                            "unit_id": first_segment["unit_id"],
+                            "box_id": "B1",
+                            "box_count": 1,
+                        }
+                    ],
+                    "expected_revision": 0,
+                },
+            ],
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    body = saved.json()
+    assert body["succeeded"] == 1
+    assert body["skipped"] == 1
+    assert [item["status"] for item in body["items"]] == ["saved", "skipped"]
+
+
+def test_switch_supplier_affects_only_target_order(client: TestClient) -> None:
+    _seed_all(client)
+    simulation = _create(client)
+    first, second = simulation["orders"]
+    path = (
+        f"/api/v1/simulations/{simulation['simulation_id']}"
+        f"/orders/{_path_order_id(first['order_id'])}"
+    )
+
+    switched = client.patch(
+        path,
+        json={"supplier_id": "S1", "segments": [], "expected_revision": 0},
+    )
+    assert switched.status_code == 200, switched.text
+    assert switched.json()["order"]["selected_supplier_id"] == "S1"
+    assert switched.json()["order"]["selection_source"] == "manual"
+
+    refreshed = client.get(f"/api/v1/simulations/{simulation['simulation_id']}").json()
+    second_after = next(
+        order for order in refreshed["orders"] if order["order_id"] == second["order_id"]
+    )
+    assert second_after["selected_supplier_id"] == second["selected_supplier_id"]
+
+
+def test_dataset_change_expires_simulation(client: TestClient) -> None:
+    _seed_all(client)
+    simulation = _create(client)
+    zones = b"zone_id,price_zone_group_id,zone_name,raw_aliases,is_dry_ice\nZ1,G1,2-8,2~8,false\n"
+    _upload(client, "zones", zones)
+
+    refreshed = client.get(f"/api/v1/simulations/{simulation['simulation_id']}").json()
+    assert refreshed["expired"] is True
+
+    validation = client.get(f"/api/v1/simulations/{simulation['simulation_id']}/validation").json()
+    assert validation["expired"] is True
+    assert any(blocker["code"] == "SIMULATION_EXPIRED" for blocker in validation["blockers"])
+
+    order = simulation["orders"][0]
+    segment = order["proposals"][0]["segments"][0]
+    response = client.patch(
+        f"/api/v1/simulations/{simulation['simulation_id']}/orders/{_path_order_id(order['order_id'])}",
+        json={
+            "segments": [{"unit_id": segment["unit_id"], "box_id": "B1", "box_count": 1}],
+            "expected_revision": 0,
+        },
+    )
+    assert response.status_code == 409
+    assert response.json()["code"] == "SIMULATION_EXPIRED"
+
+
+def test_restart_clears_orders_and_simulations(tmp_path: Path) -> None:
+    base = tmp_path / "state"
+    with _client(base) as first:
+        _seed_all(first)
+        simulation = _create(first)
+        assert first.get("/api/v1/orders").json()["rows"]
+
+    with _client(base) as second:
+        assert second.get("/api/v1/orders").json()["rows"] == []
+        assert second.get(f"/api/v1/simulations/{simulation['simulation_id']}").status_code == 404
+
+
+def _client(base: Path) -> TestClient:
+    settings = Settings(
+        host="127.0.0.1",
+        port=18765,
+        log_level="WARNING",
+        paths=RuntimePaths.resolve(base),
+    )
+    return TestClient(create_app(settings))

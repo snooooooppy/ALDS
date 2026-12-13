@@ -84,6 +84,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Orders */
+        get: operations["list_orders_api_v1_orders_get"];
+        /** Update Orders */
+        put: operations["update_orders_api_v1_orders_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Orders */
+        post: operations["import_orders_api_v1_orders_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/preferences": {
         parameters: {
             query?: never;
@@ -95,6 +130,108 @@ export interface paths {
         get: operations["get_preferences_api_v1_preferences_get"];
         /** Put Preferences */
         put: operations["put_preferences_api_v1_preferences_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/simulations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Simulation */
+        post: operations["create_simulation_api_v1_simulations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/simulations/{simulation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Simulation */
+        get: operations["get_simulation_api_v1_simulations__simulation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/simulations/{simulation_id}/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Batch Operation */
+        post: operations["batch_operation_api_v1_simulations__simulation_id__batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/simulations/{simulation_id}/orders/{order_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Save Adjustment */
+        patch: operations["save_adjustment_api_v1_simulations__simulation_id__orders__order_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/simulations/{simulation_id}/orders/{order_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Adjustment */
+        post: operations["preview_adjustment_api_v1_simulations__simulation_id__orders__order_id__preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/simulations/{simulation_id}/validation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Validate Simulation */
+        get: operations["validate_simulation_api_v1_simulations__simulation_id__validation_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -133,20 +270,93 @@ export interface components {
              */
             reason: string;
             /** Segments */
-            segments: components["schemas"]["SegmentAdjustment"][];
+            segments?: components["schemas"]["SegmentAdjustment"][];
+            /**
+             * Supplier Id
+             * @default null
+             */
+            supplier_id: string | null;
         };
         /** AdjustmentResult */
         AdjustmentResult: {
             /** Changed */
             changed: boolean;
+            cost_summary: components["schemas"]["CostSummary"];
             order: components["schemas"]["OrderResult"];
             /** Revision */
             revision: number;
+        };
+        /** BatchItem */
+        BatchItem: {
+            /** Expected Revision */
+            expected_revision: number;
+            /** Order Id */
+            order_id: string;
+            /** Segments */
+            segments?: components["schemas"]["SegmentAdjustment"][];
+            /**
+             * Supplier Id
+             * @default null
+             */
+            supplier_id: string | null;
+        };
+        /** BatchItemResult */
+        BatchItemResult: {
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /** Order Id */
+            order_id: string;
+            /** Revision */
+            revision: number;
+            status: components["schemas"]["BatchItemStatus"];
+        };
+        /**
+         * BatchItemStatus
+         * @enum {string}
+         */
+        BatchItemStatus: "applied" | "saved" | "failed" | "skipped";
+        /**
+         * BatchMode
+         * @enum {string}
+         */
+        BatchMode: "apply" | "save";
+        /** BatchRequest */
+        BatchRequest: {
+            /** Items */
+            items: components["schemas"]["BatchItem"][];
+            /** @default apply */
+            mode: components["schemas"]["BatchMode"];
+        };
+        /** BatchResult */
+        BatchResult: {
+            cost_summary: components["schemas"]["CostSummary"];
+            /** Failed */
+            failed: number;
+            /** Items */
+            items?: components["schemas"]["BatchItemResult"][];
+            mode: components["schemas"]["BatchMode"];
+            /** Skipped */
+            skipped: number;
+            /** Succeeded */
+            succeeded: number;
+            /** Total */
+            total: number;
         };
         /** Body_import_dataset_api_v1_datasets__kind__import_post */
         Body_import_dataset_api_v1_datasets__kind__import_post: {
             /** Files */
             files: string[];
+        };
+        /** Body_import_orders_api_v1_orders_import_post */
+        Body_import_orders_api_v1_orders_import_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
         };
         /** CostSummary */
         CostSummary: {
@@ -358,6 +568,11 @@ export interface components {
             /** Warnings */
             warnings?: string[];
         };
+        /** OrderListResponse */
+        OrderListResponse: {
+            /** Rows */
+            rows: components["schemas"]["OrderRow"][];
+        };
         /**
          * OrderPatch
          * @description 单票编辑意图；后端校验后生成新的权威状态。
@@ -539,6 +754,11 @@ export interface components {
             /** Zone Raw */
             zone_raw: string;
         };
+        /** OrderRowsUpdate */
+        OrderRowsUpdate: {
+            /** Rows */
+            rows: components["schemas"]["OrderRow"][];
+        };
         /** OrderStatus */
         OrderStatus: {
             /**
@@ -647,6 +867,36 @@ export interface components {
             /** Suppliers */
             suppliers: string[];
         };
+        /** SimulationParameters */
+        "SimulationParameters-Input": {
+            /**
+             * Alpha
+             * @default 0.80
+             */
+            alpha: number | string;
+            /**
+             * Default Origin City
+             * @default 苏州
+             */
+            default_origin_city: string;
+            /** Suppliers */
+            suppliers: string[];
+        };
+        /** SimulationParameters */
+        "SimulationParameters-Output": {
+            /**
+             * Alpha
+             * @default 0.80
+             */
+            alpha: string;
+            /**
+             * Default Origin City
+             * @default 苏州
+             */
+            default_origin_city: string;
+            /** Suppliers */
+            suppliers: string[];
+        };
         /** SimulationRequest */
         SimulationRequest: {
             parameters: components["schemas"]["SimulationParameters"];
@@ -656,6 +906,11 @@ export interface components {
             cost_summary: components["schemas"]["CostSummary"];
             /** Created At */
             created_at: string;
+            /**
+             * Expired
+             * @default false
+             */
+            expired: boolean;
             /** Orders */
             orders?: components["schemas"]["OrderResult"][];
             parameters: components["schemas"]["SimulationParameters"];
@@ -701,6 +956,18 @@ export interface components {
              */
             under_constraint: boolean;
         };
+        /** ValidationBlocker */
+        ValidationBlocker: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /**
+             * Order Id
+             * @default null
+             */
+            order_id: string | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -713,6 +980,15 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** ValidationResult */
+        ValidationResult: {
+            /** Blockers */
+            blockers?: components["schemas"]["ValidationBlocker"][];
+            /** Expired */
+            expired: boolean;
+            /** Valid */
+            valid: boolean;
         };
     };
     responses: never;
@@ -858,6 +1134,92 @@ export interface operations {
             };
         };
     };
+    list_orders_api_v1_orders_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderListResponse"];
+                };
+            };
+        };
+    };
+    update_orders_api_v1_orders_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderRowsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_orders_api_v1_orders_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_orders_api_v1_orders_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderImportResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_preferences_api_v1_preferences_get: {
         parameters: {
             query?: never;
@@ -898,6 +1260,208 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PreferencesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_simulation_api_v1_simulations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SimulationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_simulation_api_v1_simulations__simulation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                simulation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    batch_operation_api_v1_simulations__simulation_id__batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                simulation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_adjustment_api_v1_simulations__simulation_id__orders__order_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                simulation_id: string;
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdjustmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdjustmentResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_adjustment_api_v1_simulations__simulation_id__orders__order_id__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                simulation_id: string;
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdjustmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdjustmentResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    validate_simulation_api_v1_simulations__simulation_id__validation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                simulation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationResult"];
                 };
             };
             /** @description Validation Error */
