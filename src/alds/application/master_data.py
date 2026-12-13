@@ -21,13 +21,28 @@ def prepare(
     for line in lines:
         line["zone_raw"] = M.zone_input(line["zone_raw"])
     products = [dict(r, dim_unit="mm", volume_l_per_unit=str(M.liters(r))) for r in data["pv"]]
+    # Shared sizes become carrier-specific only for explicitly quoted routes.
+    boxes = list(data["geo"])
+    linked = {r["box_ref"]: r for r in boxes if r.get("box_ref")}
+    existing = {(r["supplier_id"], r.get("box_ref")) for r in boxes}
+    for quote in data["quotes"]:
+        ref = quote.get("box_ref")
+        sid = quote["supplier_id"]
+        if ref and ref in linked and (sid, ref) not in existing:
+            label = "×".join(map(str, M.dims(linked[ref]))) + "mm"
+            boxes.append(dict(linked[ref], supplier_id=sid, box_id=label, shared="1"))
+            existing.add((sid, ref))
     geo_rows = [
         dict(
             r, dim_unit="mm", nominal_volume_l=r["billing_volume_l"], volume_threshold_factor=alpha
         )
-        for r in data["geo"]
+        for r in boxes
+        if r["supplier_id"] != "*"
     ]
-    zones = {B.zone_key_from_raw(M.zone_input(t)): (t, t, t == "干冰") for t in temperatures}
+    zones = {
+        (B.zone_key_from_raw(M.zone_input(t)) or ("label", t)): (t, t, t == "干冰")
+        for t in temperatures
+    }
     geo: dict[str, dict[Any, Any]] = {}
     for temp in temperatures:
         subset = [r for r in geo_rows if r["temperature"] == temp]
@@ -46,7 +61,11 @@ def prepare(
         sid, t = q["supplier_id"], q["temperature"]
         low, high = M.bounds(q["volume_range"])
         for box in by_scope[sid, t]:
-            if low <= Decimal(box["billing_volume_l"]) <= high:
+            if q.get("box_ref"):
+                matches = q["box_ref"] == box.get("box_ref")
+            else:
+                matches = not box.get("shared") and low <= Decimal(box["billing_volume_l"]) <= high
+            if matches:
                 bid = box["box_id"]
                 mapping[sid, t, bid] = bid
                 rates.append(dict(q, price_zone_group_id=t, volume_band_id=bid))

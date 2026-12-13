@@ -303,95 +303,9 @@ def test_manual_price_and_remodification(client: TestClient) -> None:
     assert validation["valid"] is True
 
 
-def test_batch_reports_real_results_and_blocks_validation(client: TestClient) -> None:
-    _seed_all(client)
-    simulation = _create(client)
-    first, second = simulation["orders"]
-    first_segment = first["proposals"][0]["segments"][0]
-    second_segment = second["proposals"][0]["segments"][0]
-    sid = simulation["simulation_id"]
-
-    applied = client.post(
-        f"/api/v1/simulations/{sid}/batch",
-        json={
-            "mode": "apply",
-            "items": [
-                {
-                    "order_id": first["order_id"],
-                    "segments": [
-                        {
-                            "unit_id": first_segment["unit_id"],
-                            "box_id": "B1",
-                            "box_count": 2,
-                        }
-                    ],
-                    "expected_revision": 0,
-                },
-                {
-                    "order_id": second["order_id"],
-                    "segments": [
-                        {
-                            "unit_id": second_segment["unit_id"],
-                            "box_id": "B1",
-                            "box_count": 1,
-                        }
-                    ],
-                    "expected_revision": 0,
-                },
-                {
-                    "order_id": "UNKNOWN",
-                    "segments": [{"unit_id": "UNKNOWN", "box_id": "B1", "box_count": 1}],
-                    "expected_revision": 0,
-                },
-            ],
-        },
-    )
-    assert applied.status_code == 200, applied.text
-    body = applied.json()
-    assert body["succeeded"] == 2
-    assert body["failed"] == 1
-    assert [item["status"] for item in body["items"]] == ["applied", "applied", "failed"]
-
-    validation = client.get(f"/api/v1/simulations/{sid}/validation").json()
-    assert validation["valid"] is False
-    assert {blocker["code"] for blocker in validation["blockers"]} >= {"UNSAVED_ORDER"}
-
-    saved = client.post(
-        f"/api/v1/simulations/{sid}/batch",
-        json={
-            "mode": "save",
-            "items": [
-                {
-                    "draft_id": body["items"][0]["order"]["draft_id"],
-                    "order_id": first["order_id"],
-                    "segments": [
-                        {
-                            "unit_id": first_segment["unit_id"],
-                            "box_id": "B1",
-                            "box_count": 2,
-                        }
-                    ],
-                    "expected_revision": 0,
-                },
-                {
-                    "order_id": first["order_id"],
-                    "segments": [
-                        {
-                            "unit_id": first_segment["unit_id"],
-                            "box_id": "B1",
-                            "box_count": 1,
-                        }
-                    ],
-                    "expected_revision": 0,
-                },
-            ],
-        },
-    )
-    assert saved.status_code == 200, saved.text
-    body = saved.json()
-    assert body["succeeded"] == 1
-    assert body["skipped"] == 1
-    assert [item["status"] for item in body["items"]] == ["saved", "skipped"]
+def test_no_batch_adjustment_route(client: TestClient) -> None:
+    paths = client.get("/openapi.json").json()["paths"]
+    assert "/api/v1/simulations/{simulation_id}/batch" not in paths
 
 
 def test_switch_supplier_affects_only_target_order(client: TestClient) -> None:
@@ -655,8 +569,11 @@ def test_drafts_preserve_supplier_price_and_aggregate_across_reload(client: Test
             "segments": [{"unit_id": unit, "box_id": "B1", "box_count": 1, "unit_price": "123.45"}],
         },
     ]
-    applied = client.post(base + "/batch", json={"mode": "apply", "items": items}).json()
-    assert applied["succeeded"] == 2
+    for item in items:
+        endpoint = base + "/orders/" + _path_order_id(str(item.pop("order_id")))
+        applied = client.post(endpoint + "/preview", json=item).raise_for_status().json()
+    validation = client.get(base + "/validation").json()
+    assert "UNSAVED_ORDER" in {b["code"] for b in validation["blockers"]}
     refreshed = client.get(base).json()
     assert refreshed["cost_summary"] == applied["cost_summary"]
     assert refreshed["cost_summary"]["current"] == "323.45"
@@ -677,8 +594,9 @@ def test_drafts_preserve_supplier_price_and_aggregate_across_reload(client: Test
         ):
             assert response.status_code == 409
             assert response.json()["code"] == "DRAFT_CONFLICT"
-    saved = client.post(base + "/batch", json={"mode": "save", "items": saves}).json()
-    assert saved["succeeded"] == 2
+    for save in saves:
+        endpoint = base + "/orders/" + _path_order_id(save.pop("order_id"))
+        client.patch(endpoint, json=save).raise_for_status()
     final = client.get(base).json()
     assert final["cost_summary"] == refreshed["cost_summary"]
     assert final["orders"][0]["selected_supplier_id"] == "S1"

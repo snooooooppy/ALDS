@@ -694,41 +694,6 @@ tr:last-child td {
   box-shadow: 0 10px 30px #1d293955;
   white-space: pre-wrap;
 }
-/* ---- 批量工具条（吸顶，v8：常驻两行） ---- */
-#batchBar {
-  position: sticky;
-  top: 58px;
-  z-index: 11;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--brand);
-  border-radius: 9px;
-  padding: 9px 12px;
-  margin-bottom: 12px;
-  box-shadow: 0 6px 18px #1d293914;
-}
-#batchBar .bbrow {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-#batchBar select,
-#batchBar input {
-  padding: 4px 7px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: #fff;
-}
-#batchBar .bbsep {
-  width: 1px;
-  height: 18px;
-  background: var(--line);
-  margin: 0 2px;
-}
 .pickbox {
   display: inline-flex;
   align-items: center;
@@ -742,41 +707,6 @@ tr:last-child td {
   width: 16px;
   height: 16px;
   margin: 0;
-}
-/* ---- 批量编辑弹窗 ---- */
-.batchgrid {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-.batchgrid th,
-.batchgrid td {
-  border-bottom: 1px solid var(--line);
-  padding: 6px 7px;
-  vertical-align: middle;
-}
-.batchgrid th {
-  position: sticky;
-  top: 0;
-  background: #f7f9fc;
-  z-index: 1;
-  text-align: left;
-  white-space: nowrap;
-}
-.batchgrid select,
-.batchgrid input {
-  width: 100%;
-  padding: 4px 6px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: #fff;
-}
-.batchgrid .oid {
-  white-space: nowrap;
-  font-weight: 700;
-}
-.batchgrid tr.alt td {
-  background: #fcfdff;
 }
 .quickbar {
   display: flex;

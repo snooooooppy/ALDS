@@ -1,4 +1,4 @@
-import type { OrderResult, SegmentAdjustment } from '@/services/api';
+import type { CostSummary, OrderResult, SegmentAdjustment } from '@/services/api';
 export function proposalOf(order: OrderResult) {
   return order.proposals.find((proposal) => proposal.supplier_id === order.selected_supplier_id);
 }
@@ -41,20 +41,8 @@ export function rowsOf(order: OrderResult) {
   }));
 }
 
-export function boxesForZone(orders: OrderResult[], zone: string): string[] {
-  const boxes = new Set<string>();
-  for (const order of orders) {
-    for (const segment of proposalOf(order)?.segments ?? []) {
-      if (zone && segment.zone_id !== zone) {
-        continue;
-      }
-      for (const option of segment.box_options ?? []) {
-        boxes.add(option.box_id);
-      }
-      if (segment.box_id && !segment.box_id.includes(',')) {
-        boxes.add(segment.box_id);
-      }
-    }
-  }
-  return [...boxes].sort();
+export function gapText(cost?: CostSummary) {
+  if (!cost?.comparable) return '—';
+  if (cost.covered < (cost.orders ?? []).filter((o) => o.best != null).length) return '范围不一致';
+  return (Number(cost.gap) > 0 ? '+' : '') + '¥' + cost.gap;
 }

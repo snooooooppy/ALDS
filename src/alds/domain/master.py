@@ -121,7 +121,7 @@ def validate(
                 ) from exc
         if kind == "quotes":
             key = tuple(r[k] for k in ("supplier_id", "temperature", "origin_city", "dest_city"))
-            intervals[key].append((*bounds(r["volume_range"]), i))
+            intervals[(*key, r.get("box_ref", ""))].append((*bounds(r["volume_range"]), i))
     for group in intervals.values():
         group.sort()
         for a, b in zip(group, group[1:], strict=False):

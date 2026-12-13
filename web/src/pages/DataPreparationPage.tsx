@@ -7,7 +7,6 @@ import { warehouse } from '@/config/warehouse';
 import {
   getDatasets,
   getSuppliers,
-  validateDatasets,
   getOrders,
   importOrders,
   exitSample,
@@ -26,9 +25,10 @@ export function DataPreparationPage() {
   const store = useWorkbenchStore();
   const [datasets, setDatasets] = useState<DatasetStatusResponse | null>(null);
   const [suppliers, setSuppliers] = useState<string[]>([]);
+  const [filename, setFilename] = useState('');
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [error, setError] = useState('');
-  const [checks, setChecks] = useState<string[] | null>(null);
+
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
 
@@ -52,18 +52,11 @@ export function DataPreparationPage() {
       const ids = datasetResponse.datasets.some((item) => item.kind === 'quotes' && item.loaded)
         ? await getSuppliers()
         : [];
-      let messages: string[] | null = null;
-      if (!datasetResponse.missing.length && orderResponse.rows.length) {
-        try {
-          messages = await validateDatasets(useWorkbenchStore.getState().origin || '苏州');
-        } catch (e) {
-          messages = [String(e)];
-        }
-      }
       if (id !== requestId.current) return;
       setSuppliers(ids);
-      setChecks(messages);
       setDatasets(datasetResponse);
+      useWorkbenchStore.setState({ sample: datasetResponse.sample_mode });
+      setFilename(orderResponse.filename ?? '');
       setOrders(orderResponse.rows);
       setError('');
     } catch (caught) {
@@ -228,6 +221,12 @@ export function DataPreparationPage() {
             )}
           </div>
         </div>
+        {missingLabels.length > 0 && (
+          <div className="notice notice--warn">
+            缺少{missingLabels.join('、')}，请先<Link to="/master-data">补充主数据</Link>
+            再运行模拟。
+          </div>
+        )}
         <input
           type="file"
           accept=".xlsx,.xls,.csv"
@@ -239,7 +238,9 @@ export function DataPreparationPage() {
         <button
           type="button"
           disabled={busy}
-          className={'dispatch-upload' + (dragging ? ' over' : '')}
+          className={
+            'dispatch-upload' + (orders.length ? ' has-file' : '') + (dragging ? ' over' : '')
+          }
           onClick={chooseFile}
           onDragOver={(event) => {
             event.preventDefault();
@@ -252,33 +253,19 @@ export function DataPreparationPage() {
             if (!busy) void importOrderFile(event.dataTransfer.files);
           }}
         >
-          <b>
-            {orders.length ? '重新导入发运订单明细' : '点击导入发运订单明细'} (.xlsx / .xls / .csv)
-          </b>
-          <span>支持拖拽上传，导入后核对订单明细</span>
-          <strong>{busy ? '处理中…' : '导入并核对订单明细 →'}</strong>
+          {orders.length ? (
+            <>
+              <b>{filename || (datasets.sample_mode ? '示例发运订单.xlsx' : '已载入订单')}</b>
+              <span>{busy ? '处理中…' : '更换文件'}</span>
+            </>
+          ) : (
+            <>
+              <b>点击导入发运订单明细 (.xlsx / .xls / .csv)</b>
+              <span>支持拖拽上传，导入后核对订单明细</span>
+              <strong>{busy ? '处理中…' : '导入并核对订单明细 →'}</strong>
+            </>
+          )}
         </button>
-        {missingLabels.length > 0 && (
-          <div className="notice notice--warn">
-            缺少{missingLabels.join('、')}，请先<Link to="/master-data">补充主数据</Link>
-            再运行模拟。
-          </div>
-        )}
-        {checks && (
-          <details
-            className={checks.length ? 'notice notice--warn' : 'notice'}
-            open={checks.length > 0 && checks.length <= 5}
-          >
-            <summary>
-              {checks.length
-                ? '订单匹配检查 · ' + checks.length + ' 项待核对，可继续模拟其他完整订单'
-                : '✓ 产品、温区及线路匹配通过'}
-            </summary>
-            {checks.map((issue, i) => (
-              <div key={i}>{issue}</div>
-            ))}
-          </details>
-        )}
         {orders.length > 0 && (
           <div className="dispatch-actions">
             <b>

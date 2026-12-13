@@ -479,8 +479,7 @@
   vertical-align: middle;
 }
 .portal-line,
-.portal-footer > div,
-.center-fields {
+.portal-footer > div {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -586,17 +585,22 @@
   color: #475569;
   padding: 13px 8px;
 }
-.review-table th,
-.review-table td {
-  padding: 10px;
+.review-grid {
+  height: clamp(270px, calc(100dvh - 342px), 900px);
+  min-width: 0;
+}
+.review-grid .ag-cell {
+  display: flex;
+  align-items: center;
+}
+.review-grid .ag-cell-wrapper,
+.review-grid .ag-cell-value {
+  width: 100%;
+  min-width: 0;
+}
+.review-grid .review-input {
+  line-height: 20px;
   font-size: 13px;
-}
-.review-table td {
-  border-color: #edf2f7;
-}
-.review-table td:first-child {
-  text-align: center;
-  color: #8598b2;
 }
 .review-input {
   background: none;
@@ -621,15 +625,6 @@
 .review-input[aria-invalid='true'] {
   border-color: #e05252;
   background: #fff4f3;
-}
-.center-fields {
-  gap: 0;
-}
-.center-fields input:first-child {
-  width: 42%;
-}
-.center-fields input:last-child {
-  width: 58%;
 }
 .code,
 .plan_id,
@@ -826,11 +821,6 @@
 .result-table tr:first-child td:first-child {
   position: sticky;
   left: 0;
-}
-.landing #batchBar {
-  position: static;
-  box-shadow: none;
-  margin: 8px;
 }
 .export-dialog {
   border: 1px solid var(--line);

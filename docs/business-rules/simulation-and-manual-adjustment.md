@@ -29,21 +29,6 @@
 
 硬约束不变：一票只选一家供应商；不同温区不混装；允许增加箱数，减少箱数时仍须满足有效容积与单品数量限制；金额按段 `(单价 × 箱数)` 量化后求和。
 
-## 批量操作
-
-`POST /simulations/{id}/batch`：
-
-```json
-{ "mode": "apply | save", "items": [{ "order_id": "...", "segments": [...], "supplier_id": null, "expected_revision": 0 }] }
-```
-
-- `apply` 走预览、`save` 走保存，二者与单票接口共用同一实现。
-- 返回真实 `succeeded / failed / skipped / total` 与逐票状态：
-  - `applied` / `saved`；
-  - `skipped`：修订冲突或会话过期；
-  - `failed`：定位不到订单/温区、单价缺失、箱型不存在等。
-- 单票业务校验失败不影响其余票。网页按票顺序发送请求，中止后等待当前票完成，跳过余下订单。
-
 ## 校验
 
 `GET /simulations/{id}/validation` 返回：
@@ -71,5 +56,4 @@
 | POST | `/api/v1/simulations/{id}/orders/{orderId}/preview` |
 | POST | `/api/v1/simulations/{id}/orders/{orderId}/discard` |
 | PATCH | `/api/v1/simulations/{id}/orders/{orderId}` |
-| POST | `/api/v1/simulations/{id}/batch` |
 | GET | `/api/v1/simulations/{id}/validation` |

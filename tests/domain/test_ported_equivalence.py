@@ -50,6 +50,7 @@ def test_ported_definitions_match_prototype(prototype_file: str, domain_file: st
     assert not missing, f"{domain_file} 迁移遗漏: {missing}"
     # Exact capacity comparisons and combined-contact imports intentionally diverge.
     expected = {
+        "engine.py": ["norm_zone_token"],  # Exact names in the transport zone dictionary.
         "packing.py": ["_plan_usable"],
         "schema.py": ["normalize_order_header", "split_backup"],
     }

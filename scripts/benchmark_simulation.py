@@ -6,6 +6,7 @@ import argparse
 from statistics import median
 from tempfile import TemporaryDirectory
 from time import perf_counter
+from urllib.parse import quote
 
 
 def run(strategy: str, mode: str, copies: int) -> tuple[float, float, float, str]:
@@ -61,13 +62,11 @@ def run(strategy: str, mode: str, copies: int) -> tuple[float, float, float, str
                 for o in result["orders"][:50]
             ]
             start = perf_counter()
-            batch = (
-                client.post(path + "/batch", json=dict(mode="apply", items=items))
-                .raise_for_status()
-                .json()
-            )
+            for item in items:
+                oid = quote(item.pop("order_id"), safe="")
+                client.post(f"{path}/orders/{oid}/preview", json=item).raise_for_status()
             apply = perf_counter() - start
-            if batch["succeeded"] != 50 or result["cost_summary"]["covered"] != 50 * copies:
+            if len(items) != 50 or result["cost_summary"]["covered"] != 50 * copies:
                 raise RuntimeError("示例未完整计价或预览失败，不能比较耗时")
             return elapsed, read, apply, result["cost_summary"]["current"]
 
@@ -84,7 +83,7 @@ def main() -> None:
     samples = [run(args.strategy, args.mode, args.copies) for _ in range(args.runs)]
     totals = sorted({s[3] for s in samples})
     print(f"{args.mode} {args.strategy} {args.copies * 50} 票，运费 {totals} 元")
-    for i, name in enumerate(("模拟", "读取", "50 票批量预览")):
+    for i, name in enumerate(("模拟", "读取", "50 票逐票预览")):
         print(f"{name}中位数 {median(s[i] for s in samples) * 1000:.1f} ms")
 
 

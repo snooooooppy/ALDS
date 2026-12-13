@@ -1,8 +1,12 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { PackingRulesForm } from '@/modules/orders/PackingRulesForm';
+import { buildRules, type RuleDraft } from '@/modules/orders/packingRules';
 import { create } from 'zustand';
 import { strategies } from '@/modules/simulation-results/strategies';
-import { ReviewGrid } from '@/modules/orders/ReviewGrid';
+import type { ReviewHandle } from '@/modules/orders/ReviewGrid';
+import { OrderFinder } from '@/modules/orders/OrderFinder';
 import { defaultHidden, firstError, type Draft } from '@/modules/orders/review';
 import { ColumnSettingsDialog } from '@/modules/orders/ColumnSettingsDialog';
 import { warehouse } from '@/config/warehouse';
@@ -23,6 +27,10 @@ import {
 import { LoadingState, ErrorState } from '@/shared/components/AsyncState';
 import { useToast } from '@/shared/hooks/useToast';
 
+const ReviewGrid = lazy(async () => ({
+  default: (await import('@/modules/orders/ReviewGrid')).ReviewGrid,
+}));
+
 // Keep the draft across route changes, without writing order data to browser storage.
 const useDraft = create<{ key: string; rows: Draft[]; dirty: boolean }>(() => ({
   key: '',
@@ -30,6 +38,8 @@ const useDraft = create<{ key: string; rows: Draft[]; dirty: boolean }>(() => ({
   dirty: false,
 }));
 export function SimulationSettingsPage() {
+  const client = useQueryClient();
+  const [phase, setPhase] = useState('');
   const store = useWorkbenchStore(),
     navigate = useNavigate(),
     { showToast } = useToast();
@@ -37,11 +47,14 @@ export function SimulationSettingsPage() {
   const [source, setSource] = useState<OrderListResponse>();
   const [suppliers, setSuppliers] = useState<string[]>([]);
   const [hidden, setHidden] = useState<string[]>(defaultHidden);
+  const [undo, setUndo] = useState<{ rows: Draft[]; dirty: boolean }>();
+  const advanced = useRef<HTMLDetailsElement>(null);
+  const grid = useRef<ReviewHandle>(null);
   const [columns, setColumns] = useState(false);
   const [alpha, setAlpha] = useState(store.alpha);
   const [strategy, setStrategy] = useState(store.strategy);
   const [mode, setMode] = useState<SimulationParameters['mode']>('enforce_3d');
-  const [rules, setRules] = useState('');
+  const [rules, setRules] = useState<RuleDraft>({ products: [], boxes: [] });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
@@ -51,6 +64,7 @@ export function SimulationSettingsPage() {
     void Promise.all([getDatasets(), getOrders(), getSuppliers(), getPreferences()])
       .then(([dataset, orders, ids, prefs]) => {
         if (!active) return;
+        useWorkbenchStore.setState({ sample: dataset.sample_mode });
         const key = dataset.workspace_id + ':' + orders.revision;
         if (key !== useDraft.getState().key)
           useDraft.setState({
@@ -91,25 +105,25 @@ export function SimulationSettingsPage() {
   const save = async (run: boolean) => {
     const problem = firstError(rows);
     if (problem) {
-      setHidden(hidden.filter((k) => k !== problem.key));
+      if (hidden.includes(problem.key)) setHidden(hidden.filter((k) => k !== problem.key));
       setError(problem.message);
-      requestAnimationFrame(() =>
-        document.querySelector<HTMLInputElement>('.review-input[aria-invalid=true]')?.focus(),
-      );
+      grid.current?.focusCell(problem.index, problem.key);
       return;
     }
     setBusy(true);
     setError('');
     try {
-      const parsed = run && rules.trim() ? JSON.parse(rules) : {};
+      const parsed = run && mode !== 'scalar' ? buildRules(rules) : {};
       if (run && !(Number(alpha) > 0 && Number(alpha) <= 1))
         throw Error('容积折减系数须大于 0 且不超过 1');
       if (dirty) {
+        setPhase('正在保存订单…');
         const saved = await saveOrders(
           rows.map((r) => ({ ...r, qty: Number(r.qty) })),
           source.revision,
         );
         setSource(saved);
+        setUndo(undefined);
         useDraft.setState({
           key: data.workspace_id + ':' + saved.revision,
           rows: saved.rows.map((r) => ({ ...r, qty: String(r.qty) })),
@@ -121,6 +135,7 @@ export function SimulationSettingsPage() {
         showToast('订单已保存', 'success');
         return;
       }
+      setPhase('正在校验订单…');
       const issues = await validateDatasets(store.origin);
       if (
         issues.length &&
@@ -129,6 +144,7 @@ export function SimulationSettingsPage() {
         )
       )
         return;
+      setPhase('正在装箱与比价 · ' + ticketCount + ' 票');
       const result = await createSimulation({
         default_origin_city: store.origin,
         suppliers,
@@ -137,12 +153,14 @@ export function SimulationSettingsPage() {
         mode,
         rules: parsed,
       });
+      client.setQueryData(['new-simulation', result.simulation_id], result);
       store.setSimulation(result.simulation_id, suppliers, store.origin, alpha, strategy);
       navigate('/simulation-results');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
+      setPhase('');
     }
   };
   const ticketCount = new Set(
@@ -181,16 +199,41 @@ export function SimulationSettingsPage() {
             保存订单{dirty ? ' *' : ''}
           </button>
         </div>
-        <ReviewGrid
+        <OrderFinder
           rows={rows}
           original={source.rows}
-          hidden={hidden}
-          zones={data.temperatures}
           busy={busy}
-          update={(next) => useDraft.setState({ rows: next, dirty: true })}
+          undo={
+            undo
+              ? () => {
+                  useDraft.setState(undo);
+                  setUndo(undefined);
+                  setError('');
+                }
+              : undefined
+          }
+          jump={(i, key) => {
+            if (hidden.includes(key)) setHidden(hidden.filter((k) => k !== key));
+            grid.current?.focusCell(i, key);
+          }}
         />
+        <Suspense fallback={<LoadingState />}>
+          <ReviewGrid
+            ref={grid}
+            rows={rows}
+            original={source.rows}
+            hidden={hidden}
+            zones={data.temperatures}
+            busy={busy}
+            update={(next, pasted) => {
+              setUndo(pasted ? { rows, dirty } : undefined);
+              if (error) setError('');
+              useDraft.setState({ rows: next, dirty: true });
+            }}
+          />
+        </Suspense>
       </section>
-      <details className="advanced">
+      <details ref={advanced} className="advanced">
         <summary>高级测算设置 · {strategies[strategy].name}</summary>
         <label>
           容积折减系数 α
@@ -237,22 +280,14 @@ export function SimulationSettingsPage() {
         {mode !== 'scalar' && (
           <details className="adv">
             <summary>高级三维规则（可选）</summary>
-            <div className="body">
-              <p>
-                填写本批次的 JSON 规则，留空使用默认值。产品按 SAP
-                配置允许方向、单重（克）、上方载荷（克）和最大层位。箱型可限制载重（克）、顶部预留高度和重心偏移（毫米）。
-              </p>
-              <textarea
-                className="input"
-                style={{ width: '100%', height: 145, fontFamily: 'monospace' }}
-                aria-label="三维规则"
-                value={rules}
-                onChange={(e) => setRules(e.target.value)}
-                placeholder={
-                  '{"products":{"SAP1":{"rotations":["XYZ","YXZ"],"weight_g":100,"max_above_g":500,"max_layers":3}},"boxes":[{"supplier":"生生物流","box":"28L","temperature":"2-8℃","max_payload_g":8000,"reserved_height_mm":20,"max_offset_mm":100}]}'
-                }
-              />
-            </div>
+            <PackingRulesForm
+              busy={busy}
+              value={rules}
+              change={setRules}
+              zones={data.temperatures}
+              suppliers={suppliers}
+              saps={[...new Set(rows.map((r) => r.drug_sap))]}
+            />
           </details>
         )}
       </details>
@@ -278,14 +313,36 @@ export function SimulationSettingsPage() {
           ) : blocked ? (
             <Link to="/master-data">请补齐报价与必需主数据</Link>
           ) : (
-            <span>核对无误后，系统将按温区隔离规则执行装箱与多供应商比价</span>
+            <span>
+              <button
+                className="plain"
+                disabled={busy}
+                onClick={() => {
+                  const panel = advanced.current;
+                  if (panel) {
+                    panel.open = true;
+                    panel.scrollIntoView({ block: 'center' });
+                  }
+                }}
+              >
+                {strategies[strategy].name} · α {alpha} ·{' '}
+                {mode === 'enforce_3d'
+                  ? '三维强校验'
+                  : mode === 'scalar'
+                    ? '标量模式'
+                    : mode === 'shadow_3d'
+                      ? '双引擎对照'
+                      : '按需预览'}{' '}
+                修改参数
+              </button>
+            </span>
           )}
           <button
             className="portal-btn primary"
             disabled={busy || blocked}
             onClick={() => void save(true)}
           >
-            {busy ? '处理中…' : '⚡ 核对无误，开始执行测算 →'}
+            {busy ? phase || '处理中…' : '核对无误，开始执行测算 →'}
           </button>
         </div>
       </footer>

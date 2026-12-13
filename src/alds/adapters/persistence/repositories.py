@@ -117,6 +117,69 @@ class DatasetRepository:
                         )
             self._write_temperatures(session, values)
 
+    def _center_state(
+        self, session: Session
+    ) -> tuple[str, dict[str, DatasetSnapshot], list[str], list[dict[str, str]]]:
+        snapshots = {}
+        versions = {}
+        for kind in FIELDS:
+            record = session.scalar(
+                select(DatasetVersion)
+                .where(DatasetVersion.kind == kind)
+                .order_by(DatasetVersion.version.desc())
+                .limit(1)
+            )
+            versions[kind] = (record.version, record.checksum) if record else None
+            if record and json.loads(record.columns_json) == list(FIELDS[kind]):
+                snapshots[kind] = _to_snapshot(record)
+        labels = self._temperatures(session)
+        pref = session.get(Preference, "master.zone_details")
+        details = json.loads(pref.value) if pref else []
+        revision = hashlib.sha256(json.dumps([versions, labels, details]).encode()).hexdigest()
+        return revision, snapshots, labels, details
+
+    def center_state(
+        self,
+    ) -> tuple[str, dict[str, DatasetSnapshot], list[str], list[dict[str, str]]]:
+        with self._session_factory() as session:
+            session.connection().exec_driver_sql("BEGIN")
+            return self._center_state(session)
+
+    def save_center(
+        self,
+        revision: str,
+        data: dict[str, list[dict[str, str]]],
+        zones: list[dict[str, str]],
+        sample: bool,
+    ) -> None:
+        with self._session_factory() as session, session.begin():
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            current, snapshots, _, _ = self._center_state(session)
+            if revision != current:
+                raise AppError("STALE_DATA", "主数据已变化，请刷新后重新核对", 409)
+            for kind, rows in data.items():
+                old = snapshots.get(kind)
+                if rows == (list(old.rows) if old else []):
+                    continue
+                version = session.scalar(
+                    select(func.max(DatasetVersion.version)).where(DatasetVersion.kind == kind)
+                )
+                session.add(
+                    _dataset_record(
+                        kind,
+                        (version or 0) + 1,
+                        "内置示例" if sample else "在线维护",
+                        tuple(FIELDS[kind]),
+                        rows,
+                    )
+                )
+            self._write_temperatures(
+                session, [z["temperature"] for z in zones if z["enabled"] == "1"]
+            )
+            session.merge(
+                Preference(key="master.zone_details", value=json.dumps(zones, ensure_ascii=False))
+            )
+
     def latest(self, kind: str) -> DatasetSnapshot | None:
         with self._session_factory() as session:
             record = session.scalar(

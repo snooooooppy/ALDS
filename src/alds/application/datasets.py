@@ -64,6 +64,14 @@ class DatasetService:
         self._catalog = catalog
         self._on_change = on_change
 
+    @property
+    def repository(self) -> DatasetRepository:
+        return self._repository
+
+    def invalidate(self) -> None:
+        if self._on_change:
+            self._on_change()
+
     def statuses(self) -> tuple[DatasetStatusResult, ...]:
         specs = self._catalog.all()
         latest = self._repository.latest_many([spec.kind.value for spec in specs])

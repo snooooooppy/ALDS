@@ -27,8 +27,9 @@ export function invalid(key: Key, value: string) {
 export function firstError(rows: Draft[]) {
   for (const [i, row] of rows.entries())
     for (const { key, label } of ORDER_COLUMNS)
-      if (invalid(key, row[key]))
+      if (invalid(key, row[key] ?? ''))
         return {
+          index: i,
           key,
           message:
             '第 ' +

@@ -1,4 +1,4 @@
-"""模拟、单票调整与批量操作接口。"""
+"""模拟、单票调整与发运报表接口。"""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from io import BytesIO
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
 from alds.api.dependencies import get_simulation_service
@@ -20,9 +20,6 @@ from alds.api.schemas.packing import (
 from alds.api.schemas.simulations import (
     AdjustmentRequest,
     AdjustmentResult,
-    BatchMode,
-    BatchRequest,
-    BatchResult,
     CommitResult,
     DiscardRequest,
     ShipmentSelection,
@@ -109,20 +106,6 @@ def save_adjustment(
         payload.draft_id,
     )
     return AdjustmentResult.model_validate(view)
-
-
-@router.post("/simulations/{simulation_id}/batch", response_model=BatchResult)
-def batch_operation(
-    simulation_id: str,
-    payload: BatchRequest,
-    service: SimulationService = Depends(get_simulation_service),
-) -> BatchResult:
-    view = service.batch(
-        simulation_id,
-        payload.mode.value if isinstance(payload.mode, BatchMode) else str(payload.mode),
-        [item.model_dump() for item in payload.items],
-    )
-    return BatchResult.model_validate(view)
 
 
 @router.get("/simulations/{simulation_id}/validation", response_model=ValidationResult)
@@ -230,11 +213,14 @@ def recent_reports(
 
 @router.get("/reports/{simulation_id}/{kind}")
 def download_report(
+    request: Request,
     simulation_id: str,
     kind: ExportKind,
     service: SimulationService = Depends(get_simulation_service),
 ) -> StreamingResponse:
     filename = "供应商发运预约单.xlsx" if kind.value == "appointment" else "模拟与比价结果.xlsx"
+    if request.state.workspace is not request.app.state.workspaces.original:
+        filename = "示例-" + filename
     return StreamingResponse(
         BytesIO(service.archive.download(simulation_id, kind.value)),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

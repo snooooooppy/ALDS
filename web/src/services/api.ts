@@ -18,9 +18,6 @@ export type OrderResult = Schemas['OrderResult'];
 export type SegmentResult = Schemas['SegmentResult'];
 export type AdjustmentResult = Schemas['AdjustmentResult'];
 export type SegmentAdjustment = Schemas['SegmentAdjustment'];
-export type BatchMode = Schemas['BatchMode'];
-export type BatchItem = Schemas['BatchItem'];
-export type BatchResult = Schemas['BatchResult'];
 export type ValidationResult = Schemas['ValidationResult'];
 export type CommitResult = Schemas['CommitResult'];
 export type CostSummary = Schemas['CostSummary'];
@@ -213,45 +210,6 @@ export function saveAdjustment(
     method: 'PATCH',
     body,
   });
-}
-
-async function batchStep(
-  simulationId: string,
-  mode: BatchMode,
-  items: BatchItem[],
-): Promise<BatchResult> {
-  return request<BatchResult>(`${API_PREFIX}/simulations/${simulationId}/batch`, {
-    method: 'POST',
-    body: { mode, items },
-    timeoutMs: LONG_TIMEOUT_MS,
-  });
-}
-
-// Finish the in-flight order before stopping. Never abandon a write and assume rollback.
-export async function batchOperation(
-  simulationId: string,
-  mode: BatchMode,
-  items: BatchItem[],
-  signal: AbortSignal,
-): Promise<BatchResult> {
-  let result: BatchResult | undefined;
-  for (const item of items) {
-    if (signal.aborted) break;
-    const step = await batchStep(simulationId, mode, [item]);
-    if (!result) result = { ...step, items: [...(step.items ?? [])] };
-    else {
-      result.total += step.total;
-      result.succeeded += step.succeeded;
-      result.failed += step.failed;
-      result.skipped += step.skipped;
-      result.items?.push(...(step.items ?? []));
-      result.cost_summary = step.cost_summary;
-    }
-  }
-  if (!result) throw new Error('未处理任何订单');
-  result.skipped += items.length - result.total;
-  result.total = items.length;
-  return result;
 }
 
 export function validateSimulation(simulationId: string): Promise<ValidationResult> {

@@ -1,4 +1,6 @@
 import './landing.css';
+import './decision.css';
+import { useWorkbenchStore } from '@/stores/workbenchStore';
 import { useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { shutdownApplication } from '@/services/api';
@@ -29,6 +31,7 @@ export function WorkbenchLayout() {
     }
   };
 
+  const sample = useWorkbenchStore((s) => s.sample);
   const { pathname } = useLocation();
 
   return (
@@ -49,6 +52,11 @@ export function WorkbenchLayout() {
               </NavLink>
             ))}
           </nav>
+          {sample && (
+            <NavLink className="sample-flag" to="/data-preparation">
+              示例模式
+            </NavLink>
+          )}
           <details className="operator">
             <summary>调度员：{import.meta.env.VITE_OPERATOR || '林舒雅'}</summary>
             <button className="dispatch-exit" disabled={busy} onClick={() => void shutdown()}>
@@ -60,7 +68,9 @@ export function WorkbenchLayout() {
       <main
         className={
           'dispatch-main' +
-          (pathname.startsWith('/simulation-results') || pathname.startsWith('/master-data')
+          (pathname.startsWith('/order-verification') ||
+          pathname.startsWith('/simulation-results') ||
+          pathname.startsWith('/master-data')
             ? ' wide'
             : '')
         }

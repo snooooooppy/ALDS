@@ -219,8 +219,6 @@ class SimulationService:
         expected_revision: int,
         supplier_id: str | None = None,
         draft_id: str | None = None,
-        *,
-        include_cost: bool = True,
     ) -> dict[str, Any]:
         session = self._store.get(simulation_id)
         with session.lock:
@@ -242,9 +240,7 @@ class SimulationService:
             session.pending[oid] = uuid.uuid4().hex
             session.committed = False
             session.committed_at = None
-            return presenter.adjustment_view(
-                session, work, oid, rec, expected_revision + 1, include_cost=include_cost
-            )
+            return presenter.adjustment_view(session, work, oid, rec, expected_revision + 1)
 
     def discard(
         self, simulation_id: str, oid: str, expected_revision: int, draft_id: str
@@ -269,8 +265,6 @@ class SimulationService:
         expected_revision: int,
         supplier_id: str | None = None,
         draft_id: str | None = None,
-        *,
-        include_cost: bool = True,
     ) -> dict[str, Any]:
         session = self._store.get(simulation_id)
         with session.lock:
@@ -298,82 +292,7 @@ class SimulationService:
             session.saved_at[oid] = _now()
             session.committed = False
             session.committed_at = None
-            return presenter.adjustment_view(
-                session, work, oid, rec, expected_revision + 1, include_cost=include_cost
-            )
-
-    def batch(
-        self,
-        simulation_id: str,
-        mode: str,
-        items: Sequence[dict[str, Any]],
-    ) -> dict[str, Any]:
-        session = self._store.get(simulation_id)
-        self._ensure_active(session)
-        results: list[dict[str, Any]] = []
-        succeeded = failed = skipped = 0
-        for item in items:
-            oid = str(item.get("order_id") or "")
-            segments = item.get("segments") or []
-            supplier_id = item.get("supplier_id")
-            expected = int(item.get("expected_revision") or 0)
-            try:
-                if mode == "save":
-                    view = self.save(
-                        simulation_id,
-                        oid,
-                        segments,
-                        expected,
-                        supplier_id,
-                        item.get("draft_id"),
-                        include_cost=False,
-                    )
-                    status = "saved"
-                else:
-                    view = self.preview(
-                        simulation_id,
-                        oid,
-                        segments,
-                        expected,
-                        supplier_id,
-                        item.get("draft_id"),
-                        include_cost=False,
-                    )
-                    status = "applied"
-                succeeded += 1
-                results.append(
-                    {
-                        "order_id": oid,
-                        "status": status,
-                        "revision": expected + 1,
-                        "message": "",
-                        "order": view.get("order"),
-                    }
-                )
-            except AppError as exc:
-                if exc.code in {"REVISION_CONFLICT", "SIMULATION_EXPIRED", "DRAFT_CONFLICT"}:
-                    status = "skipped"
-                    skipped += 1
-                else:
-                    status = "failed"
-                    failed += 1
-                results.append(
-                    {
-                        "order_id": oid,
-                        "status": status,
-                        "revision": expected,
-                        "message": exc.message,
-                    }
-                )
-        return {
-            "mode": mode,
-            "total": len(items),
-            "succeeded": succeeded,
-            "failed": failed,
-            "skipped": skipped,
-            "items": results,
-            "cost_summary": presenter.cost(session.result, session.order_ids),
-        }
+            return presenter.adjustment_view(session, work, oid, rec, expected_revision + 1)
 
     def shipment_summary(
         self, sid: str, revisions: dict[str, int], confirm: bool

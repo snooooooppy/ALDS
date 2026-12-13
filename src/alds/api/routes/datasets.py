@@ -8,6 +8,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Body, Depends, File, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 
+from alds.adapters.spreadsheets.templates import build_template
 from alds.api.dependencies import get_dataset_service, get_order_session
 from alds.api.schemas.datasets import (
     DatasetKind,
@@ -16,6 +17,7 @@ from alds.api.schemas.datasets import (
     DatasetStatusResponse,
     ImportResult,
 )
+from alds.application import master_center as center
 from alds.application.datasets import DatasetService
 from alds.application.orders import OrderSession
 
@@ -181,3 +183,62 @@ def delete_row(
     service: DatasetService = Depends(get_dataset_service),
 ) -> None:
     service.edit(kind, index, before, None, expected_version)
+
+
+@router.get("/master")
+def master_center(
+    request: Request, service: DatasetService = Depends(get_dataset_service)
+) -> dict[str, object]:
+    revision, data = center.load(service.repository)
+    return dict(
+        revision=revision,
+        data=data,
+        workspace=request.state.workspace.workspace_id,
+        sample=request.state.workspace is not request.app.state.workspaces.original,
+    )
+
+
+@router.put("/master")
+def save_center(
+    request: Request,
+    revision: str = Body(...),
+    data: center.Tables = Body(...),
+    orders: OrderSession = Depends(get_order_session),
+    service: DatasetService = Depends(get_dataset_service),
+) -> dict[str, object]:
+    center.save(
+        service.repository,
+        revision,
+        data,
+        orders.rows(),
+        request.state.workspace is not request.app.state.workspaces.original,
+    )
+    service.invalidate()
+    return master_center(request, service)
+
+
+@router.post("/master/{tab}/preview")
+async def preview_center(tab: center.Tab, file: UploadFile = File(...)) -> list[center.Row]:
+    return center.preview(tab, file.filename or "", await file.read())
+
+
+@router.get("/master/{tab}/template")
+def center_template(
+    tab: center.Tab, service: DatasetService = Depends(get_dataset_service)
+) -> Response:
+    labels = center.COLUMNS[tab]
+    fields = {
+        (
+            "label"
+            if k == "temperature" and tab == "zones"
+            else "price"
+            if k == "unit_price"
+            else k
+        ): v
+        for k, v in labels.items()
+    }
+    return Response(
+        build_template("基础主数据", list(fields), fields, temperatures=service.temperatures()),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename=ALDS-{tab}.xlsx"},
+    )

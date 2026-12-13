@@ -84,193 +84,6 @@
         "title": "AdjustmentResult",
         "type": "object"
       },
-      "BatchItem": {
-        "additionalProperties": false,
-        "properties": {
-          "draft_id": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Draft Id"
-          },
-          "expected_revision": {
-            "minimum": 0,
-            "title": "Expected Revision",
-            "type": "integer"
-          },
-          "order_id": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Order Id",
-            "type": "string"
-          },
-          "segments": {
-            "items": {
-              "$ref": "#/components/schemas/SegmentAdjustment"
-            },
-            "title": "Segments",
-            "type": "array"
-          },
-          "supplier_id": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Supplier Id"
-          }
-        },
-        "required": [
-          "order_id",
-          "expected_revision"
-        ],
-        "title": "BatchItem",
-        "type": "object"
-      },
-      "BatchItemResult": {
-        "additionalProperties": false,
-        "properties": {
-          "message": {
-            "default": "",
-            "title": "Message",
-            "type": "string"
-          },
-          "order": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OrderResult"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "order_id": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Order Id",
-            "type": "string"
-          },
-          "revision": {
-            "minimum": 0,
-            "title": "Revision",
-            "type": "integer"
-          },
-          "status": {
-            "$ref": "#/components/schemas/BatchItemStatus"
-          }
-        },
-        "required": [
-          "order_id",
-          "status",
-          "revision"
-        ],
-        "title": "BatchItemResult",
-        "type": "object"
-      },
-      "BatchItemStatus": {
-        "enum": [
-          "applied",
-          "saved",
-          "failed",
-          "skipped"
-        ],
-        "title": "BatchItemStatus",
-        "type": "string"
-      },
-      "BatchMode": {
-        "enum": [
-          "apply",
-          "save"
-        ],
-        "title": "BatchMode",
-        "type": "string"
-      },
-      "BatchRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/BatchItem"
-            },
-            "minItems": 1,
-            "title": "Items",
-            "type": "array"
-          },
-          "mode": {
-            "$ref": "#/components/schemas/BatchMode",
-            "default": "apply"
-          }
-        },
-        "required": [
-          "items"
-        ],
-        "title": "BatchRequest",
-        "type": "object"
-      },
-      "BatchResult": {
-        "additionalProperties": false,
-        "properties": {
-          "cost_summary": {
-            "$ref": "#/components/schemas/CostSummary"
-          },
-          "failed": {
-            "minimum": 0,
-            "title": "Failed",
-            "type": "integer"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/BatchItemResult"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "mode": {
-            "$ref": "#/components/schemas/BatchMode"
-          },
-          "skipped": {
-            "minimum": 0,
-            "title": "Skipped",
-            "type": "integer"
-          },
-          "succeeded": {
-            "minimum": 0,
-            "title": "Succeeded",
-            "type": "integer"
-          },
-          "total": {
-            "minimum": 0,
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "mode",
-          "total",
-          "succeeded",
-          "failed",
-          "skipped",
-          "cost_summary"
-        ],
-        "title": "BatchResult",
-        "type": "object"
-      },
       "Body_add_row_api_v1_datasets__kind__rows_post": {
         "properties": {
           "expected_version": {
@@ -382,6 +195,48 @@
           "file"
         ],
         "title": "Body_import_orders_api_v1_orders_import_post",
+        "type": "object"
+      },
+      "Body_preview_center_api_v1_master__tab__preview_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_preview_center_api_v1_master__tab__preview_post",
+        "type": "object"
+      },
+      "Body_save_center_api_v1_master_put": {
+        "properties": {
+          "data": {
+            "additionalProperties": {
+              "items": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "title": "Data",
+            "type": "object"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "data"
+        ],
+        "title": "Body_save_center_api_v1_master_put",
         "type": "object"
       },
       "Body_update_temperatures_api_v1_datasets_temperatures_put": {
@@ -3586,6 +3441,181 @@
         ]
       }
     },
+    "/api/v1/master": {
+      "get": {
+        "operationId": "master_center_api_v1_master_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Master Center Api V1 Master Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Master Center",
+        "tags": [
+          "datasets"
+        ]
+      },
+      "put": {
+        "operationId": "save_center_api_v1_master_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_save_center_api_v1_master_put"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Save Center Api V1 Master Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Center",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/api/v1/master/{tab}/preview": {
+      "post": {
+        "operationId": "preview_center_api_v1_master__tab__preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tab",
+            "required": true,
+            "schema": {
+              "enum": [
+                "quotes",
+                "geo",
+                "pv",
+                "zones"
+              ],
+              "title": "Tab",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_preview_center_api_v1_master__tab__preview_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "title": "Response Preview Center Api V1 Master  Tab  Preview Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Center",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/api/v1/master/{tab}/template": {
+      "get": {
+        "operationId": "center_template_api_v1_master__tab__template_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tab",
+            "required": true,
+            "schema": {
+              "enum": [
+                "quotes",
+                "geo",
+                "pv",
+                "zones"
+              ],
+              "title": "Tab",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Center Template",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
     "/api/v1/orders": {
       "get": {
         "operationId": "list_orders_api_v1_orders_get",
@@ -4180,58 +4210,6 @@
           }
         },
         "summary": "Get Simulation",
-        "tags": [
-          "simulations"
-        ]
-      }
-    },
-    "/api/v1/simulations/{simulation_id}/batch": {
-      "post": {
-        "operationId": "batch_operation_api_v1_simulations__simulation_id__batch_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "simulation_id",
-            "required": true,
-            "schema": {
-              "title": "Simulation Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BatchRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BatchResult"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Batch Operation",
         "tags": [
           "simulations"
         ]

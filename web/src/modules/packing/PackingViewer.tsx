@@ -363,6 +363,10 @@ function Inspection({
     setBox(items[Math.max(0, i - 1)].box);
     pick('');
   };
+  const checks = Object.entries(bin.checks);
+  const unchecked = checks
+    .filter(([, value]) => value !== 'PASS')
+    .map(([key]) => labels[key] || key);
   const localStep = Math.max(0, Math.min(bin.placements.length, step - starts[box]));
   const current =
     bin.placements.find((i) => i.instance_id === selected) || bin.placements[localStep - 1];
@@ -404,6 +408,11 @@ function Inspection({
             </div>
             空间利用率：<strong>{pct(volume)}</strong>（共 {bin.placements.length} 件 / 第 {box + 1}{' '}
             箱）
+            <div className="pv-verdict">
+              本箱校验 · 通过 {checks.length - unchecked.length} 项{' '}
+              {unchecked.length > 0 && <span>未验证 {unchecked.length} 项</span>}
+            </div>
+            {unchecked.length > 0 && <div>{unchecked.join('、')}</div>}
           </section>
           <small className="pv-tip">左键旋转 · 滚轮缩放</small>
         </div>

@@ -135,6 +135,8 @@ def build_zone_registry(zone_rows: list):
 def norm_zone_token(raw: str, registry=None):
     """返回 (zone_id, group_id, is_dry_ice)；无法识别返回 None。"""
     key = zone_key_from_raw(raw)
+    if key is None and registry and isinstance(raw, str):
+        return registry.get(("label", raw.strip()))
     if key is None:
         return None
     hit = (registry or _ZONE_CANON).get(key)

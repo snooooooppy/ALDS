@@ -188,6 +188,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/master": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Master Center */
+        get: operations["master_center_api_v1_master_get"];
+        /** Save Center */
+        put: operations["save_center_api_v1_master_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/master/{tab}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Center */
+        post: operations["preview_center_api_v1_master__tab__preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/master/{tab}/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Center Template */
+        get: operations["center_template_api_v1_master__tab__template_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orders": {
         parameters: {
             query?: never;
@@ -430,23 +482,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/simulations/{simulation_id}/batch": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Batch Operation */
-        post: operations["batch_operation_api_v1_simulations__simulation_id__batch_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/simulations/{simulation_id}/commit": {
         parameters: {
             query?: never;
@@ -652,72 +687,6 @@ export interface components {
             /** Revision */
             revision: number;
         };
-        /** BatchItem */
-        BatchItem: {
-            /**
-             * Draft Id
-             * @default null
-             */
-            draft_id: string | null;
-            /** Expected Revision */
-            expected_revision: number;
-            /** Order Id */
-            order_id: string;
-            /** Segments */
-            segments?: components["schemas"]["SegmentAdjustment"][];
-            /**
-             * Supplier Id
-             * @default null
-             */
-            supplier_id: string | null;
-        };
-        /** BatchItemResult */
-        BatchItemResult: {
-            /**
-             * Message
-             * @default
-             */
-            message: string;
-            /** @default null */
-            order: components["schemas"]["OrderResult"] | null;
-            /** Order Id */
-            order_id: string;
-            /** Revision */
-            revision: number;
-            status: components["schemas"]["BatchItemStatus"];
-        };
-        /**
-         * BatchItemStatus
-         * @enum {string}
-         */
-        BatchItemStatus: "applied" | "saved" | "failed" | "skipped";
-        /**
-         * BatchMode
-         * @enum {string}
-         */
-        BatchMode: "apply" | "save";
-        /** BatchRequest */
-        BatchRequest: {
-            /** Items */
-            items: components["schemas"]["BatchItem"][];
-            /** @default apply */
-            mode: components["schemas"]["BatchMode"];
-        };
-        /** BatchResult */
-        BatchResult: {
-            cost_summary: components["schemas"]["CostSummary"];
-            /** Failed */
-            failed: number;
-            /** Items */
-            items?: components["schemas"]["BatchItemResult"][];
-            mode: components["schemas"]["BatchMode"];
-            /** Skipped */
-            skipped: number;
-            /** Succeeded */
-            succeeded: number;
-            /** Total */
-            total: number;
-        };
         /** Body_add_row_api_v1_datasets__kind__rows_post */
         Body_add_row_api_v1_datasets__kind__rows_post: {
             /** Expected Version */
@@ -753,6 +722,25 @@ export interface components {
              * Format: binary
              */
             file: string;
+        };
+        /** Body_preview_center_api_v1_master__tab__preview_post */
+        Body_preview_center_api_v1_master__tab__preview_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
+        /** Body_save_center_api_v1_master_put */
+        Body_save_center_api_v1_master_put: {
+            /** Data */
+            data: {
+                [key: string]: {
+                    [key: string]: string;
+                }[];
+            };
+            /** Revision */
+            revision: string;
         };
         /** Body_update_temperatures_api_v1_datasets_temperatures_put */
         Body_update_temperatures_api_v1_datasets_temperatures_put: {
@@ -2305,6 +2293,131 @@ export interface operations {
             };
         };
     };
+    master_center_api_v1_master_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    save_center_api_v1_master_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Body_save_center_api_v1_master_put"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_center_api_v1_master__tab__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tab: "quotes" | "geo" | "pv" | "zones";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_preview_center_api_v1_master__tab__preview_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    center_template_api_v1_master__tab__template_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tab: "quotes" | "geo" | "pv" | "zones";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_orders_api_v1_orders_get: {
         parameters: {
             query?: never;
@@ -2771,41 +2884,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SimulationResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    batch_operation_api_v1_simulations__simulation_id__batch_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                simulation_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BatchRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BatchResult"];
                 };
             };
             /** @description Validation Error */

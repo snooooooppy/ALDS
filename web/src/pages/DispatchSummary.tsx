@@ -34,6 +34,10 @@ function RecentBatches() {
               {currency.format(Number(batch.cost.current))}
             </b>
             <small>
+              {[...new Set(batch.boxes.map((b) => b.supplier))].join('、')} ·{' '}
+              {batch.boxes.reduce((n, b) => n + b.count, 0)} 箱 · 已确认
+            </small>
+            <small>
               {batch.simulation_id.slice(0, 8)} ·{' '}
               {batch.committed_at && timestamp.format(new Date(batch.committed_at))}
             </small>
@@ -82,7 +86,7 @@ export function DispatchSummary({
                     : kind === 'quotes'
                       ? supplierCount + ' 家承运商'
                       : kind === 'geo'
-                        ? data.box_count + ' 款温控箱'
+                        ? data.box_count + ' 款箱型'
                         : data.sap_count + ' 个 SAP 码'}
                 </small>
               </Link>

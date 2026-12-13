@@ -1,0 +1,64 @@
+import type { SimulationParameters } from '@/services/api';
+export const rotations = ['XYZ', 'YXZ', 'XZY', 'YZX', 'ZXY', 'ZYX'] as const;
+type Orientation = (typeof rotations)[number];
+type Product = {
+  sap: string;
+  directions: Orientation[];
+  weight: string;
+  above: string;
+  layers: string;
+};
+type Box = {
+  supplier: string;
+  box: string;
+  zone: string;
+  payload: string;
+  height: string;
+  offset: string;
+};
+export type RuleDraft = { products: Product[]; boxes: Box[] };
+function amount(text: string, label: string, min: number) {
+  if (!text.trim()) return null;
+  const n = Number(text);
+  if (!Number.isSafeInteger(n) || n < min) throw new Error(label + '须为不小于 ' + min + ' 的整数');
+  return n;
+}
+export function buildRules(draft: RuleDraft): SimulationParameters['rules'] {
+  const seen = new Set<string>();
+  const products = Object.fromEntries(
+    draft.products.map((r, i) => {
+      const sap = r.sap.trim(),
+        name = '产品规则 ' + (i + 1) + ' · ';
+      if (!sap || seen.has(sap)) throw new Error(name + '请填写不重复的 SAP 编码');
+      if (!r.directions.length) throw new Error(name + '请至少选择一个允许方向');
+      seen.add(sap);
+      return [
+        sap,
+        {
+          rotations: r.directions,
+          weight_g: amount(r.weight, name + '单重', 1),
+          max_above_g: amount(r.above, name + '上方载荷', 0),
+          max_layers: amount(r.layers, name + '最大层位', 1),
+        },
+      ] as const;
+    }),
+  );
+  const keys = new Set<string>();
+  const boxes = draft.boxes.map((r, i) => {
+    const name = '箱型规则 ' + (i + 1) + ' · ',
+      box = r.box.trim();
+    const key = JSON.stringify([r.supplier, box, r.zone]);
+    if (!box || !r.zone || !r.supplier) throw new Error(name + '请补全承运商、箱型和温区');
+    if (keys.has(key)) throw new Error(name + '该承运商、箱型与温区组合已存在');
+    keys.add(key);
+    return {
+      supplier: r.supplier,
+      box,
+      temperature: r.zone,
+      max_payload_g: amount(r.payload, name + '最大载重', 1),
+      reserved_height_mm: amount(r.height, name + '顶部预留', 0) ?? 0,
+      max_offset_mm: amount(r.offset, name + '重心偏移', 0),
+    };
+  });
+  return { products, boxes };
+}

@@ -1,8 +1,8 @@
 import { PendingOrders } from '@/modules/simulation-results/PendingOrders';
 import { strategies } from '@/modules/simulation-results/strategies';
-import { BatchToolbar } from '@/modules/simulation-results/BatchToolbar';
-import { proposalOf, segmentsOf, rowsOf } from '@/modules/simulation-results/selectors';
-import { useEffect, useMemo, useCallback, useState } from 'react';
+
+import { gapText, proposalOf, segmentsOf, rowsOf } from '@/modules/simulation-results/selectors';
+import { useRef, useEffect, useMemo, useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PackingViewer from '@/modules/packing/PackingViewer';
 import { PreviewBoundary } from '@/modules/packing/PreviewBoundary';
@@ -13,16 +13,16 @@ import {
   previewAdjustment,
   saveAdjustment,
   type AdjustmentResult,
-  type BatchResult,
   type OrderResult,
   type SegmentAdjustment,
   type SegmentResult,
+  type Shipment,
   type SimulationResponse,
 } from '@/services/api';
 import { useWorkbenchStore } from '@/stores/workbenchStore';
 import { EmptyState, ErrorState, LoadingState } from '@/shared/components/AsyncState';
 import { ExportDialog } from './ValidationExportPage';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { zoneStyle, warehouse } from '@/config/warehouse';
 import { shipment, recalculate } from '@/services/api';
 import { ApiError } from '@/services/apiError';
@@ -32,19 +32,40 @@ export function SimulationResultsPage() {
   const navigate = useNavigate();
   const store = useWorkbenchStore();
   const { showToast } = useToast();
-  const [simulation, setSimulation] = useState<SimulationResponse | null>(null);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const client = useQueryClient();
+  const simulationId = store.simulationId;
+  const [fresh] = useState(() =>
+    client.getQueryData<SimulationResponse>(['new-simulation', simulationId]),
+  );
+  const [simulation, setSimulation] = useState<SimulationResponse | null>(fresh ?? null);
+
   const [view, setView] = useState<OrderResult | null>(null);
   const [adjusting, setAdjusting] = useState<OrderResult | null>(null);
   const [error, setError] = useState('');
+  const [reviewError, setReviewError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const simulationId = store.simulationId;
   const [chosen, setIncluded] = useState<string[] | null>(null);
   const [warnings, setWarnings] = useState<Record<string, string>>({});
-  const [onlyAlerts, setOnlyAlerts] = useState(false);
+  const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [expanded, expand] = useState<string | null>(null);
+  const [reviewing, review] = useState(false);
+  const [confirmed, setConfirmed] = useState<Shipment>();
+  const scroll = useRef<HTMLDivElement>(null);
+  const pageSize = 50;
+  function go(n: number) {
+    setPage(n);
+    scroll.current?.scrollTo({ top: 0 });
+  }
+  function selectFilter(value: string) {
+    setFilter(value);
+    go(1);
+  }
+
   const [exporting, setExporting] = useState(false);
-  const [batchMode, setBatchMode] = useState(false);
+
   const load = useCallback(async () => {
     if (!simulationId) {
       return;
@@ -58,13 +79,23 @@ export function SimulationResultsPage() {
   }, [simulationId]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (fresh && fresh.simulation_id === simulationId) {
+      client.removeQueries({ queryKey: ['new-simulation', simulationId], exact: true });
+    } else void load();
+  }, [client, fresh, simulationId, load]);
 
   const orders = useMemo(() => simulation?.orders ?? [], [simulation]);
-  const shipping = orders.filter((o) =>
-    chosen ? chosen.includes(o.order_id) : o.status.complete || o.status.manual_released,
+  const shipping = useMemo(() => {
+    const ids = chosen && new Set(chosen);
+    return orders.filter((o) =>
+      ids ? ids.has(o.order_id) : o.status.complete || o.status.manual_released,
+    );
+  }, [orders, chosen]);
+  const costs = useMemo(
+    () => new Map(simulation?.cost_summary.orders?.map((o) => [o.order_id, o])),
+    [simulation],
   );
+
   const summaryQuery = useQuery({
     queryKey: [
       'shipment',
@@ -72,7 +103,8 @@ export function SimulationResultsPage() {
       simulation?.committed,
       shipping.map((o) => [o.order_id, o.revision, o.draft_id]),
     ],
-    enabled: !!simulationId && !!shipping.length && !simulation?.expired,
+    refetchOnWindowFocus: false,
+    enabled: !confirmed && !!simulationId && !!shipping.length && !simulation?.expired,
     queryFn: () => shipment(simulationId!, shipping),
     retry: false,
   });
@@ -134,27 +166,6 @@ export function SimulationResultsPage() {
             orders: current.orders.map((order) =>
               order.order_id === result.order.order_id ? result.order : order,
             ),
-            cost_summary: result.cost_summary,
-            committed: false,
-          }
-        : current,
-    );
-  };
-
-  const applyBatchResult = (result: BatchResult) => {
-    const items = result.items ?? [];
-    setWarnings((current) => ({
-      ...current,
-      ...Object.fromEntries(items.filter((item) => item.order).map((item) => [item.order_id, ''])),
-    }));
-    const updated = new Map(
-      items.flatMap((item) => (item.order ? [[item.order_id, item.order] as const] : [])),
-    );
-    setSimulation((current) =>
-      current
-        ? {
-            ...current,
-            orders: current.orders.map((order) => updated.get(order.order_id) ?? order),
             cost_summary: result.cost_summary,
             committed: false,
           }
@@ -281,7 +292,7 @@ export function SimulationResultsPage() {
       (store.suppliers.length !== simulation.parameters.suppliers.length ||
         store.suppliers.some((id) => !simulation.parameters.suppliers.includes(id))));
   const readOnly = busy || simulation.expired || locked || changed;
-  const summary = summaryQuery.data;
+  const summary = confirmed ?? summaryQuery.data;
   const cost = summary?.cost;
   const included = locked && summary ? summary.order_ids : shipping.map((o) => o.order_id);
   const anomaly = (o: OrderResult) =>
@@ -289,7 +300,48 @@ export function SimulationResultsPage() {
     !o.status.complete ||
     o.status.kind === 'warn' ||
     o.status.kind === 'bad';
+  const includedSet = new Set(included);
   const alerts = orders.filter(anomaly);
+  const manual = (o: OrderResult) =>
+    o.selection_source === 'manual' ||
+    o.status.manual_released ||
+    o.proposals.some(
+      (p) => p.supplier_id === o.selected_supplier_id && p.segments.some((s) => s.manual_price),
+    );
+  const modified = (o: OrderResult) => o.revision > 0 || manual(o);
+  const needle = search.trim().toLowerCase();
+  const matches = orders.filter((o) => {
+    if (filter === 'alerts' && !anomaly(o)) return false;
+    if (filter === 'draft' && !o.draft_id) return false;
+    if (filter === 'modified' && !modified(o)) return false;
+    if (filter === 'excluded' && includedSet.has(o.order_id)) return false;
+    if (filter === 'premium') {
+      const c = costs.get(o.order_id);
+      if (c?.best == null || c.current == null || Number(c.current) <= Number(c.best)) return false;
+    }
+    return (
+      !needle ||
+      [
+        o.order_id,
+        o.plan_no,
+        o.hospital_name,
+        o.hospital_city,
+        o.applicant,
+        o.selected_supplier_id,
+      ].some((v) => v?.toLowerCase().includes(needle)) ||
+      o.rows.some(
+        (r) =>
+          r.sap_code.toLowerCase().includes(needle) || r.drug_name.toLowerCase().includes(needle),
+      )
+    );
+  });
+  const pages = Math.max(1, Math.ceil(matches.length / pageSize));
+  const currentPage = Math.min(page, pages);
+  const start = (currentPage - 1) * pageSize;
+  const visible = matches.slice(start, start + pageSize);
+  const pendingCount = Object.keys(simulation.pending_orders ?? {}).length;
+  const isLoading = summaryQuery.isFetching && !confirmed;
+
   const boxes = summary?.boxes.reduce((n, b) => n + b.count, 0) ?? 0;
   const money = (value?: string | null) => (value == null ? '—' : '¥' + value);
   const confirm = async () => {
@@ -299,12 +351,15 @@ export function SimulationResultsPage() {
     }
     setBusy(true);
     try {
+      setReviewError('');
       const batch = await shipment(simulationId, shipping, true);
+      setConfirmed(batch);
+      review(false);
       setIncluded(batch.order_ids);
       setSimulation({ ...simulation, committed: true, committed_at: batch.committed_at });
       setExporting(true);
     } catch (e) {
-      showToast(String(e), 'error');
+      setReviewError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -335,7 +390,7 @@ export function SimulationResultsPage() {
                 ? '所选订单存在未解决的异常'
                 : '';
   return (
-    <section className="portal-page">
+    <section className="portal-page decision">
       <section className="dispatch-panel">
         <header className="portal-line">
           <div>
@@ -347,75 +402,99 @@ export function SimulationResultsPage() {
             </h1>
             <p>
               始发地：{warehouse(simulation.parameters.default_origin_city)} ·{' '}
-              {strategies[simulation.parameters.strategy].name} · 整票订单 → 推荐物理箱型 → SAP
-              药品明细
+              {strategies[simulation.parameters.strategy].name} ·{' '}
+              {simulation.parameters.suppliers.length} 家承运商
             </p>
           </div>
           <button
-            className={'portal-btn' + (!onlyAlerts ? ' dark' : '')}
-            onClick={() => setOnlyAlerts(false)}
+            className={'portal-btn' + (filter === 'all' ? ' dark' : '')}
+            onClick={() => {
+              setSearch('');
+              selectFilter('all');
+            }}
           >
             全部订单 ({orders.length})
           </button>
           <button
-            className={'portal-btn' + (onlyAlerts ? ' dark' : '')}
-            onClick={() => setOnlyAlerts(true)}
+            className={'portal-btn' + (filter === 'alerts' ? ' dark' : '')}
+            onClick={() => selectFilter('alerts')}
           >
-            ⚠ 异常预警 ({alerts.length})
+            异常预警 ({alerts.length})
           </button>
           <button className="portal-btn" onClick={() => navigate('/order-verification')}>
             ← 返回修改订单
           </button>
         </header>
-        <div className="metrics">
+        <div className="metrics" aria-busy={isLoading}>
           <div>
-            当前已选方案总费用<b>{money(cost?.current)}</b>已勾选 {included.length} /{' '}
-            {orders.length} 票订单
+            当前发运费用<b>{isLoading ? '汇总中…' : money(cost?.current)}</b>已勾选{' '}
+            {included.length} / {orders.length} 票订单
+          </div>
+          <div className={Number(cost?.gap) > 0 ? 'premium' : ''}>
+            与最低价差额<b>{isLoading ? '汇总中…' : gapText(cost)}</b>
+            {cost?.comparable ? '按已选范围计算' : '等待有效报价'}
           </div>
           <div>
-            各单全选最低价方案<b>{money(cost?.comparable ? cost.best : null)}</b>参选承运商报价下限
+            逐票最低价合计<b>{money(cost?.comparable ? cost.best : null)}</b>逐票最高价{' '}
+            {money(cost?.comparable ? cost.worst : null)}
           </div>
           <div>
-            各单全选最高价方案<b>{money(cost?.comparable ? cost.worst : null)}</b>参选承运商报价上限
-          </div>
-          <div>
-            较最高价方案节省差额<b>{money(summary?.comparable_count ? summary.saving : null)}</b>
-            可比价订单数：{summary?.comparable_count ?? 0} 票
+            发运箱数<b>{summary ? boxes + ' 箱' : '—'}</b>可比价{' '}
+            {summary ? summary.comparable_count + ' 票' : '—'}
           </div>
         </div>
       </section>
       <PendingOrders simulation={simulation} />
       <section className="dispatch-panel portal-sheet">
         <div className="portal-line sheet-title">
-          <b>装箱与比价明细表</b>
-          <small>修改箱型、箱数或切换供应商后，金额联动更新</small>
-          {!locked && !changed && !simulation.expired && (
-            <button
-              className="plain"
-              aria-expanded={batchMode}
-              onClick={() => setBatchMode(!batchMode)}
-            >
-              批量调整
-            </button>
-          )}
-          <span className="level-key">整票合并层 物理箱合并层 药品明细层</span>
-        </div>
-        {batchMode && !locked && (
-          <BatchToolbar
-            simulationId={simulationId}
-            orders={orders}
-            selectedIds={selectedIds}
-            setSelectedIds={setSelectedIds}
-            busy={busy}
-            setBusy={setBusy}
-            onResult={applyBatchResult}
-            reload={load}
+          <b>装箱与比价</b>
+          <input
+            type="search"
+            className="compact-search"
+            placeholder="方案、中心、医院、药品或承运商"
+            aria-label="搜索测算结果"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              go(1);
+            }}
           />
-        )}
-        <div className="portal-scroll">
+          <select
+            aria-label="筛选测算结果"
+            className="compact-select"
+            value={filter}
+            onChange={(e) => selectFilter(e.target.value)}
+          >
+            <option value="all">全部状态</option>
+            <option value="alerts">异常预警</option>
+            <option value="premium">高于最低价</option>
+            <option value="modified">人工调整</option>
+            <option value="draft">待保存</option>
+            <option value="excluded">未选发运</option>
+          </select>
+          <small>共 {matches.length} 票 · 筛选不改变发运范围</small>
+          <div className="pager">
+            <button
+              className="portal-btn"
+              disabled={currentPage === 1}
+              onClick={() => go(currentPage - 1)}
+            >
+              上一页
+            </button>
+            {currentPage} / {pages}
+            <button
+              className="portal-btn"
+              disabled={currentPage === pages}
+              onClick={() => go(currentPage + 1)}
+            >
+              下一页
+            </button>
+          </div>
+        </div>
+        <div className="portal-scroll decision-scroll" ref={scroll}>
           <table className="result-table">
             <colgroup>
-              {[46, 107, 60, 90, 121, 82, 94, 110, 67, 94, 93, 170, 87, 52, 111].map((width, i) => (
+              {[55, 151, 110, 118, 194, 106, 123, 121, 208].map((width, i) => (
                 <col key={i} style={{ width }} />
               ))}
             </colgroup>
@@ -425,276 +504,325 @@ export function SimulationResultsPage() {
                   '发运',
                   '承运供应商',
                   '申请人',
-                  '方案编号',
-                  '中心编号',
+                  '方案 / 明细',
+                  '收货中心',
                   '状态',
-                  '整票金额(¥)',
-                  '推荐箱型',
-                  '箱数',
-                  '箱组金额(¥)',
-                  'SAP 编码',
-                  '药品名称',
-                  '温区',
-                  '数量',
-                  '装箱预览与重算',
+                  '整票金额',
+                  '箱型 / 箱数',
+                  '操作',
                 ].map((h) => (
                   <th key={h}>{h}</th>
                 ))}
               </tr>
             </thead>
-            {orders.map((order, i) => {
-              if (onlyAlerts && !anomaly(order)) return null;
+            {visible.map((order, i) => {
               const id = order.order_id,
                 proposal = proposalOf(order),
-                rows = rowsOf(order),
-                total = rows.length,
-                pending = !!order.draft_id;
+                pending = !!order.draft_id,
+                open = expanded === id;
               const segments = new Map(proposal?.segments.map((s) => [s.unit_id, s]));
               return (
-                <tbody id={'order-block-' + i} key={id}>
-                  {rows.map((row, index) => {
-                    const segment = segments.get(row.unit_id);
-                    const capacity = segment?.box_options?.find(
-                      (o) => o.box_id === segment.box_id,
-                    )?.capacity;
-                    return (
-                      <tr key={index}>
-                        {index === 0 && (
-                          <>
-                            <td rowSpan={total}>
-                              <input
-                                aria-label={'发运 ' + id}
-                                type="checkbox"
-                                checked={included.includes(id)}
-                                disabled={readOnly}
-                                onChange={(e) =>
-                                  setIncluded(
-                                    e.target.checked
-                                      ? [...included, id]
-                                      : included.filter((k) => k !== id),
-                                  )
-                                }
-                              />
-                              {batchMode && (
-                                <label>
-                                  批量
-                                  <input
-                                    aria-label={'批量 ' + id}
-                                    type="checkbox"
-                                    checked={selectedIds.includes(id)}
-                                    onChange={(e) =>
-                                      setSelectedIds(
-                                        e.target.checked
-                                          ? [...selectedIds, id]
-                                          : selectedIds.filter((k) => k !== id),
-                                      )
-                                    }
-                                  />
-                                </label>
-                              )}
-                            </td>
-                            <td rowSpan={total}>
-                              <select
-                                aria-label={'承运供应商 ' + id}
-                                disabled={readOnly}
-                                value={order.selected_supplier_id ?? ''}
-                                onChange={(e) => void switchSupplier(order, e.target.value)}
-                              >
-                                {!order.selected_supplier_id && (
-                                  <option value="" disabled>
-                                    待指定
-                                  </option>
-                                )}
-                                {order.proposals
-                                  .filter((p) =>
-                                    simulation.parameters.suppliers.includes(p.supplier_id),
-                                  )
-                                  .map((p) => (
-                                    <option
-                                      key={p.supplier_id}
-                                      value={p.supplier_id}
-                                      disabled={!p.under_constraint || p.total_amount == null}
-                                    >
-                                      {p.supplier_name || p.supplier_id}
-                                    </option>
-                                  ))}
-                              </select>
-                            </td>
-                            <td rowSpan={total}>{order.applicant}</td>
-                            <td rowSpan={total} className="code">
-                              {order.plan_no}
-                            </td>
-                            <td rowSpan={total} title={id}>
-                              {order.center_id}（{order.hospital_name}）
-                              <small>目的城市：{order.hospital_city}</small>
-                            </td>
-                            <td rowSpan={total}>
-                              <span
-                                title={warnings[id] || proposal?.reasons?.join('；')}
-                                className={anomaly(order) ? 'tag-warn' : 'tag-ok'}
-                              >
-                                {warnings[id]
-                                  ? '超载预警'
-                                  : anomaly(order)
-                                    ? order.status.text
-                                    : '● 正常可发'}
-                              </span>
-                              {warnings[id] && (
-                                <button
-                                  className="plain"
-                                  onClick={() => setWarnings((w) => ({ ...w, [id]: '' }))}
-                                >
-                                  保留原值
-                                </button>
-                              )}
-                              {pending ? (
-                                <small>已修改未保存</small>
-                              ) : order.revision > 0 ? (
-                                <small>已保存</small>
-                              ) : null}
-                            </td>
-                            <td rowSpan={total} className="order-cost">
-                              {money(order.current_amount)}
-                              <small>
-                                共 {proposal?.segments.reduce((n, s) => n + s.box_count, 0) ?? 0}{' '}
-                                箱汇总
-                              </small>
-                            </td>
-                          </>
+                <tbody id={'order-block-' + (start + i)} key={id}>
+                  <tr>
+                    <td>
+                      <input
+                        aria-label={'发运 ' + id}
+                        type="checkbox"
+                        checked={includedSet.has(id)}
+                        disabled={readOnly}
+                        onChange={(e) =>
+                          setIncluded(
+                            e.target.checked ? [...included, id] : included.filter((k) => k !== id),
+                          )
+                        }
+                      />
+                    </td>
+                    <td>
+                      <select
+                        aria-label={'承运供应商 ' + id}
+                        disabled={readOnly}
+                        value={order.selected_supplier_id ?? ''}
+                        onChange={(e) => void switchSupplier(order, e.target.value)}
+                      >
+                        {!order.selected_supplier_id && (
+                          <option value="" disabled>
+                            待指定
+                          </option>
                         )}
-                        {row.row_start === index + 1 &&
-                          (segment ? (
-                            <>
-                              <td className="package" rowSpan={row.row_span}>
-                                {segment.editable && segment.box_options?.length ? (
-                                  <select
-                                    aria-label="推荐箱型"
-                                    disabled={readOnly}
-                                    value={segment.box_id ?? ''}
-                                    onChange={(e) => changeBox(order, segment, e.target.value)}
-                                  >
-                                    {segment.box_options.map((o) => (
-                                      <option key={o.box_id} value={o.box_id}>
-                                        {o.label || o.box_id}
-                                      </option>
-                                    ))}
-                                  </select>
-                                ) : (
-                                  segment.box_id || '待指定'
-                                )}
-                                {capacity != null && <small>上限 {capacity} 件/箱</small>}
-                              </td>
-                              <td className="package" rowSpan={row.row_span}>
-                                {segment.editable ? (
-                                  <input
-                                    key={segment.box_count + ':' + order.draft_id}
-                                    aria-label="箱数"
-                                    type="number"
-                                    min={1}
-                                    max={20}
-                                    defaultValue={segment.box_count}
-                                    disabled={readOnly}
-                                    onKeyDown={(e) => {
-                                      if (e.key === 'Enter') e.currentTarget.blur();
-                                    }}
-                                    onBlur={(e) => {
-                                      if (e.target.value !== String(segment.box_count)) {
-                                        changeCount(order, segment, e.target.value);
-                                        e.target.value = String(segment.box_count);
-                                      }
-                                    }}
-                                  />
-                                ) : (
-                                  segment.box_count
-                                )}
-                              </td>
-                              <td className="package num" rowSpan={row.row_span}>
-                                <b>{money(segment.amount)}</b>
-                                <small>单价 {money(segment.unit_price)}</small>
-                              </td>
-                            </>
-                          ) : (
-                            <td colSpan={3} rowSpan={row.row_span}>
-                              暂无可用箱型
-                            </td>
+                        {order.proposals
+                          .filter((p) => simulation.parameters.suppliers.includes(p.supplier_id))
+                          .map((p) => (
+                            <option
+                              key={p.supplier_id}
+                              value={p.supplier_id}
+                              disabled={!p.under_constraint || p.total_amount == null}
+                            >
+                              {p.supplier_name || p.supplier_id}
+                            </option>
                           ))}
-                        <td className="code">{row.sap_code}</td>
-                        <td>{row.drug_name}</td>
-                        <td>
-                          <span className={'zone ' + zoneStyle(row.zone_label)}>
-                            {row.zone_label}
-                          </span>
-                        </td>
-                        <td className="num">{row.qty}</td>
-                        {index === 0 && (
-                          <td rowSpan={total} className="order-tools">
-                            {simulation.parameters.mode !== 'scalar' && (
-                              <button
-                                disabled={busy || simulation.expired || pending}
-                                onClick={() => setView(order)}
-                              >
-                                3D 预览
+                      </select>
+                    </td>
+                    <td>{order.applicant}</td>
+                    <td className="code">
+                      <button
+                        className="plain expand-order"
+                        aria-label={(open ? '收起明细 ' : '展开明细 ') + id}
+                        aria-expanded={open}
+                        onClick={() => expand(open ? null : id)}
+                      >
+                        {open ? '▾' : '▸'} {order.plan_no || id}
+                      </button>
+                    </td>
+                    <td title={id}>
+                      {order.center_id}（{order.hospital_name}）
+                      <small>目的城市：{order.hospital_city}</small>
+                    </td>
+                    <td>
+                      <span
+                        title={warnings[id] || proposal?.reasons?.join('；')}
+                        className={anomaly(order) ? 'tag-warn' : 'tag-ok'}
+                      >
+                        {warnings[id]
+                          ? '超载预警'
+                          : anomaly(order)
+                            ? order.status.text
+                            : '● 正常可发'}
+                      </span>
+                      {warnings[id] && (
+                        <button
+                          className="plain"
+                          onClick={() => setWarnings((w) => ({ ...w, [id]: '' }))}
+                        >
+                          保留原值
+                        </button>
+                      )}
+                      {pending ? (
+                        <small>已修改未保存</small>
+                      ) : order.revision > 0 ? (
+                        <small>已保存</small>
+                      ) : null}
+                    </td>
+                    <td className="order-cost">
+                      {money(order.current_amount)}
+                      <small>最低 {money(costs.get(id)?.best)}</small>
+                    </td>
+
+                    <td>
+                      <button
+                        className="plain"
+                        aria-expanded={open}
+                        aria-label={'查看箱组 ' + id}
+                        onClick={() => expand(open ? null : id)}
+                      >
+                        {proposal?.segments.map((s) => s.box_id + ' × ' + s.box_count).join('、') ||
+                          '待指定'}
+                      </button>
+                    </td>
+                    <td className="order-tools">
+                      {simulation.parameters.mode !== 'scalar' && (
+                        <button
+                          disabled={busy || simulation.expired || pending}
+                          onClick={() => setView(order)}
+                        >
+                          3D 预览
+                        </button>
+                      )}
+                      {!locked && (
+                        <>
+                          <button disabled={readOnly || pending} onClick={() => void rerun(order)}>
+                            ↻ 单票重算
+                          </button>
+                          {(anomaly(order) || order.status.manual_released) && (
+                            <button disabled={readOnly} onClick={() => setAdjusting(order)}>
+                              人工指定
+                            </button>
+                          )}
+                          {pending && (
+                            <>
+                              <button disabled={readOnly} onClick={() => void saveOrder(order)}>
+                                保存订单
                               </button>
-                            )}
-                            {!locked && (
-                              <>
-                                <button
-                                  disabled={readOnly || pending}
-                                  onClick={() => void rerun(order)}
-                                >
-                                  ↻ 单票重算
-                                </button>
-                                {(anomaly(order) || order.status.manual_released) && (
-                                  <button disabled={readOnly} onClick={() => setAdjusting(order)}>
-                                    人工指定
-                                  </button>
-                                )}
-                                {pending && (
-                                  <>
-                                    <button
-                                      disabled={readOnly}
-                                      onClick={() => void saveOrder(order)}
-                                    >
-                                      保存订单
-                                    </button>
-                                    <button
-                                      disabled={readOnly}
-                                      onClick={() => void discardOrder(order)}
-                                    >
-                                      撤销本票修改
-                                    </button>
-                                  </>
-                                )}
-                              </>
-                            )}
-                          </td>
-                        )}
-                      </tr>
-                    );
-                  })}
+                              <button disabled={readOnly} onClick={() => void discardOrder(order)}>
+                                撤销本票修改
+                              </button>
+                            </>
+                          )}
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                  {open && (
+                    <tr>
+                      <td colSpan={9} className="order-detail">
+                        <div className="offer-strip">
+                          <b>整票报价</b>
+                          {order.proposals.map((p) => (
+                            <span
+                              key={p.supplier_id}
+                              className={
+                                p.supplier_id === order.selected_supplier_id ? 'chosen-offer' : ''
+                              }
+                            >
+                              {p.supplier_name || p.supplier_id}{' '}
+                              {p.complete && p.under_constraint ? money(p.total_amount) : '不可用'}
+                              {p.supplier_id === order.selected_supplier_id ? ' · 当前' : ''}
+                            </span>
+                          ))}
+                        </div>
+                        <table className="box-detail">
+                          <thead>
+                            <tr>
+                              {[
+                                '推荐箱型',
+                                '箱数',
+                                '箱组金额',
+                                'SAP 编码',
+                                '药品名称',
+                                '温区',
+                                '数量',
+                              ].map((label) => (
+                                <th key={label}>{label}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {rowsOf(order).map((row, index) => {
+                              const segment = segments.get(row.unit_id);
+                              const capacity = segment?.box_options?.find(
+                                (o) => o.box_id === segment.box_id,
+                              )?.capacity;
+                              return (
+                                <tr key={index}>
+                                  {row.row_start === index + 1 &&
+                                    (segment ? (
+                                      <>
+                                        <td className="package" rowSpan={row.row_span}>
+                                          {segment.editable && segment.box_options?.length ? (
+                                            <select
+                                              aria-label="推荐箱型"
+                                              disabled={readOnly}
+                                              value={segment.box_id ?? ''}
+                                              onChange={(e) =>
+                                                changeBox(order, segment, e.target.value)
+                                              }
+                                            >
+                                              {segment.box_options.map((o) => (
+                                                <option key={o.box_id} value={o.box_id}>
+                                                  {o.label || o.box_id}
+                                                </option>
+                                              ))}
+                                            </select>
+                                          ) : (
+                                            segment.box_id || '待指定'
+                                          )}
+                                          {capacity != null && <small>上限 {capacity} 件/箱</small>}
+                                        </td>
+                                        <td className="package" rowSpan={row.row_span}>
+                                          {segment.editable ? (
+                                            <input
+                                              key={segment.box_count + ':' + order.draft_id}
+                                              aria-label="箱数"
+                                              type="number"
+                                              min={1}
+                                              max={20}
+                                              defaultValue={segment.box_count}
+                                              disabled={readOnly}
+                                              onKeyDown={(e) => {
+                                                if (e.key === 'Enter') e.currentTarget.blur();
+                                              }}
+                                              onBlur={(e) => {
+                                                if (e.target.value !== String(segment.box_count)) {
+                                                  changeCount(order, segment, e.target.value);
+                                                  e.target.value = String(segment.box_count);
+                                                }
+                                              }}
+                                            />
+                                          ) : (
+                                            segment.box_count
+                                          )}
+                                        </td>
+                                        <td className="package num" rowSpan={row.row_span}>
+                                          <b>{money(segment.amount)}</b>
+                                          <small>单价 {money(segment.unit_price)}</small>
+                                        </td>
+                                      </>
+                                    ) : (
+                                      <td colSpan={3} rowSpan={row.row_span}>
+                                        暂无可用箱型
+                                      </td>
+                                    ))}
+                                  <td className="code">{row.sap_code}</td>
+                                  <td>{row.drug_name}</td>
+                                  <td>
+                                    <span className={'zone ' + zoneStyle(row.zone_label)}>
+                                      {row.zone_label}
+                                    </span>
+                                  </td>
+                                  <td className="num">{row.qty}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               );
             })}
           </table>
-          {onlyAlerts && !alerts.length && <p className="empty">暂无异常订单</p>}
+          {!matches.length && (
+            <div className="empty">
+              没有匹配的订单{' '}
+              <button
+                className="plain"
+                onClick={() => {
+                  setSearch('');
+                  selectFilter('all');
+                }}
+              >
+                显示全部
+              </button>
+            </div>
+          )}
         </div>
       </section>
       <footer className="portal-footer">
         <div>
           <span>
-            已选发运：<b>{included.length}</b> 票订单 总箱数：<b>{boxes}</b> 箱 合计预估运费：
+            已选发运：<b>{included.length}</b> 票订单 总箱数：<b>{summary ? boxes : '—'}</b> 箱
+            合计预估运费：
             <b>{money(cost?.current)}</b>
           </span>
           {problem && <span role="alert">{problem}</span>}
           <button
             className="portal-btn primary"
-            disabled={busy || !!problem || !summary || summaryQuery.isFetching}
-            onClick={() => void confirm()}
+            disabled={busy || !!problem || !summary || isLoading}
+            onClick={() => (locked ? setExporting(true) : review(true))}
           >
-            {locked ? '下载已确认报表' : '✓ 确认方案并导出模拟结果 / 预约单'}
+            {locked ? '下载已确认报表' : '复核发运方案 →'}
           </button>
         </div>
       </footer>
+      {reviewing && summary && !locked && (
+        <ExportDialog
+          batch={summary}
+          close={() => {
+            setReviewError('');
+            review(false);
+          }}
+          review={{
+            error: reviewError || problem,
+            excluded: orders.filter((o) => !includedSet.has(o.order_id)),
+            pending: pendingCount,
+            manual: shipping.filter(modified).length,
+            scalar: simulation.parameters.mode !== 'enforce_3d',
+            busy,
+            disabled: !!problem || isLoading,
+            confirm: () => void confirm(),
+          }}
+        />
+      )}
       {exporting && summary?.committed_at && (
         <ExportDialog batch={summary} close={() => setExporting(false)} />
       )}

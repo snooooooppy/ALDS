@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
 type WorkbenchState = {
+  sample?: boolean;
   setDispatch: (origin: string, suppliers: string[]) => void;
   simulationId: string | null;
   suppliers: string[];

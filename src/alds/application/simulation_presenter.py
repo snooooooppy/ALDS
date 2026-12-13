@@ -42,15 +42,13 @@ def adjustment_view(
     oid: str,
     rec: Any,
     revision: int,
-    *,
-    include_cost: bool = True,
 ) -> dict[str, Any]:
     comparison = next(item for item in work.get("comparisons") or [] if item.get("order_id") == oid)
     return {
         "order": _order_payload(comparison, session),
         "revision": revision,
         "changed": bool(getattr(rec, "manually_adjusted", True)),
-        **({"cost_summary": cost(work, session.order_ids)} if include_cost else {}),
+        "cost_summary": cost(work, session.order_ids),
     }
 
 

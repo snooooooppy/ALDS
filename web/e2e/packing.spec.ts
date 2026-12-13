@@ -97,7 +97,7 @@ test('preserves fields across column changes and saves the exact draft after rel
   await expect(page.getByText('已载入 64 行 / 50 票订单')).toBeVisible();
   await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
   const dialog = page.locator('.portal-page');
-  const inputs = dialog.locator('tbody tr').first().locator('input');
+  const inputs = dialog.locator('.review-input[data-index="0"]');
   await inputs.nth(0).fill('test author');
   await expect(inputs.nth(1)).toHaveValue('P101');
   await dialog.getByRole('button', { name: '列设置' }).click();
@@ -118,100 +118,91 @@ test('preserves fields across column changes and saves the exact draft after rel
   const block = page.locator('#order-block-0');
   const supplier = block.locator('select').first();
   await expect(supplier).toHaveValue('中集冷云');
-  await page.getByRole('button', { name: '批量调整' }).click();
-  await block.getByLabel(/^批量 /).check();
-  await page.locator('#batchBar select').first().selectOption('华冷医药物流');
-  await page
-    .locator('#batchBar')
-    .getByRole('button', { name: '应用', exact: true })
-    .first()
-    .click();
+  await expect(page.getByRole('button', { name: '批量调整' })).toHaveCount(0);
+  await block.getByRole('button', { name: /展开明细/ }).click();
+  const count = block.getByLabel('箱数').first();
+  await count.fill('2');
+  await count.press('Enter');
   await expect(block.getByText('已修改未保存')).toBeVisible();
   await page.reload();
-  await expect(supplier).toHaveValue('华冷医药物流');
-  await expect(block.getByText('已修改未保存')).toBeVisible();
+  await block.getByRole('button', { name: /展开明细/ }).click();
+  await expect(count).toHaveValue('2');
   await block.getByRole('button', { name: '撤销本票修改' }).click();
-  await expect(supplier).toHaveValue('中集冷云');
-  await page.reload();
-  await expect(supplier).toHaveValue('中集冷云');
-  await page.getByRole('button', { name: '批量调整' }).click();
-  await block.getByLabel(/^批量 /).check();
-  await page.locator('#batchBar select').first().selectOption('华冷医药物流');
-  await page
-    .locator('#batchBar')
-    .getByRole('button', { name: '应用', exact: true })
-    .first()
-    .click();
-  await expect(block.getByText('已修改未保存')).toBeVisible();
-  await page.getByRole('button', { name: '批量保存', exact: true }).click();
+  await expect(count).toHaveValue('1');
+  await supplier.selectOption('华冷医药物流');
   await expect(block.getByText('已保存', { exact: true })).toBeVisible();
   await page.reload();
   await expect(supplier).toHaveValue('华冷医药物流');
   await expect(block.getByText('已保存', { exact: true })).toBeVisible();
 });
 
-test('manages a temperature and a box in the isolated master data page', async ({ page }) => {
-  await page.goto('/');
-  const loaded = page.waitForResponse('**/orders/sample');
-  await page.getByRole('button', { name: '载入示例' }).click();
-  expect((await loaded).ok()).toBeTruthy();
-  await expect(page.getByText('已载入 64 行 / 50 票订单')).toBeVisible();
-  await page.getByRole('link', { name: '主数据维护' }).click();
-  await page.getByLabel('新增温区').fill('5~15℃');
-  await page.getByRole('button', { name: '添加温区' }).click();
-  const zone = page.getByRole('button', { name: '5-15℃', exact: true });
-  await expect(zone).toBeVisible();
-  await page.reload();
-  await expect(zone).toBeVisible();
-  const card = page.locator('.dcard').filter({ hasText: '箱型规格' });
-  await card.getByRole('button', { name: '新增记录' }).click();
-  const modal = page.getByRole('dialog', { name: '新增箱型规格' });
-  await modal.getByLabel('供应商').fill('S-TEST');
-  await modal.getByLabel('箱型', { exact: true }).fill('BX-TEST');
-  await modal.getByLabel(/计价容积/).fill('25');
-  for (const name of ['内长', '内宽', '内高']) await modal.getByLabel(new RegExp(name)).fill('200');
-  await modal.getByLabel('适用温区').selectOption('5-15℃');
-  await modal.getByRole('button', { name: '保存新增' }).click();
-  await expect(modal).toHaveCount(0);
-  await zone.click();
-  page.on('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: '删除温区' }).click();
-  await expect(page.getByText(/正在被箱型规格使用/)).toBeVisible();
-  await card.getByRole('button', { name: '在线查看' }).click();
-  const row = page.getByRole('row').filter({ hasText: 'BX-TEST' });
-  await row.getByRole('button', { name: '删除' }).click();
-  await expect(row).toHaveCount(0);
-  await page.getByRole('button', { name: '关闭', exact: true }).click();
-  await page.getByRole('button', { name: '删除温区' }).click();
-  await expect(zone).toHaveCount(0);
-});
-
-test('imports handwritten supplier temperatures and refreshes the master list', async ({
+test('edits zones and shared sizes in a single isolated draft and guards references', async ({
   page,
 }) => {
   await page.goto('/');
-  const loaded = page.waitForResponse('**/orders/sample');
   await page.getByRole('button', { name: '载入示例' }).click();
-  expect((await loaded).ok()).toBeTruthy();
   await expect(page.getByText('已载入 64 行 / 50 票订单')).toBeVisible();
   await page.getByRole('link', { name: '主数据维护' }).click();
-  const quotes = page.locator('.dcard').filter({ hasText: '供应商报价' });
-  const uploadResponse = page.waitForResponse('**/datasets/quotes/import');
-  await quotes.locator('input[type=file]').setInputFiles({
-    name: '手填温区.csv',
+  await page.getByRole('link', { name: /运输温区/ }).click();
+  const save = page.getByRole('button', { name: /保存全部更改/ });
+  await expect(save).toBeDisabled();
+  await page.getByText('新增一行').click();
+  const row = page.locator('tbody tr').first();
+  for (const [i, v] of ['5-15℃', '控温', '5', '15', '不可混装'].entries())
+    await row.locator('input').nth(i).fill(v);
+  await expect(row).toHaveClass('changed');
+  page.once('dialog', (d) => d.dismiss());
+  const geo = page.getByRole('link', { name: /箱型规格/ });
+  await geo.click();
+  await expect(page.getByLabel('温区标签 第1行')).toHaveValue('5-15℃');
+  page.once('dialog', (d) => d.accept());
+  await geo.click();
+  await page.getByText('新增一行').click();
+  for (const cell of await row.locator('input').all()) await cell.fill('200');
+  await row.locator('select').selectOption('5-15℃');
+  await expect(row.locator('output')).toHaveText('8');
+  await expect(save).toContainText('2');
+  await save.click();
+  await expect(save).toBeDisabled();
+  await page.reload();
+  await expect(row.locator('select')).toHaveValue('5-15℃');
+  await page.getByRole('link', { name: /供应商报价/ }).click();
+  await page.getByText('新增一行').click();
+  for (const [i, v] of ['测试物流', '苏州', '广州', '86.50'].entries())
+    await row.locator('input').nth(i).fill(v);
+  await row.locator('select').first().selectOption('5-15℃');
+  await row.locator('select').last().selectOption({ label: '200 × 200 × 200 mm' });
+  await save.click();
+  await expect(save).toBeDisabled();
+  await geo.click();
+  const message = page.waitForEvent('dialog');
+  const click = row.getByRole('button').click();
+  const dialog = await message;
+  expect(dialog.message()).toContain('被供应商报价引用');
+  await dialog.accept();
+  await click;
+});
+
+test('corrects invalid spreadsheet cells before appending products', async ({ page }) => {
+  await page.goto('/master-data#pv');
+  await page.locator('input[type=file]').setInputFiles({
+    name: '产品.csv',
     mimeType: 'text/csv',
     buffer: Buffer.from(
-      '供应商,适用温区,计价容积（L）,始发城市,目的城市,单价（元/箱）\n中集冷云,−25至−15°C,0-15,苏州,上海,148.80\n中集冷云,5~15℃,101–130,苏州,上海,390.60',
+      '物料编码,药品/物料名称,默认存储温区,长（mm）,宽（mm）,高（mm）\nTEST-210,试剂,2-8℃,abc,50,10',
     ),
   });
-  const response = await uploadResponse;
-  expect(response.ok(), await response.text()).toBeTruthy();
-  await expect(page.getByText(/已新增 1 个温区/)).toBeVisible();
-  await expect(page.getByRole('button', { name: '5-15℃', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '-25至-15℃', exact: true })).toHaveCount(1);
-  await quotes.getByRole('button', { name: '在线查看' }).click();
-  await expect(page.getByRole('cell', { name: '-25至-15℃', exact: true })).toBeVisible();
-  await expect(page.getByRole('cell', { name: '101-130', exact: true })).toBeVisible();
+  const drawer = page.getByRole('dialog');
+  const apply = drawer.getByRole('button', { name: /导入 1 条/ });
+  await expect(apply).toBeDisabled();
+  await drawer.getByLabel('长（mm） 第1行').fill('100');
+  await apply.click();
+  await expect(drawer).toBeHidden();
+  await page.getByRole('button', { name: /保存全部更改/ }).click();
+  await expect(page.getByText(/主数据已保存/)).toBeVisible();
+  await page.reload();
+  await page.getByRole('searchbox').fill('TEST-210');
+  await expect(page.locator('tbody output')).toHaveText('0.05');
 });
 
 test('allows all order columns to be edited and locks the selected shipment only', async ({
@@ -224,28 +215,42 @@ test('allows all order columns to be edited and locks the selected shipment only
   await page.getByRole('button', { name: '列设置' }).click();
   await page.getByRole('button', { name: '全显' }).click();
   await page.getByRole('button', { name: '应用并记住' }).click();
-  const fields = page.locator('.review-table tbody tr').first().locator('input');
-  await expect(fields).toHaveCount(35);
-  for (const field of await fields.all()) await expect(field).toBeEditable();
-  await fields.first().fill('核对测试');
-  await fields.last().fill('00100');
+  const author = page.getByLabel('第 1 行申请人', { exact: true });
+  const last = page.getByLabel('第 1 行父记录', { exact: true });
+  const scroll = async (delta: number) => {
+    await page.getByRole('grid').hover();
+    await page.mouse.wheel(delta, 0);
+  };
+  await expect(page.getByRole('grid')).toHaveAttribute('aria-colcount', '36');
+  await author.fill('核对测试');
+  await scroll(6000);
+  await last.fill('00100');
+  await scroll(-6000);
   await page.getByLabel('第 1 行数量', { exact: true }).fill('0');
   await page.getByRole('button', { name: /开始执行测算/ }).click();
   await expect(page.getByRole('alert')).toContainText('正整数');
-  await fields.nth(7).fill('10');
+  await expect(page.getByLabel('第 1 行数量', { exact: true })).toBeFocused();
+  await page.getByLabel('第 1 行数量', { exact: true }).fill('10');
   await page.getByText('← 修改始发地/供应商').click();
   await page.getByRole('link', { name: /订单明细核对/ }).click();
-  await expect(fields.first()).toHaveValue('核对测试');
-  await expect(fields.last()).toHaveValue('00100');
+  await expect(author).toHaveValue('核对测试');
+  await scroll(6000);
+  await expect(last).toHaveValue('00100');
   await page.getByRole('button', { name: /开始执行测算/ }).click();
   await page.getByLabel(/^发运 P101/).uncheck();
   await expect(page.locator('.metrics')).toContainText('已勾选 49 / 50');
-  await page.getByRole('button', { name: /确认方案并导出/ }).click();
+  const review = page.getByRole('button', { name: '复核发运方案 →' });
+  await review.click();
+  await page.getByRole('button', { name: '返回修改', exact: true }).click();
+  await expect(page.getByLabel(/^发运 P101/)).toBeEnabled();
+  await review.click();
+  await page.getByRole('button', { name: '锁定 49 票并生成报表' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('49 票');
   for (const name of ['下载模拟结果 Excel', '下载预约单 Excel']) {
     const download = page.waitForEvent('download');
     await dialog.getByText(name).click();
+    expect((await download).suggestedFilename()).toMatch(/^示例-/);
     expect(await (await download).failure()).toBeNull();
   }
   await page.keyboard.press('Escape');
@@ -254,4 +259,48 @@ test('allows all order columns to be edited and locks the selected shipment only
   await expect(page.getByLabel(/^发运 P101/)).toBeDisabled();
   await page.locator('.dispatch-brand').click();
   await expect(page.locator('.dispatch-batch')).toContainText('49 票');
+});
+
+test('pastes a rectangle across virtual rows and rejects overflow atomically', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '载入示例' }).click();
+  await expect(page.getByText('已载入 64 行 / 50 票订单')).toBeVisible();
+  await expect(page.getByText(/订单匹配检查|产品、温区及线路匹配通过/)).toHaveCount(0);
+  await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
+  const author = page.getByLabel('第 1 行申请人', { exact: true });
+  const paste = async (text: string) =>
+    author.evaluate((el, value) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', value);
+      el.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+      );
+    }, text);
+  await author.focus();
+  expect(await page.locator('.review-input').count()).toBeLessThan(64 * 8);
+  await paste(Array.from({ length: 65 }, () => '溢出').join('\n'));
+  await expect(page.getByText(/粘贴范围超过/)).toBeVisible();
+  await expect(author).not.toHaveValue('溢出');
+  const original = await author.inputValue();
+  await paste('甲\t0001\n乙\t0002');
+  await page.getByRole('button', { name: '撤销粘贴' }).click();
+  await expect(author).toHaveValue(original);
+  await expect(page.getByLabel('第 2 行方案编号', { exact: true })).toHaveValue('P102');
+  await paste(Array.from({ length: 64 }, (_, i) => '申请' + i + '\t00' + i).join('\r\n') + '\r\n');
+  await expect(author).toHaveValue('申请0');
+  await author.press('Enter');
+  await expect(page.getByLabel('第 2 行申请人', { exact: true })).toBeFocused();
+  await paste(
+    Array.from({ length: 60 }, (_, i) => (i === 59 ? '待验证\t' : '申请' + i + '\t00' + i)).join(
+      '\n',
+    ),
+  );
+  await page.getByRole('button', { name: /保存订单/ }).click();
+  const invalid = page.getByLabel('第 60 行方案编号', { exact: true });
+  await expect(invalid).toBeFocused();
+  await invalid.fill('0059');
+  await page.getByRole('button', { name: /保存订单/ }).click();
+  await expect(page.getByText('订单已保存', { exact: true })).toBeVisible();
+  const saved = await (await page.request.get('/api/v1/orders')).json();
+  expect(saved.rows[63]).toMatchObject({ submitter: '申请63', plan_id: '0063' });
 });
