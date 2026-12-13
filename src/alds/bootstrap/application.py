@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import secrets
 import sys
 import uuid
@@ -74,14 +75,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         _app.state.workspaces.close()
         database.close()
 
-    packaged = bool(getattr(sys, "frozen", False))
+    production = bool(getattr(sys, "frozen", False)) or os.getenv("ALDS_PRODUCTION") == "1"
     app = FastAPI(
         title=APP_DISPLAY_NAME,
         version=__version__,
         lifespan=lifespan,
-        docs_url=None if packaged else "/docs",
-        redoc_url=None if packaged else "/redoc",
-        openapi_url=None if packaged else "/openapi.json",
+        docs_url=None if production else "/docs",
+        redoc_url=None if production else "/redoc",
+        openapi_url=None if production else "/openapi.json",
     )
     app.state.settings = app_settings
     app.state.database = database
@@ -113,8 +114,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allowed = {
                 f"http://{host_header}",
                 f"https://{host_header}",
-                *_DEV_ORIGINS,
             }
+            if not production:
+                allowed.update(_DEV_ORIGINS)
             if origin and origin not in allowed:
                 return _error("INVALID_ORIGIN", "请求来源不合法", 403)
 

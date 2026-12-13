@@ -90,7 +90,7 @@ def launch_workbench(
         threading.Thread(target=_open_when_ready, args=(host, port, url), daemon=True).start()
 
     print(f"ALDS 启动中：{url}")
-    print("提示：本应用仅监听回环地址；退出后当次订单与模拟结果将被清除。")
+    print("提示：退出后当次订单与模拟结果将被清除。")
     app = create_app(runtime_settings)
     config = uvicorn.Config(app, host=host, port=port, log_config=None)
     server = uvicorn.Server(config)

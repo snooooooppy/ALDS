@@ -17,6 +17,32 @@
 | `packaging/windows/` | PyInstaller 免安装打包与 Windows CI |
 | `prototype/` | 旧原型，仅作规则参照；正式代码不引用 |
 
+## Docker 快速部署（本机）
+
+在仓库根目录执行以下命令，首次构建需联网下载依赖。
+
+```bash
+docker compose up -d --build --wait
+```
+
+打开 [ALDS 工作台](http://127.0.0.1:18765/)。端口占用时，在根目录 `.env` 中设置 `ALDS_PORT=18766` 后重新执行，访问对应端口。若 Docker 缺少 Buildx 且支持传统构建器，可改用以下命令。
+
+```bash
+DOCKER_BUILDKIT=0 docker build -t alds:local .
+docker compose up -d --no-build --wait
+```
+
+- 容器内由一个进程托管前端和 API，宿主机只绑定 `127.0.0.1`。应用无账号鉴权，请勿直接暴露到公网。
+- 命名卷 `alds-data` 挂载到 `/var/lib/alds`，保存数据库、备份和日志。首次启动使用内置模拟主数据，不读取本机开发数据库。
+- 更新前先导出需要保留的订单与模拟结果，重启会清空本次会话。重新执行构建启动命令即可更新。容器配置了自动重启，需停服时使用 `docker compose down`，不要加 `-v`，以免删除数据卷。
+
+```bash
+docker compose ps
+docker compose logs --tail 100 alds
+docker compose exec alds python -c 'from alds.ops.backup import main; main()'
+docker compose cp alds:/var/lib/alds/backups ./alds-backups
+```
+
 ## 快速开始（开发）
 
 ```bash

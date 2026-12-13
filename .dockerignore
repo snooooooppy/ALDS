@@ -1,0 +1,16 @@
+**
+!pyproject.toml
+!uv.lock
+!src/
+!src/alds/
+**/__pycache__/
+**/*.pyc
+**/.DS_Store
+!web/
+web/**
+!web/package*.json
+!web/tsconfig*.json
+!web/vite.config.ts
+!web/index.html
+!web/public/
+!web/src/

@@ -26,6 +26,7 @@ dist/
 # ---- 正式工程 ----
 .venv/
 .env
+/alds-backups/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/

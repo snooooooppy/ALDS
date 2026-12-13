@@ -73,3 +73,18 @@ def test_static_index_is_served(tmp_path: Path) -> None:
         assert response.headers["cache-control"] == "no-store"
         assert client.get("/index.html").headers["cache-control"] == "no-store"
         assert client.get("/api/v1/not-found").status_code == 404
+
+
+def test_production_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ALDS_PRODUCTION", "1")
+    app = create_app(_settings(tmp_path))
+    assert app.docs_url is app.redoc_url is app.openapi_url is None
+    with TestClient(app, base_url="http://127.0.0.1:18765") as client:
+        token = client.get("/api/v1/session").json()["token"]
+        for port, expected in [(5173, 403), (18765, 200)]:
+            response = client.put(
+                "/api/v1/preferences",
+                json={"hidden_order_columns": []},
+                headers={"X-ALDS-Token": token, "Origin": f"http://127.0.0.1:{port}"},
+            )
+            assert response.status_code == expected

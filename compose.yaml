@@ -1,0 +1,12 @@
+services:
+  alds:
+    image: alds:local
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ALDS_PORT:-18765}:18765"
+    volumes:
+      - alds-data:/var/lib/alds
+
+volumes:
+  alds-data:
