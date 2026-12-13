@@ -39,6 +39,14 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
+[tool.ruff.lint.per-file-ignores]
+# 批次 03：冻结算法按「先保语义」原样迁入，命名拆分与类型收紧在等价测试后进行。
+"src/alds/domain/engine.py" = ["E501", "E741", "B", "SIM", "UP", "F401", "F841"]
+"src/alds/domain/packing.py" = ["E501", "E741", "B", "SIM", "UP", "F401", "F841"]
+"src/alds/domain/schema.py" = ["E501", "E741", "B", "SIM", "UP", "F401", "F841"]
+"src/alds/domain/costs.py" = ["E501", "E741", "B", "SIM", "UP", "F401", "F841"]
+"src/alds/domain/adjustments.py" = ["E501", "E741", "B", "SIM", "UP", "F401", "F841"]
+
 [tool.mypy]
 python_version = "3.12"
 mypy_path = "src"
@@ -47,6 +55,17 @@ warn_unused_ignores = true
 warn_redundant_casts = true
 disallow_untyped_defs = true
 no_implicit_optional = true
+
+[[tool.mypy.overrides]]
+# 批次 03：原样迁移的冻结算法暂不做类型收紧；等价性由 tests/domain 锁定。
+module = [
+    "alds.domain.engine",
+    "alds.domain.packing",
+    "alds.domain.schema",
+    "alds.domain.costs",
+    "alds.domain.adjustments",
+]
+ignore_errors = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
