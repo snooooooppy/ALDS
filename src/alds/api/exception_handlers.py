@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -10,15 +9,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from alds.shared.errors import AppError
 
-@dataclass(slots=True)
-class AppError(Exception):
-    """可预期的业务错误。前端依据 code 判断，不依赖文案。"""
-
-    code: str
-    message: str
-    status_code: int = 400
-    details: list[dict[str, Any]] = field(default_factory=list)
+__all__ = ["AppError", "register_exception_handlers"]
 
 
 def _request_id(request: Request) -> str:

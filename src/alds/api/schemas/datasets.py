@@ -2,23 +2,18 @@
 
 from __future__ import annotations
 
-from enum import StrEnum
-
 from pydantic import Field
 
 from alds.api.schemas.common import ApiModel
+from alds.shared.dataset_kinds import DatasetKind
 
-
-class DatasetKind(StrEnum):
-    QUOTES = "quotes"
-    GEO = "geo"
-    PV = "pv"
-    CAP = "cap"
-    ZONES = "zones"
-    REGION = "region"
-    ALLOWED_BOXES = "allowed_boxes"
-    VOLUME_MAP = "volume_map"
-    PACKING = "packing"
+__all__ = [
+    "DatasetKind",
+    "DatasetPreview",
+    "DatasetStatus",
+    "DatasetStatusResponse",
+    "ImportResult",
+]
 
 
 class DatasetStatus(ApiModel):
@@ -33,6 +28,7 @@ class DatasetStatus(ApiModel):
 
 class DatasetStatusResponse(ApiModel):
     datasets: list[DatasetStatus]
+    missing: list[DatasetKind] = Field(default_factory=list)
 
 
 class DatasetPreview(ApiModel):

@@ -20,10 +20,12 @@ dev = [
     "httpx>=0.27",
     "ruff>=0.6",
     "mypy>=1.10",
+    "types-openpyxl>=3.1",
 ]
 
 [project.scripts]
 alds = "alds.bootstrap.launcher:main"
+alds-backup = "alds.ops.backup:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -46,6 +48,8 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 "src/alds/domain/schema.py" = ["E501", "E741", "B", "SIM", "UP", "F401", "F841"]
 "src/alds/domain/costs.py" = ["E501", "E741", "B", "SIM", "UP", "F401", "F841"]
 "src/alds/domain/adjustments.py" = ["E501", "E741", "B", "SIM", "UP", "F401", "F841"]
+# FastAPI 的 Depends/File 默认参数是标准写法。
+"src/alds/api/routes/*.py" = ["B008"]
 
 [tool.mypy]
 python_version = "3.12"
