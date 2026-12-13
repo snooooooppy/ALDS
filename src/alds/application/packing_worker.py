@@ -46,7 +46,21 @@ class Worker:
     def __init__(self) -> None:
         self.lock = Lock()
         self.proc: Any = None
-        self.cache: OrderedDict[str, Row] = OrderedDict()
+        self.cache: OrderedDict[str, tuple[Row, int]] = OrderedDict()
+        self._placements = 0
+
+    def _remember(self, key: str, result: Row) -> None:
+        """Called under the worker lock on a miss. Keep both cache budgets bounded."""
+        count = sum(len(b["placements"]) for b in result["bins"])
+        if count > PACKING_CACHE_PLACEMENTS:
+            return
+        self.cache[key] = (result, count)
+        self._placements += count
+        while (
+            len(self.cache) > PACKING_CACHE_ENTRIES or self._placements > PACKING_CACHE_PLACEMENTS
+        ):
+            _, (_, removed) = self.cache.popitem(last=False)
+            self._placements -= removed
 
     def close(self) -> None:
         if self.proc:
@@ -59,7 +73,8 @@ class Worker:
         key = hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest()
         with self.lock:
             if key in self.cache:
-                return self.cache[key]
+                self.cache.move_to_end(key)
+                return self.cache[key][0]
             if not self.proc:
                 ctx = mp.get_context("spawn")
                 self.pipe, child = ctx.Pipe()
@@ -78,11 +93,5 @@ class Worker:
                 self.close()
                 return failure("ENGINE_ERROR", "计算进程异常退出")
             if result["status"] == "FEASIBLE":
-                self.cache[key] = result
-                while (
-                    len(self.cache) > PACKING_CACHE_ENTRIES
-                    or sum(len(b["placements"]) for r in self.cache.values() for b in r["bins"])
-                    > PACKING_CACHE_PLACEMENTS
-                ):
-                    self.cache.popitem(last=False)
+                self._remember(key, result)
             return result

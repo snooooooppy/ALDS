@@ -1,3 +1,4 @@
+import { Form, Select, InputNumber } from 'antd';
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -51,10 +52,13 @@ export function SimulationSettingsPage() {
   const advanced = useRef<HTMLDetailsElement>(null);
   const grid = useRef<ReviewHandle>(null);
   const [columns, setColumns] = useState(false);
-  const [alpha, setAlpha] = useState(store.alpha);
-  const [strategy, setStrategy] = useState(store.strategy);
-  const [mode, setMode] = useState<SimulationParameters['mode']>('enforce_3d');
-  const [rules, setRules] = useState<RuleDraft>({ products: [], boxes: [] });
+  const [form] = Form.useForm<
+    RuleDraft & Pick<SimulationParameters, 'strategy' | 'mode'> & { alpha: string }
+  >();
+  const strategy: SimulationParameters['strategy'] =
+    Form.useWatch('strategy', form) ?? store.strategy;
+  const mode: SimulationParameters['mode'] = Form.useWatch('mode', form) ?? 'enforce_3d';
+  const alpha: string = Form.useWatch('alpha', form) ?? store.alpha;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
@@ -113,7 +117,21 @@ export function SimulationSettingsPage() {
     setBusy(true);
     setError('');
     try {
-      const parsed = run && mode !== 'scalar' ? buildRules(rules) : {};
+      if (run) {
+        try {
+          await form.validateFields();
+        } catch {
+          const panel = advanced.current;
+          if (panel) {
+            panel.open = true;
+            const rules = panel.querySelector('details');
+            if (rules) rules.open = true;
+            panel.scrollIntoView({ block: 'center' });
+          }
+          throw Error('请检查高级测算设置中的标记字段');
+        }
+      }
+      const parsed = run && mode !== 'scalar' ? buildRules(form.getFieldsValue(true)) : {};
       if (run && !(Number(alpha) > 0 && Number(alpha) <= 1))
         throw Error('容积折减系数须大于 0 且不超过 1');
       if (dirty) {
@@ -235,61 +253,73 @@ export function SimulationSettingsPage() {
       </section>
       <details ref={advanced} className="advanced">
         <summary>高级测算设置 · {strategies[strategy].name}</summary>
-        <label>
-          容积折减系数 α
-          <input className="input" value={alpha} onChange={(e) => setAlpha(e.target.value)} />
-        </label>
-        <div className="field" style={{ marginTop: 16 }}>
-          <label htmlFor="strategy">推荐策略</label>
-          <select
-            id="strategy"
-            className="input"
-            disabled={busy}
-            value={strategy}
-            onChange={(e) => setStrategy(e.target.value as SimulationParameters['strategy'])}
-          >
-            {Object.entries(strategies).map(([value, option]) => (
-              <option key={value} value={value}>
-                {option.name}
-              </option>
-            ))}
-          </select>
-          <p className="hint">{strategies[strategy].hint}</p>
-        </div>
-        <div className="field" style={{ marginTop: 16 }}>
-          <label htmlFor="mode">装箱计算方式</label>
-          <select
-            id="mode"
-            className="input"
-            value={mode}
-            onChange={(e) => setMode(e.target.value as SimulationParameters['mode'])}
-          >
-            <option value="preview_3d">三维预览 · 按需计算，不改变推荐</option>
-            <option value="shadow_3d">双引擎对照 · 全部方案自动检查</option>
-            <option value="enforce_3d">三维强校验 · 正式发运推荐</option>
-            <option value="scalar">标量模式 · 容积与单品数量校验</option>
-          </select>
-          <p className="hint">
-            {mode === 'enforce_3d'
-              ? '仅推荐通过三维校验的方案。'
-              : '此模式允许未通过三维校验的方案，正式发运建议切换到三维强校验。'}
-            运费按箱型计价容积匹配报价闭区间。α
-            仅限制可装体积。正式选箱默认保持原方向，预览优化默认尝试六种朝向。两者均要求完整底面支撑。
-          </p>
-        </div>
-        {mode !== 'scalar' && (
-          <details className="adv">
-            <summary>高级三维规则（可选）</summary>
-            <PackingRulesForm
-              busy={busy}
-              value={rules}
-              change={setRules}
-              zones={data.temperatures}
-              suppliers={suppliers}
-              saps={[...new Set(rows.map((r) => r.drug_sap))]}
-            />
-          </details>
-        )}
+        <Form
+          form={form}
+          layout="vertical"
+          disabled={busy}
+          initialValues={{
+            alpha: store.alpha,
+            strategy: store.strategy,
+            mode: 'enforce_3d',
+            products: [],
+            boxes: [],
+          }}
+        >
+          <div className="parameter-fields">
+            <Form.Item
+              name="alpha"
+              label="容积折减系数 α"
+              rules={[
+                {
+                  validator: (_, v) =>
+                    Number(v) > 0 && Number(v) <= 1
+                      ? Promise.resolve()
+                      : Promise.reject(new Error('请填写大于 0 且不超过 1 的系数')),
+                },
+              ]}
+            >
+              <InputNumber stringMode step="0.01" changeOnBlur={false} style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item name="strategy" label="推荐策略">
+              <Select
+                options={Object.entries(strategies).map(([value, item]) => ({
+                  value,
+                  label: item.name,
+                }))}
+              />
+            </Form.Item>
+            <Form.Item name="mode" label="装箱计算方式">
+              <Select
+                options={[
+                  { value: 'preview_3d', label: '三维预览 · 按需计算，不改变推荐' },
+                  { value: 'shadow_3d', label: '双引擎对照 · 全部方案自动检查' },
+                  { value: 'enforce_3d', label: '三维强校验 · 正式发运推荐' },
+                  { value: 'scalar', label: '标量模式 · 容积与单品数量校验' },
+                ]}
+              />
+            </Form.Item>
+          </div>
+          <div>
+            <p className="hint">{strategies[strategy].hint}</p>
+            <p className="hint">
+              {mode === 'enforce_3d'
+                ? '仅推荐通过三维校验的方案。'
+                : '此模式允许未通过三维校验的方案，正式发运建议切换到三维强校验。'}
+              运费按箱型计价容积匹配报价闭区间。α
+              仅限制可装体积。正式选箱默认保持原方向，预览优化默认尝试六种朝向。两者均要求完整底面支撑。
+            </p>
+          </div>
+          {mode !== 'scalar' && (
+            <details className="adv">
+              <summary>高级三维规则（可选）</summary>
+              <PackingRulesForm
+                zones={data.temperatures}
+                suppliers={suppliers}
+                saps={[...new Set(rows.map((r) => r.drug_sap))]}
+              />
+            </details>
+          )}
+        </Form>{' '}
       </details>
       {columns && (
         <ColumnSettingsDialog

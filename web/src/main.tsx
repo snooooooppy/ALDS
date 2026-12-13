@@ -1,3 +1,6 @@
+import { ConfigProvider } from 'antd';
+import zhCN from 'antd/locale/zh_CN';
+import { workbenchTheme } from '@/app/theme';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -15,9 +18,11 @@ if (!container) {
 createRoot(container).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <App />
-      </ToastProvider>
+      <ConfigProvider locale={zhCN} theme={workbenchTheme}>
+        <ToastProvider>
+          <App />
+        </ToastProvider>
+      </ConfigProvider>
     </QueryClientProvider>
   </StrictMode>,
 );

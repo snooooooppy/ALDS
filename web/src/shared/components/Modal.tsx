@@ -1,3 +1,4 @@
+import { Modal as AntModal } from 'antd';
 import type { ReactNode } from 'react';
 
 type ModalProps = {
@@ -9,23 +10,15 @@ type ModalProps = {
 
 export function Modal({ title, onClose, children, footer }: ModalProps) {
   return (
-    <div className="modal show" role="presentation" onClick={onClose}>
-      <div
-        className="dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <header>
-          <b>{title}</b>
-          <button type="button" className="btn sm" onClick={onClose}>
-            关闭
-          </button>
-        </header>
-        <div className="content">{children}</div>
-        {footer ? <footer>{footer}</footer> : null}
-      </div>
-    </div>
+    <AntModal
+      open
+      width={760}
+      title={title}
+      footer={footer ?? null}
+      onCancel={onClose}
+      styles={{ body: { maxHeight: '68dvh', overflow: 'auto' } }}
+    >
+      {children}
+    </AntModal>
   );
 }

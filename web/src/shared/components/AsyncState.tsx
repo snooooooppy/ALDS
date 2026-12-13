@@ -1,3 +1,4 @@
+import { Button, Spin, Empty } from 'antd';
 type EmptyStateProps = {
   title?: string;
   description?: string;
@@ -6,7 +7,7 @@ type EmptyStateProps = {
 export function EmptyState({ title = '暂无数据', description }: EmptyStateProps) {
   return (
     <div className="async-state async-state--empty">
-      <p className="async-state__title">{title}</p>
+      <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={title} />
       {description ? <p className="async-state__description">{description}</p> : null}
     </div>
   );
@@ -15,9 +16,9 @@ export function EmptyState({ title = '暂无数据', description }: EmptyStatePr
 export function LoadingState({ label = '加载中…' }: { label?: string }) {
   return (
     <div className="async-state async-state--loading" aria-busy="true">
-      <p className="async-state__title">
-        <span className="spin" /> {label}
-      </p>
+      <div className="async-state__title">
+        <Spin size="small" /> {label}
+      </div>
     </div>
   );
 }
@@ -32,9 +33,9 @@ export function ErrorState({ message, onRetry }: ErrorStateProps) {
     <div className="async-state async-state--error" role="alert">
       <p className="async-state__title">{message}</p>
       {onRetry ? (
-        <button type="button" className="btn sm" onClick={onRetry}>
+        <Button size="small" onClick={onRetry}>
           重试
-        </button>
+        </Button>
       ) : null}
     </div>
   );

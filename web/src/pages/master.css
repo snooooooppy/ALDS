@@ -110,8 +110,7 @@
   color: var(--ink2);
 }
 .mc-filter label,
-.mc-filter select,
-.mc-pager button {
+.mc-filter select {
   border: 1px solid #d5dfea;
   border-radius: 7px;
   padding: 0 11px;
@@ -333,10 +332,7 @@
   color: var(--ink2);
   font-size: 12px;
 }
-.mc-pager button {
-  height: 29px;
-}
-.mc-pager span {
+.mc-pager > span {
   margin-right: auto;
 }
 .mc-empty {

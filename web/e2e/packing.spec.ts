@@ -15,9 +15,10 @@ test('loads a verified layout, animates it and switches supplier', async ({ page
   await page.getByRole('button', { name: '载入示例' }).click();
   await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
   await page.locator('.advanced > summary').click();
-  await expect(page.locator('#mode')).toHaveValue('enforce_3d');
-  await expect(page.locator('#strategy')).toHaveValue('boxes');
+  await expect(page.locator('.parameter-fields')).toContainText('三维强校验');
+  await expect(page.locator('.parameter-fields')).toContainText('箱数优先');
   await page.getByRole('button', { name: /开始执行测算/ }).click();
+  await expect(page.locator('#order-block-0')).toBeVisible({ timeout: 20000 });
   // Simulate a new build removing all previously referenced assets.
   await page.route('**/assets/*', (route) => route.fulfill({ status: 404 }));
   await page.getByRole('button', { name: '3D 预览' }).first().click({ timeout: 20000 });
@@ -33,6 +34,7 @@ test('loads a verified layout, animates it and switches supplier', async ({ page
   await dialog.locator('.pv-plan').nth(1).click();
   await expect(dialog.locator('main')).toHaveAttribute('aria-busy', 'false');
   await dialog.getByRole('button', { name: '关闭' }).click();
+  await page.getByLabel('搜索测算结果').fill('P135');
   await page
     .locator('.result-table tbody')
     .filter({ hasText: 'P135' })
@@ -61,6 +63,7 @@ test('loads a verified layout, animates it and switches supplier', async ({ page
   await expect(dialog.getByText(/智能推荐|居中均衡|分层整齐|紧凑低堆|原始布局/)).toHaveCount(0);
   await dialog.getByRole('button', { name: '关闭' }).click();
 
+  await page.getByLabel('搜索测算结果').fill('P134');
   // P134 splits into two temperatures. Both cartons stay in the same scene.
   await page
     .locator('.result-table tbody')
@@ -110,8 +113,16 @@ test('preserves fields across column changes and saves the exact draft after rel
   const rows = await (await page.request.get('/api/v1/orders')).json();
   expect(rows.rows[0]).toMatchObject({ plan_id: 'P101', submitter: 'test author' });
   await page.locator('.advanced > summary').click();
-  await page.selectOption('#mode', 'scalar');
-  await page.selectOption('#strategy', 'balanced');
+  await page.locator('details.adv > summary').click();
+  await page.getByText('添加产品规则').click();
+  await page.getByRole('button', { name: /开始执行测算/ }).click();
+  await expect(page.getByText('请选择药品', { exact: true })).toBeVisible();
+  await page.getByText('恢复默认规则').click();
+  await expect(page.getByText('移除产品规则')).toHaveCount(0);
+  await page.locator('#mode').click();
+  await page.locator('.ant-select-item-option').filter({ hasText: '标量模式' }).click();
+  await page.locator('#strategy').click();
+  await page.locator('.ant-select-item-option').filter({ hasText: '综合最优' }).click();
   await expect(page.getByText(/整票分数越低越优/)).toBeVisible();
   await page.getByRole('button', { name: /开始执行测算/ }).click();
   await expect(page.locator('header p').filter({ hasText: '综合最优' })).toBeVisible();
@@ -122,6 +133,12 @@ test('preserves fields across column changes and saves the exact draft after rel
   await block.getByRole('button', { name: /展开明细/ }).click();
   const count = block.getByLabel('箱数').first();
   await count.fill('2');
+  const results = page.locator('.decision-scroll');
+  await results.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(page.locator('#order-block-49')).toBeInViewport();
+  await expect(count).toBeFocused();
+  await results.evaluate((el) => (el.scrollTop = 0));
+  await expect(count).toHaveValue('2');
   await count.press('Enter');
   await expect(block.getByText('已修改未保存')).toBeVisible();
   await page.reload();
@@ -150,7 +167,7 @@ test('edits zones and shared sizes in a single isolated draft and guards referen
   const row = page.locator('tbody tr').first();
   for (const [i, v] of ['5-15℃', '控温', '5', '15', '不可混装'].entries())
     await row.locator('input').nth(i).fill(v);
-  await expect(row).toHaveClass('changed');
+  await expect(row).toHaveClass(/\bchanged\b/);
   page.once('dialog', (d) => d.dismiss());
   const geo = page.getByRole('link', { name: /箱型规格/ });
   await geo.click();
@@ -228,7 +245,7 @@ test('allows all order columns to be edited and locks the selected shipment only
   await scroll(-6000);
   await page.getByLabel('第 1 行数量', { exact: true }).fill('0');
   await page.getByRole('button', { name: /开始执行测算/ }).click();
-  await expect(page.getByRole('alert')).toContainText('正整数');
+  await expect(page.locator('.portal-footer').getByRole('alert')).toContainText('正整数');
   await expect(page.getByLabel('第 1 行数量', { exact: true })).toBeFocused();
   await page.getByLabel('第 1 行数量', { exact: true }).fill('10');
   await page.getByText('← 修改始发地/供应商').click();
@@ -239,6 +256,20 @@ test('allows all order columns to be edited and locks the selected shipment only
   await page.getByRole('button', { name: /开始执行测算/ }).click();
   await page.getByLabel(/^发运 P101/).uncheck();
   await expect(page.locator('.metrics')).toContainText('已勾选 49 / 50');
+  const viewport = page.locator('.decision-scroll');
+  await viewport.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(page.locator('#order-block-49')).toBeVisible();
+  await expect(page.locator('#order-block-0')).toHaveCount(0);
+  await viewport.evaluate((el) => (el.scrollTop = 0));
+  await expect(page.getByLabel(/^发运 P101/)).not.toBeChecked();
+  await page.getByRole('button', { name: '费用分析' }).click();
+  const chart = page.getByRole('dialog');
+  await expect(chart).toContainText('已选 49 票');
+  await expect(chart.locator('[role=img] svg').first()).toBeVisible();
+  await chart.getByText('承运票数', { exact: true }).click();
+  await expect(chart.getByRole('img', { name: /承运票数/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(chart).toBeHidden();
   const review = page.getByRole('button', { name: '复核发运方案 →' });
   await review.click();
   await page.getByRole('button', { name: '返回修改', exact: true }).click();

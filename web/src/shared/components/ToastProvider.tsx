@@ -1,37 +1,21 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
-import { ToastContext, type ToastTone } from '@/shared/components/toastContext';
-
-type Toast = {
-  id: number;
-  message: string;
-  tone: ToastTone;
-};
-
-let nextId = 1;
+import { message } from 'antd';
+import { useMemo, type ReactNode } from 'react';
+import { ToastContext, type ToastContextValue } from './toastContext';
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [toasts, setToasts] = useState<Toast[]>([]);
-
-  const showToast = useCallback((message: string, tone: ToastTone = 'info') => {
-    const id = nextId++;
-    setToasts((current) => [...current, { id, message, tone }]);
-    window.setTimeout(() => {
-      setToasts((current) => current.filter((toast) => toast.id !== id));
-    }, 3000);
-  }, []);
-
-  const value = useMemo(() => ({ showToast }), [showToast]);
-
+  const [api, holder] = message.useMessage({ maxCount: 3 });
+  const value = useMemo<ToastContextValue>(
+    () => ({
+      showToast(content, tone = 'info') {
+        void api.open({ content, type: tone });
+      },
+    }),
+    [api],
+  );
   return (
     <ToastContext.Provider value={value}>
+      {holder}
       {children}
-      <div className="toast-stack" role="status" aria-live="polite">
-        {toasts.map((toast) => (
-          <div key={toast.id} className={`toast toast--${toast.tone}`}>
-            {toast.message}
-          </div>
-        ))}
-      </div>
     </ToastContext.Provider>
   );
 }

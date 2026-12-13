@@ -59,7 +59,6 @@
 }
 .decision .sheet-title,
 .order-finder,
-.pager,
 .review-actions,
 .offer-strip,
 .field-presets {
@@ -69,9 +68,7 @@
   flex-wrap: wrap;
 }
 .compact-search,
-.compact-select,
-.rule-row input,
-.rule-row select {
+.compact-select {
   min-width: 0;
   background: white;
   color: #193452;
@@ -83,15 +80,8 @@
 .compact-search {
   width: min(266px, 100%);
 }
-.pager {
-  margin-left: auto;
-  white-space: nowrap;
-}
-.pager .portal-btn {
-  padding: 4px 9px;
-}
 .decision-scroll {
-  max-height: max(300px, calc(100dvh - 371px));
+  max-height: max(300px, calc(100dvh - 420px));
   overscroll-behavior-x: contain;
 }
 .decision .result-table {
@@ -204,22 +194,20 @@
   .decision .metrics > div {
     padding: 8px 10px;
   }
-  .pager {
-    margin-left: 0;
-  }
   .decision-scroll {
     max-height: 55dvh;
   }
 }
-.packing-rules {
-  border: 0;
-  padding: 0;
-  margin: 10px 0;
-  min-width: 0;
+
+.parameter-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  gap: 16px;
+  margin-top: 16px;
 }
 .rule-row {
   display: flex;
-  align-items: end;
+  align-items: flex-start;
   flex-wrap: wrap;
   gap: 12px;
   margin: 12px 0;
@@ -227,25 +215,17 @@
   border-radius: 8px;
   padding: 12px;
 }
-.rule-row label {
-  display: grid;
-  gap: 5px;
-  flex: 1 1 116px;
+.rule-row .ant-form-item {
+  flex: 1 1 124px;
   min-width: 0;
+  margin: 0;
 }
 .rule-row .directions {
-  display: flex;
-  gap: 14px;
-  flex-wrap: wrap;
   flex-basis: 100%;
-  color: #405777;
 }
-.rule-row .directions label {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
+.rule-row .ant-btn {
+  margin-top: 24px;
 }
-.rule-row .directions input {
-  width: 15px;
-  accent-color: var(--brand);
+.adv .body > .ant-btn {
+  margin: 6px 8px 0 0;
 }

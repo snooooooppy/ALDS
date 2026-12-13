@@ -1,3 +1,4 @@
+import { Table, Pagination, type TableColumnsType } from 'antd';
 import { useState } from 'react';
 import { zoneStyle } from '@/config/warehouse';
 import { active, columns, numeric, size, volume, type Row, type Tab, type Tables } from './center';
@@ -139,68 +140,71 @@ export function CenterGrid({ tab, rows, data, errors, dirty, change, remove, pre
       />
     );
   }
+
+  const serial = (i: number) => current * 20 + i + 1;
+  const fields: TableColumnsType<Row> = Object.entries(labels).map(([k, title]) => ({
+    key: k,
+    title,
+    className: numeric(k) ? 'num' : k,
+    onCell: (r) => ({ className: errors.get(r.id)?.[k] ? 'invalid' : '' }),
+    render: (_, r, i) => {
+      const err = errors.get(r.id)?.[k];
+      return (
+        <>
+          {field(r, k, serial(i))}
+          {err && <small>{err}</small>}
+        </>
+      );
+    },
+  }));
   return (
     <>
       <div className="mc-scroll" key={current}>
-        <table className={'mc-table ' + tab}>
-          <thead>
-            <tr>
-              <th>#</th>
-              {Object.entries(labels).map(([k, l]) => (
-                <th key={k} className={numeric(k) ? 'num' : k}>
-                  {l}
-                </th>
-              ))}
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.slice(current * 20, current * 20 + 20).map((r, i) => {
-              const n = current * 20 + i + 1;
-              return (
-                <tr data-row={r.id} key={r.id} className={dirty.has(r.id) ? 'changed' : ''}>
-                  <td>{n}</td>
-                  {Object.keys(labels).map((k) => {
-                    const err = errors.get(r.id)?.[k];
-                    return (
-                      <td key={k} className={(numeric(k) ? 'num' : k) + (err ? ' invalid' : '')}>
-                        {field(r, k, n)}
-                        {err && <small>{err}</small>}
-                      </td>
-                    );
-                  })}
-                  <td>
-                    <button
-                      title="删除"
-                      aria-label={'删除第' + n + '行'}
-                      className="mc-delete"
-                      onClick={() => remove(r)}
-                    >
-                      <Icon name="trash" />
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        {!rows.length && (
-          <div className="mc-empty">
-            {data[tab].length || preview
-              ? '没有符合条件的记录'
-              : '暂无记录，可新增一行或批量导入 Excel'}
-          </div>
-        )}
+        <Table<Row>
+          rowKey="id"
+          className={'mc-table ' + tab}
+          tableLayout="fixed"
+          size="small"
+          pagination={false}
+          rowClassName={(r) => (dirty.has(r.id) ? 'changed' : '')}
+          dataSource={rows.slice(current * 20, current * 20 + 20)}
+          locale={{
+            emptyText:
+              data[tab].length || preview
+                ? '没有符合条件的记录'
+                : '暂无记录，可新增一行或批量导入 Excel',
+          }}
+          columns={[
+            { title: '#', key: 'index', width: 50, render: (_, __, i) => serial(i) },
+            ...fields,
+            {
+              title: '操作',
+              key: 'actions',
+              width: 66,
+              render: (_, r, i) => (
+                <button
+                  title="删除"
+                  aria-label={'删除第' + serial(i) + '行'}
+                  className="mc-delete"
+                  onClick={() => remove(r)}
+                >
+                  <Icon name="trash" />
+                </button>
+              ),
+            },
+          ]}
+        />
       </div>
       <div className="mc-pager">
         <span>共 {rows.length} 条记录</span>
-        <button disabled={!current} onClick={() => setPage(current - 1)}>
-          上一页
-        </button>
-        {current + 1} / {total}
-        <button disabled={current + 1 >= total} onClick={() => setPage(current + 1)}>
-          下一页
-        </button>
+        <Pagination
+          size="small"
+          current={current + 1}
+          pageSize={20}
+          total={rows.length}
+          showSizeChanger={false}
+          onChange={(n) => setPage(n - 1)}
+        />
       </div>
     </>
   );

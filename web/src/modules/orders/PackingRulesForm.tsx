@@ -1,196 +1,133 @@
-import { rotations, type RuleDraft } from './packingRules';
+import { Form, Button, Checkbox, Input, InputNumber, Select } from 'antd';
+import { rotations } from './packingRules';
+const options = (items: string[]) => items.map((value) => ({ value, label: value }));
+function numeric(i: number, key: string, label: string, min = 0) {
+  return (
+    <Form.Item
+      name={[i, key]}
+      label={label}
+      normalize={(v) => v ?? ''}
+      rules={[
+        {
+          validator: (_, v) =>
+            !v || (Number.isSafeInteger(Number(v)) && Number(v) >= min)
+              ? Promise.resolve()
+              : Promise.reject(new Error('请输入不小于 ' + min + ' 的整数')),
+        },
+      ]}
+    >
+      <InputNumber stringMode changeOnBlur={false} style={{ width: '100%' }} />
+    </Form.Item>
+  );
+}
 export function PackingRulesForm({
-  value,
-  change,
   saps,
   suppliers,
   zones,
-  busy,
 }: {
-  value: RuleDraft;
-  change: (v: RuleDraft) => void;
   saps: string[];
   suppliers: string[];
   zones: string[];
-  busy: boolean;
 }) {
-  const { products, boxes } = value;
+  const form = Form.useFormInstance();
   return (
-    <fieldset disabled={busy} className="packing-rules">
-      <p>仅对本次测算生效。单重和载荷以克计，预留和偏移以毫米计。空白使用默认值。</p>
-      <datalist id="order-saps">
-        {saps.map((s) => (
-          <option key={s} value={s} />
-        ))}
-      </datalist>
-      {products.map((r, i) => {
-        const patch = (part: Partial<typeof r>) =>
-          change({ ...value, products: products.map((a, j) => (i === j ? { ...a, ...part } : a)) });
-        return (
-          <div key={i} className="rule-row">
-            <label>
-              药品 SAP
-              <input
-                list="order-saps"
-                value={r.sap}
-                onChange={(e) => patch({ sap: e.target.value })}
-              />
-            </label>
-            <label>
-              单重 (g)
-              <input
-                inputMode="numeric"
-                value={r.weight}
-                onChange={(e) => patch({ weight: e.target.value })}
-              />
-            </label>
-            <label>
-              上方载荷 (g)
-              <input
-                inputMode="numeric"
-                value={r.above}
-                onChange={(e) => patch({ above: e.target.value })}
-              />
-            </label>
-            <label>
-              最大层位
-              <input
-                inputMode="numeric"
-                value={r.layers}
-                onChange={(e) => patch({ layers: e.target.value })}
-              />
-            </label>
-            <button
-              className="plain"
-              onClick={() => change({ ...value, products: products.filter((_, j) => j !== i) })}
+    <div className="body">
+      <p>仅对本次测算生效。空白使用默认值。</p>
+      <Form.List name="products">
+        {(fields, { add, remove }) => (
+          <>
+            {fields.map(({ key, name: i }) => (
+              <div key={key} className="rule-row">
+                <Form.Item
+                  name={[i, 'sap']}
+                  label="药品 SAP"
+                  rules={[{ required: true, message: '请选择药品' }]}
+                >
+                  <Select showSearch options={options(saps)} />
+                </Form.Item>
+                {numeric(i, 'weight', '单重 (g)', 1)}
+                {numeric(i, 'above', '上方载荷 (g)')}
+                {numeric(i, 'layers', '最大层位', 1)}
+                <Button type="link" danger onClick={() => remove(i)}>
+                  移除产品规则
+                </Button>
+                <Form.Item
+                  className="directions"
+                  name={[i, 'directions']}
+                  label="允许方向"
+                  rules={[
+                    { required: true, type: 'array', min: 1, message: '请至少选择一个允许方向' },
+                  ]}
+                >
+                  <Checkbox.Group options={[...rotations]} />
+                </Form.Item>
+              </div>
+            ))}
+            <Button
+              onClick={() =>
+                add({ sap: undefined, directions: ['XYZ'], weight: '', above: '', layers: '' })
+              }
             >
-              移除产品规则
-            </button>
-            <div className="directions">
-              允许方向{' '}
-              {rotations.map((d) => (
-                <label key={d}>
-                  <input
-                    type="checkbox"
-                    checked={r.directions.includes(d)}
-                    onChange={(e) =>
-                      patch({
-                        directions: e.target.checked
-                          ? [...r.directions, d]
-                          : r.directions.filter((x) => x !== d),
-                      })
-                    }
-                  />
-                  {d}
-                </label>
-              ))}
-            </div>
-          </div>
-        );
-      })}
-      {boxes.map((r, i) => {
-        const patch = (part: Partial<typeof r>) =>
-          change({ ...value, boxes: boxes.map((a, j) => (i === j ? { ...a, ...part } : a)) });
-        return (
-          <div key={i} className="rule-row">
-            <label>
-              承运商
-              <select value={r.supplier} onChange={(e) => patch({ supplier: e.target.value })}>
-                {suppliers.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              箱型编码
-              <input value={r.box} onChange={(e) => patch({ box: e.target.value })} />
-            </label>
-            <label>
-              运输温区
-              <select value={r.zone} onChange={(e) => patch({ zone: e.target.value })}>
-                {zones.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              最大载重 (g)
-              <input
-                inputMode="numeric"
-                value={r.payload}
-                onChange={(e) => patch({ payload: e.target.value })}
-              />
-            </label>
-            <label>
-              顶部预留 (mm)
-              <input
-                inputMode="numeric"
-                value={r.height}
-                onChange={(e) => patch({ height: e.target.value })}
-              />
-            </label>
-            <label>
-              重心偏移 (mm)
-              <input
-                inputMode="numeric"
-                value={r.offset}
-                onChange={(e) => patch({ offset: e.target.value })}
-              />
-            </label>
-            <button
-              className="plain"
-              onClick={() => change({ ...value, boxes: boxes.filter((_, j) => j !== i) })}
-            >
-              移除箱型规则
-            </button>
-          </div>
-        );
-      })}
-      <div className="field-presets">
-        <button
-          className="portal-btn"
-          onClick={() =>
-            change({
-              ...value,
-              products: [
-                ...products,
-                { sap: '', directions: ['XYZ'], weight: '', above: '', layers: '' },
-              ],
-            })
-          }
-        >
-          添加产品规则
-        </button>
-        <button
-          className="portal-btn"
-          disabled={!suppliers.length || !zones.length}
-          onClick={() =>
-            change({
-              ...value,
-              boxes: [
-                ...boxes,
-                {
+              添加产品规则
+            </Button>
+          </>
+        )}
+      </Form.List>
+      <Form.List name="boxes">
+        {(fields, { add, remove }) => (
+          <>
+            {fields.map(({ key, name: i }) => (
+              <div key={key} className="rule-row">
+                <Form.Item
+                  name={[i, 'supplier']}
+                  label="承运商"
+                  rules={[{ required: true, message: '请选择承运商' }]}
+                >
+                  <Select options={options(suppliers)} />
+                </Form.Item>
+                <Form.Item
+                  name={[i, 'box']}
+                  label="箱型编码"
+                  rules={[{ required: true, whitespace: true, message: '请输入箱型编码' }]}
+                >
+                  <Input />
+                </Form.Item>
+                <Form.Item
+                  name={[i, 'zone']}
+                  label="运输温区"
+                  rules={[{ required: true, message: '请选择温区' }]}
+                >
+                  <Select options={options(zones)} />
+                </Form.Item>
+                {numeric(i, 'payload', '最大载重 (g)', 1)}
+                {numeric(i, 'height', '顶部预留 (mm)')}
+                {numeric(i, 'offset', '重心偏移 (mm)')}
+                <Button type="link" danger onClick={() => remove(i)}>
+                  移除箱型规则
+                </Button>
+              </div>
+            ))}
+            <Button
+              disabled={!suppliers.length || !zones.length}
+              onClick={() =>
+                add({
                   supplier: suppliers[0],
                   zone: zones[0],
                   box: '',
                   payload: '',
                   height: '',
                   offset: '',
-                },
-              ],
-            })
-          }
-        >
-          添加箱型规则
-        </button>
-        <button
-          className="plain"
-          disabled={!products.length && !boxes.length}
-          onClick={() => change({ products: [], boxes: [] })}
-        >
-          恢复默认规则
-        </button>
-      </div>
-    </fieldset>
+                })
+              }
+            >
+              添加箱型规则
+            </Button>
+          </>
+        )}
+      </Form.List>
+      <Button type="link" onClick={() => form.resetFields(['products', 'boxes'])}>
+        恢复默认规则
+      </Button>
+    </div>
   );
 }
