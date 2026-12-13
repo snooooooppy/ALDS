@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from alds.adapters.persistence.repositories import DatasetRepository, DatasetSnapshot
+from alds.adapters.persistence.repositories import DatasetRepository
 from alds.adapters.spreadsheets.catalog import DatasetCatalog, DatasetSpec
 from alds.adapters.spreadsheets.reader import Table, TableReadError, read_table
 from alds.adapters.spreadsheets.templates import build_template
@@ -185,7 +185,3 @@ class DatasetService:
                     ],
                 )
             seen[key] = index
-
-
-def snapshot_columns(snapshot: DatasetSnapshot) -> tuple[str, ...]:
-    return snapshot.columns

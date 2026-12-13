@@ -1,4 +1,7 @@
+import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
+import { shutdownApplication } from '@/services/api';
+import { useToast } from '@/shared/hooks/useToast';
 
 const steps = [
   { index: 1, to: '/data-preparation', label: '数据准备' },
@@ -8,6 +11,24 @@ const steps = [
 ];
 
 export function WorkbenchLayout() {
+  const { showToast } = useToast();
+  const [busy, setBusy] = useState(false);
+
+  const shutdown = async () => {
+    if (!window.confirm('退出后当次订单与模拟结果将被清除，确认退出？')) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await shutdownApplication();
+      showToast('应用已退出，可关闭本页面', 'success');
+    } catch (caught) {
+      showToast(caught instanceof Error ? caught.message : String(caught), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="workbench">
       <aside className="workbench__nav">
@@ -25,6 +46,16 @@ export function WorkbenchLayout() {
             </NavLink>
           ))}
         </nav>
+        <div className="workbench__footer">
+          <button
+            type="button"
+            className="button button--ghost"
+            disabled={busy}
+            onClick={() => void shutdown()}
+          >
+            退出应用
+          </button>
+        </div>
       </aside>
       <main className="workbench__main">
         <Outlet />

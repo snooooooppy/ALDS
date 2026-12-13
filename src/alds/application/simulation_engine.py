@@ -18,7 +18,6 @@ from alds.shared.errors import AppError
 
 Q2 = Decimal("0.01")
 REQUIRED_KINDS = ("quotes", "geo", "pv", "zones", "region", "allowed_boxes", "volume_map")
-OPTIONAL_KINDS = ("cap", "packing")
 
 
 def order_id(row: dict[str, Any]) -> str:

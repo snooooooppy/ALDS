@@ -21,6 +21,13 @@ def _default_base_dir() -> Path:
     return Path.home() / ".local" / "share" / APP_NAME.lower()
 
 
+def resource_root() -> Path:
+    """只读资源根：开发时为仓库根，PyInstaller 运行时为 _MEIPASS。"""
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    return Path(__file__).resolve().parents[3]
+
+
 @dataclass(frozen=True, slots=True)
 class RuntimePaths:
     base_dir: Path

@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
-from alds.api.schemas.common import ErrorDetail, ErrorResponse, HealthResponse
+from alds.api.schemas.common import (
+    ErrorDetail,
+    ErrorResponse,
+    HealthResponse,
+    SessionResponse,
+    ShutdownResponse,
+)
 from alds.api.schemas.datasets import (
     DatasetPreview,
     DatasetStatus,
@@ -47,6 +53,8 @@ CONTRACT_MODELS: tuple[type[BaseModel], ...] = (
     ErrorDetail,
     ErrorResponse,
     HealthResponse,
+    SessionResponse,
+    ShutdownResponse,
     Preferences,
     PreferencesResponse,
     DatasetStatus,

@@ -7,7 +7,6 @@ import io
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from openpyxl import load_workbook
 
@@ -125,7 +124,3 @@ def read_table(data: bytes, filename: str) -> Table:
     if suffix in {".xlsx", ".xlsm"}:
         return _read_xlsx(data)
     raise TableReadError("仅支持 CSV 或 XLSX 文件")
-
-
-def cell_text(value: Any) -> str:
-    return _cell_text(value)

@@ -59,3 +59,11 @@ class ErrorResponse(ApiModel):
 class HealthResponse(ApiModel):
     status: str
     version: str
+
+
+class SessionResponse(ApiModel):
+    token: str
+
+
+class ShutdownResponse(ApiModel):
+    status: str

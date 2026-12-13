@@ -96,4 +96,24 @@ describe('request', () => {
 
     await expect(request('/api/v1/health')).rejects.toMatchObject({ code: 'NETWORK' });
   });
+
+  it('adds the local session token to mutating requests', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/session')) {
+        return jsonResponse({ token: 'token-1' });
+      }
+      return jsonResponse({ ok: true });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await request('/api/v1/preferences', {
+      method: 'PUT',
+      body: { hidden_order_columns: [] },
+    });
+
+    const call = fetchMock.mock.calls.find(([input]) => String(input).includes('/preferences'));
+    const init = call?.[1];
+    expect(init?.headers).toMatchObject({ 'X-ALDS-Token': 'token-1' });
+  });
 });

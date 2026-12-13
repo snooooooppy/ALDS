@@ -12,10 +12,6 @@ from alds.application.preferences import PreferencesService
 from alds.application.simulations import SimulationService
 
 
-def get_request_id(request: Request) -> str:
-    return str(getattr(request.state, "request_id", ""))
-
-
 def get_dataset_service(request: Request) -> DatasetService:
     return cast(DatasetService, request.app.state.dataset_service)
 

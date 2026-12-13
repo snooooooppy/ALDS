@@ -4,11 +4,21 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from alds.api.routes import datasets, health, orders, preferences, simulations
+from alds.api.routes import (
+    datasets,
+    health,
+    orders,
+    preferences,
+    session,
+    simulations,
+    system,
+)
 from alds.config.constants import API_PREFIX
 
 router = APIRouter(prefix=API_PREFIX)
 router.include_router(health.router, tags=["health"])
+router.include_router(session.router, tags=["session"])
+router.include_router(system.router, tags=["system"])
 router.include_router(datasets.router, tags=["datasets"])
 router.include_router(orders.router, tags=["orders"])
 router.include_router(simulations.router, tags=["simulations"])

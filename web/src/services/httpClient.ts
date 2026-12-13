@@ -13,6 +13,27 @@ export type RequestOptions = {
   headers?: Record<string, string>;
 };
 
+const SAFE_METHODS = new Set<string>(['GET', 'HEAD', 'OPTIONS']);
+
+let sessionToken: string | null = null;
+
+async function fetchSessionToken(): Promise<string> {
+  if (sessionToken !== null) {
+    return sessionToken;
+  }
+  const response = await fetch('/api/v1/session', { credentials: 'same-origin' });
+  if (!response.ok) {
+    throw new ApiError({
+      code: 'SESSION_UNAVAILABLE',
+      message: '无法获取本机会话令牌',
+      status: response.status,
+    });
+  }
+  const data = (await response.json()) as { token?: unknown };
+  sessionToken = typeof data.token === 'string' ? data.token : '';
+  return sessionToken;
+}
+
 async function readErrorPayload(response: Response) {
   try {
     return parseErrorPayload(await response.json());
@@ -26,6 +47,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   const controller = new AbortController();
   let timedOut = false;
+  const token = SAFE_METHODS.has(method) ? null : await fetchSessionToken();
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
@@ -43,6 +65,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       method,
       headers: {
         Accept: 'application/json',
+        ...(token ? { 'X-ALDS-Token': token } : {}),
         ...(body === undefined || isForm ? {} : { 'Content-Type': 'application/json' }),
         ...headers,
       },

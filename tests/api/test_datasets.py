@@ -44,7 +44,9 @@ def _client(base: Path) -> TestClient:
         log_level="WARNING",
         paths=RuntimePaths.resolve(base),
     )
-    return TestClient(create_app(settings))
+    client = TestClient(create_app(settings), base_url="http://127.0.0.1")
+    client.headers["X-ALDS-Token"] = client.get("/api/v1/session").json()["token"]
+    return client
 
 
 def test_import_status_preview_and_clear(client: TestClient) -> None:

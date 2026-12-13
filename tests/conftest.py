@@ -14,5 +14,7 @@ from alds.config.settings import Settings
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     monkeypatch.setenv("ALDS_DATA_DIR", str(tmp_path / "state"))
     settings = Settings.from_env()
-    with TestClient(create_app(settings)) as test_client:
+    with TestClient(create_app(settings), base_url="http://127.0.0.1") as test_client:
+        token = test_client.get("/api/v1/session").json()["token"]
+        test_client.headers["X-ALDS-Token"] = token
         yield test_client

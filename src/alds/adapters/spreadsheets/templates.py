@@ -7,8 +7,6 @@ from collections.abc import Sequence
 
 from openpyxl import Workbook
 
-from alds.adapters.spreadsheets.reader import read_table
-
 
 def build_template(label: str, columns: Sequence[str], labels: dict[str, str]) -> bytes:
     workbook = Workbook()
@@ -27,9 +25,3 @@ def build_template(label: str, columns: Sequence[str], labels: dict[str, str]) -
     stream = io.BytesIO()
     workbook.save(stream)
     return stream.getvalue()
-
-
-def template_from_existing(data: bytes, filename: str) -> bytes:
-    """预留：从已导入文件生成模板。"""
-    table = read_table(data, filename)
-    return build_template(filename, list(table.headers), {})

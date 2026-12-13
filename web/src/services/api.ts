@@ -141,3 +141,7 @@ export function commitSimulation(simulationId: string): Promise<CommitResult> {
 export function exportUrl(simulationId: string, kind: 'simulation' | 'appointment'): string {
   return `/api/v1/simulations/${simulationId}/exports/${kind}`;
 }
+
+export function shutdownApplication(): Promise<{ status: string }> {
+  return request<{ status: string }>('/api/v1/shutdown', { method: 'POST' });
+}

@@ -32,11 +32,31 @@ p {
 }
 
 .workbench__nav {
+  display: flex;
+  flex-direction: column;
   width: 220px;
   flex: 0 0 220px;
   background: var(--color-primary);
   color: #fff;
   padding: var(--space-5) var(--space-4);
+}
+
+.workbench__footer {
+  margin-top: auto;
+  padding-top: var(--space-5);
+}
+
+.button--ghost {
+  width: 100%;
+  border-color: rgb(255 255 255 / 35%);
+  background: transparent;
+  color: #fff;
+}
+
+.button--ghost:hover {
+  border-color: #fff;
+  color: #fff;
+  background: rgb(255 255 255 / 10%);
 }
 
 .workbench__brand {

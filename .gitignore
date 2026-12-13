@@ -21,6 +21,7 @@ __pycache__/
 build/
 dist/
 *.spec
+!packaging/windows/alds.spec
 
 # ---- 正式工程 ----
 .venv/

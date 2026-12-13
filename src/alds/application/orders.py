@@ -41,7 +41,3 @@ class OrderSession:
     def rows(self) -> list[dict[str, str]]:
         with self._lock:
             return [dict(row) for row in self._rows]
-
-    def clear(self) -> None:
-        with self._lock:
-            self._rows = []

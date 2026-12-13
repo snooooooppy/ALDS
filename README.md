@@ -1,76 +1,98 @@
-# 临床冷链箱型智能推荐工具
+# ALDS · 临床冷链箱型智能推荐工作台
 
-面向临床冷链运输的**箱型推荐与成本比价工作台**：把供应商报价、箱型几何规格、产品体积主数据、订单数据吃进来，按温区逐段推荐箱型、并列比价、支持人工指定，最后导出模拟结果与预约单。
+面向内部业务人员的 Windows 单机离线工作台：导入报价、箱型、产品体积、基础字典与当次订单，按温区逐段推荐箱型、多供应商并列比价、支持人工调整，最后校验并导出模拟结果与预约单。
 
-> ⚠️ **仓库内全部为模拟测试数据**，不是真实报价、不是真实订单，不代表任何供应商的实际价格。真实数据请供应商按《统一报价模板》重报后替换。
+> 仓库内全部为模拟测试数据，不代表任何真实报价、订单或供应商价格。
 
-## 目录结构
+## 目录
 
 | 路径 | 说明 |
 |---|---|
-| `prototype/` | 可运行原型：领域算法层、工作台服务与前端、验收脚本、模拟数据与模板 |
-| `docs/` | 需求与架构文档（PRD、架构设计、回归报告、类图/顺序图） |
-| `share/` | 分发包（zip 为构建产物，未纳入版本管理） |
-| `.workbuddy/` | 工作记录与决策备忘 |
+| `src/alds/` | 后端：`domain`（纯算法）、`application`（用例）、`adapters`（表格/SQLite）、`api`（FastAPI）、`bootstrap`（启动/装配）、`ops`（备份） |
+| `web/` | React 19 + TypeScript + Vite 前端 |
+| `tests/` | pytest：领域等价、契约、数据导入、模拟/调整/导出、安全 |
+| `docs/` | 架构、业务规则、数据契约、迁移与交付文档 |
+| `packaging/windows/` | PyInstaller 免安装打包与 Windows CI |
+| `prototype/` | 旧原型，仅作规则参照；正式代码不引用 |
 
-## 快速开始
-
-需要 Python 3.9+，**零第三方依赖**即可跑通全部断言（`openpyxl` 为可选增强）。
+## 快速开始（开发）
 
 ```bash
-cd prototype
-
-# 工作台（推荐日常使用，支持上传真实数据）
-python workbench.py                # 启动并自动打开浏览器
-python workbench.py --no-browser   # 仅启动服务
-
-# 基线链路
-python make_data.py                # 生成统一报价模板 + 模拟测试数据
-python run_demo.py                 # 主流程 + 35 条断言
-python verify_extensibility.py      # 验证「新增供应商无需改代码」
-
-# 体积 / 装箱模拟链路
-python make_volume_data.py
-python run_volume_sim.py
+uv sync --extra dev
+uv run alds                      # 启动本机工作台，默认 127.0.0.1:18765
 ```
 
-服务只监听 `127.0.0.1`，默认端口 18765（被占用自动顺延），访问地址以控制台打印为准。
-详细说明见 [`prototype/README.md`](prototype/README.md)。
+前端开发：
 
-## 工作台四步流程
+```bash
+cd web
+npm ci
+npm run dev                      # 5173，/api 代理到 18765
+```
+
+生产构建（由 FastAPI 同源托管 `web/dist`）：
+
+```bash
+cd web && npm run build
+```
+
+开发时 API 文档见 `http://127.0.0.1:18765/docs`；打包版关闭调试与文档路由。
+
+## 测试
+
+```bash
+uv run ruff format --check src tests
+uv run ruff check src tests
+uv run mypy src/alds
+uv run pytest
+
+cd web
+npm run format:check
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npm run api:check
+```
+
+## 四步流程
 
 **数据准备 → 参数设置 → 模拟结果 → 校验与导出**
 
-- 支持三类核心数据（供应商报价 / 箱型数据 / 订单数据）与六类配套数据上传，含表头校验与模板下载。
-- 结果页支持逐温区段调整箱型与数量、多供应商并列比价、人工覆盖与留痕。
-- 导出「模拟结果」与「预约单」两类 Excel。
+- 数据集：报价 / 箱型规格 / 产品体积 / 适配矩阵 + 温区、区域、允许箱型、体积档映射；CSV/XLSX，中文/英文表头兼容，严格列契约与去重键。
+- 订单：35 列在线编辑、旧 34 列兼容、列显隐；仅保留在本次运行中。
+- 结果：逐温区段调整、供应商切换、人工单价、单票修订 CAS、批量应用/保存、三成本。
+- 导出：提交方案后从同一已保存快照生成模拟结果（5 sheet）与预约单（3 sheet），带公式注入防护。
 
-## 核心设计口径
+## 核心不变式
 
-| 决策 | 落地要点 |
-|---|---|
-| 按具名箱型建模 | 箱型体积档映射缺失时不出金额、不进预约单 |
-| 温区严禁混装（法规硬性） | `zone_id` 为不可关闭分组键，跨温区合并直接抛异常 |
-| 起点默认苏州、逐票可改 | `origin_source` 留痕，缺线路走人工补录费率并进快照 |
-| 多供应商并列比价 | 每票对全部供应商各出整票方案，推荐最低价，支持人工选定；一票不拆供应商 |
+1. 数据导入先全部校验，再事务写入；失败保留旧版本。
+2. 模拟会话冻结数据集版本、参数与订单；数据或参数变化使结果过期。
+3. 每票独立 `revision`；预览零写入，保存后才更新权威状态。
+4. 金额用 `Decimal`，API 传输定点字符串；前端不参与金额运算。
+5. 温区禁止混装；一票只选一家供应商。
+6. 未提交、已过期或校验失败的方案不能导出；任何保存都会撤销提交。
+
+## 本地数据
+
+```text
+%LOCALAPPDATA%/ALDS/     # 非 Windows 为 ~/.local/share/alds
+├── data/alds.db
+├── backups/
+├── logs/
+└── temp/
+```
+
+备份/恢复：`alds-backup`、`alds-backup --restore <文件>`。
+
+## 打包
+
+见 [`packaging/windows/README.md`](packaging/windows/README.md) 与 [`docs/delivery/windows-packaging.md`](docs/delivery/windows-packaging.md)。PyInstaller 必须在 Windows 上执行，CI 会在 `windows-latest` 生成免安装 zip、SHA-256 与第三方依赖清单。
 
 ## 文档索引
 
-| 文档 | 内容 |
-|---|---|
-| `docs/01`–`docs/08` | 立项调研、架构评审、决策依据与落定 |
-| `docs/09`–`docs/12` | 产品体积主数据与装箱模拟匹配（v2） |
-| `docs/13`–`docs/17` | 工作台 v3–v5 增量 PRD / 架构 / 回归 |
-| `docs/18`–`docs/23` | 工作台 v6–v7 增量与回归 |
-| `docs/24`–`docs/26` | 工作台 v8 问题诊断、增量 PRD、回归测试 |
-| `docs/27` | 免安装 exe 打包说明 |
-| `docs/*.mermaid` | 类图与顺序图（v6 / v7 增量版） |
-
-## 分发
-
-`share/` 下保留两种分发形式的 zip：Python 源码分享包，以及内置 Python 运行时的免安装 exe 包。zip 为构建产物，未纳入 git 版本管理；打包方法见 `docs/27`。
-
-## 许可与注意
-
-- 代码为内部业务原型，未声明开源许可。
-- 免安装 exe 未签名，Windows SmartScreen 可能提示；详见 `docs/27`。
+- [架构](docs/architecture/persistence.md) · [前端页面](docs/architecture/frontend-pages.md)
+- [领域规则](docs/business-rules/simulation-and-manual-adjustment.md)
+- [数据契约](docs/data-contracts/dataset-contracts.md) · [API 契约](docs/data-contracts/api-contracts.md)
+- [领域迁移](docs/migration/domain-migration.md)
+- [导出说明](docs/delivery/export-spec.md) · [安全](docs/delivery/security.md) · [发布清单](docs/delivery/release-checklist.md)
