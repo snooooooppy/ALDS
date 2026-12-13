@@ -9,5 +9,6 @@ type StatusBadgeProps = {
 };
 
 export function StatusBadge({ kind, children }: StatusBadgeProps) {
-  return <span className={`status-badge status-badge--${kind}`}>{children}</span>;
+  const tone = kind === 'default' ? '' : kind;
+  return <span className={`tag${tone ? ` ${tone}` : ''}`}>{children}</span>;
 }

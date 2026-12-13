@@ -8,7 +8,6 @@ import {
   type DatasetStatus,
 } from '@/services/api';
 import { Modal } from '@/shared/components/Modal';
-import { StatusBadge } from '@/shared/components/StatusBadge';
 
 type DatasetCardProps = {
   status: DatasetStatus;
@@ -68,22 +67,13 @@ export function DatasetCard({ status, onChanged, notify }: DatasetCardProps) {
   };
 
   return (
-    <div className="card dataset-card">
-      <div className="dataset-card__head">
-        <div>
-          <h3 className="dataset-card__title">{status.label}</h3>
-          <p className="dataset-card__meta">
-            {status.required ? '必需' : '可选'} ·{' '}
-            {status.loaded ? `已导入 ${status.row_count} 行` : '未导入'}
-          </p>
-        </div>
-        {status.required ? (
-          <StatusBadge kind={status.loaded ? 'ok' : 'warn'}>
-            {status.loaded ? '就绪' : '缺失'}
-          </StatusBadge>
-        ) : null}
-      </div>
-      <div className="dataset-card__actions">
+    <div className="dcard">
+      <h3>{status.label}</h3>
+      <p>
+        {status.required ? '必需' : '可选'} ·{' '}
+        {status.loaded ? `已导入 ${status.row_count} 行` : '未导入'}
+      </p>
+      <div className="acts">
         <input
           ref={inputRef}
           type="file"
@@ -94,7 +84,7 @@ export function DatasetCard({ status, onChanged, notify }: DatasetCardProps) {
         />
         <button
           type="button"
-          className="button button--primary"
+          className="btn sm primary"
           disabled={busy}
           onClick={() => inputRef.current?.click()}
         >
@@ -102,26 +92,29 @@ export function DatasetCard({ status, onChanged, notify }: DatasetCardProps) {
         </button>
         <button
           type="button"
-          className="button"
+          className="btn sm"
           disabled={!status.loaded || busy}
           onClick={openPreview}
         >
           预览
         </button>
-        <a className="button" href={templateUrl(status.kind)} download>
+        <a className="btn sm" href={templateUrl(status.kind)} download>
           模板
         </a>
-        <button type="button" className="button" disabled={!status.loaded || busy} onClick={clear}>
+        <button type="button" className="btn sm" disabled={!status.loaded || busy} onClick={clear}>
           清空
         </button>
+        <span className={`badge ${status.loaded ? 'ok' : 'warn'}`}>
+          {status.loaded ? '就绪' : '缺失'}
+        </span>
       </div>
       {preview ? (
         <Modal title={`${status.label} 预览`} onClose={() => setPreview(null)}>
-          <p className="dataset-card__meta">
+          <p className="hint">
             共 {preview.total} 行，显示前 {preview.rows.length} 行
           </p>
-          <div className="table-scroll">
-            <table className="data-table">
+          <div className="tblwrap">
+            <table>
               <thead>
                 <tr>
                   {preview.columns.map((column) => (

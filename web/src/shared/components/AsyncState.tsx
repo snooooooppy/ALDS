@@ -15,7 +15,9 @@ export function EmptyState({ title = '暂无数据', description }: EmptyStatePr
 export function LoadingState({ label = '加载中…' }: { label?: string }) {
   return (
     <div className="async-state async-state--loading" aria-busy="true">
-      <p className="async-state__title">{label}</p>
+      <p className="async-state__title">
+        <span className="spin" /> {label}
+      </p>
     </div>
   );
 }
@@ -30,7 +32,7 @@ export function ErrorState({ message, onRetry }: ErrorStateProps) {
     <div className="async-state async-state--error" role="alert">
       <p className="async-state__title">{message}</p>
       {onRetry ? (
-        <button type="button" className="button" onClick={onRetry}>
+        <button type="button" className="btn sm" onClick={onRetry}>
           重试
         </button>
       ) : null}

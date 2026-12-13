@@ -30,34 +30,32 @@ export function WorkbenchLayout() {
   };
 
   return (
-    <div className="workbench">
-      <aside className="workbench__nav">
-        <div className="workbench__brand">ALDS</div>
-        <p className="workbench__subtitle">临床冷链箱型智能推荐工作台</p>
-        <nav className="workbench__steps">
+    <div>
+      <aside className="side">
+        <div className="brand">
+          <b>ALDS</b>
+          <p>临床冷链箱型智能推荐工作台</p>
+        </div>
+        <nav className="nav">
+          <div className="cap">工作流程</div>
           {steps.map((step) => (
             <NavLink
               key={step.to}
               to={step.to}
-              className={({ isActive }) => `step${isActive ? ' step--active' : ''}`}
+              className={({ isActive }) => `navitem${isActive ? ' on' : ''}`}
             >
-              <span className="step__index">{step.index}</span>
-              {step.label}
+              <span className="no">{step.index}</span>
+              <span className="tx">{step.label}</span>
             </NavLink>
           ))}
         </nav>
-        <div className="workbench__footer">
-          <button
-            type="button"
-            className="button button--ghost"
-            disabled={busy}
-            onClick={() => void shutdown()}
-          >
+        <div className="sidefoot">
+          <button type="button" className="btn sm" disabled={busy} onClick={() => void shutdown()}>
             退出应用
           </button>
         </div>
       </aside>
-      <main className="workbench__main">
+      <main className="main">
         <Outlet />
       </main>
     </div>

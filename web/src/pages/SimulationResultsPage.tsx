@@ -14,7 +14,6 @@ import {
 } from '@/services/api';
 import { useWorkbenchStore } from '@/stores/workbenchStore';
 import { EmptyState, ErrorState, LoadingState } from '@/shared/components/AsyncState';
-import { StatusBadge } from '@/shared/components/StatusBadge';
 import { useToast } from '@/shared/hooks/useToast';
 
 export function SimulationResultsPage() {
@@ -75,12 +74,18 @@ export function SimulationResultsPage() {
 
   if (!simulationId) {
     return (
-      <section className="page">
+      <section>
+        <header className="top">
+          <div>
+            <h1>模拟结果</h1>
+            <p>尚未运行模拟。</p>
+          </div>
+        </header>
         <EmptyState title="尚未运行模拟" description="请先在参数设置页选择供应商并运行模拟。" />
         <div className="page__actions">
           <button
             type="button"
-            className="button button--primary"
+            className="btn primary"
             onClick={() => navigate('/simulation-settings')}
           >
             去参数设置
@@ -92,7 +97,12 @@ export function SimulationResultsPage() {
 
   if (error) {
     return (
-      <section className="page">
+      <section>
+        <header className="top">
+          <div>
+            <h1>模拟结果</h1>
+          </div>
+        </header>
         <ErrorState message={error} onRetry={() => void load()} />
       </section>
     );
@@ -100,7 +110,12 @@ export function SimulationResultsPage() {
 
   if (!simulation) {
     return (
-      <section className="page">
+      <section>
+        <header className="top">
+          <div>
+            <h1>模拟结果</h1>
+          </div>
+        </header>
         <LoadingState />
       </section>
     );
@@ -123,7 +138,7 @@ export function SimulationResultsPage() {
       const proposal = order.proposals.find(
         (item) => item.supplier_id === order.selected_supplier_id,
       );
-      const segment = proposal?.segments[0];
+      const segment = (proposal?.segments ?? [])[0];
       if (!segment) {
         throw new Error(`订单 ${order.order_id} 没有可调整的温区段`);
       }
@@ -202,182 +217,189 @@ export function SimulationResultsPage() {
   const cost = simulation.cost_summary;
 
   return (
-    <section className="page">
-      <header className="page__header">
-        <h1 className="page__title">模拟结果</h1>
-        <p className="page__description">
-          模拟编号 {simulation.simulation_id.slice(0, 8)} · 供应商{' '}
-          {simulation.parameters.suppliers.join('、')} · α {simulation.parameters.alpha} · 起点{' '}
-          {simulation.parameters.default_origin_city}
-        </p>
-        {simulation.expired ? (
-          <div className="notice notice--warn">参数或数据已变化，请重新模拟。</div>
-        ) : null}
-        {simulation.committed ? (
-          <div className="notice notice--ok">方案已提交，可前往校验与导出。</div>
-        ) : null}
+    <section>
+      <header className="top">
+        <div>
+          <h1>模拟结果</h1>
+          <p>
+            模拟编号 {simulation.simulation_id.slice(0, 8)} · 供应商{' '}
+            {simulation.parameters.suppliers.join('、')} · α {simulation.parameters.alpha} · 起点{' '}
+            {simulation.parameters.default_origin_city}
+          </p>
+        </div>
+        <div className="right">
+          {simulation.expired ? <span className="pill">结果已过期</span> : null}
+          {simulation.committed ? <span className="pill blue">已提交</span> : null}
+          <span className="pill">无方案 {cost.no_plan} 票</span>
+          <span className="pill">红级 {cost.blocked} 票</span>
+          <button type="button" className="btn sm" onClick={() => navigate('/validation-export')}>
+            校验与导出
+          </button>
+        </div>
       </header>
 
-      <div className="cost-strip card">
-        <span>
-          最优 <strong>{cost.best}</strong>
-        </span>
-        <span>
-          当前 <strong>{cost.current}</strong>
-        </span>
-        <span>
-          最差 <strong>{cost.worst}</strong>
-        </span>
-        <span>
-          差额 <strong>{cost.gap}</strong>
-        </span>
-        <span>
-          覆盖 {cost.covered}/{cost.total} 票
-        </span>
-        <span>无方案 {cost.no_plan} 票</span>
-        <span>红级 {cost.blocked} 票</span>
+      {simulation.expired ? (
+        <div className="notice notice--warn">参数或数据已变化，请重新模拟后再提交或导出。</div>
+      ) : null}
+
+      <div className="kpis">
+        <div className="kpi">
+          <div className="lb">最优</div>
+          <div className="vl">{cost.best}</div>
+        </div>
+        <div className="kpi">
+          <div className="lb">当前</div>
+          <div className="vl">{cost.current}</div>
+        </div>
+        <div className="kpi">
+          <div className="lb">最差</div>
+          <div className="vl">{cost.worst}</div>
+        </div>
+        <div className="kpi">
+          <div className="lb">差额</div>
+          <div className="vl">{cost.gap}</div>
+        </div>
+        <div className="kpi">
+          <div className="lb">覆盖</div>
+          <div className="vl">
+            {cost.covered}/{cost.total}
+          </div>
+        </div>
       </div>
 
-      <div className="toolbar card">
-        <button type="button" className="button" onClick={selectAll}>
-          全选
-        </button>
-        <button type="button" className="button" onClick={invert}>
-          反选
-        </button>
-        <button type="button" className="button" onClick={selectAnomalies}>
-          仅选异常
-        </button>
-        <button type="button" className="button" onClick={() => setSelectedIds([])}>
-          清空
-        </button>
-        <span className="toolbar__divider" />
-        <label className="field field--inline">
-          <span className="field__label">批量箱数</span>
-          <input
-            className="input input--number"
-            type="number"
-            min={1}
-            value={batchCount}
-            onChange={(event) => setBatchCount(event.target.value)}
-          />
-        </label>
-        <button
-          type="button"
-          className="button"
-          disabled={busy}
-          onClick={() => void runBatch('apply')}
-        >
-          应用到选中
-        </button>
-        <button
-          type="button"
-          className="button button--primary"
-          disabled={busy}
-          onClick={() => void runBatch('save')}
-        >
-          批量保存
-        </button>
-        <span className="toolbar__spacer" />
-        <button type="button" className="button" onClick={() => navigate('/validation-export')}>
-          校验与导出
-        </button>
+      <div id="batchBar">
+        <div className="bbrow">
+          <button type="button" className="btn sm" onClick={selectAll}>
+            全选
+          </button>
+          <button type="button" className="btn sm" onClick={invert}>
+            反选
+          </button>
+          <button type="button" className="btn sm" onClick={selectAnomalies}>
+            仅选异常
+          </button>
+          <button type="button" className="btn sm" onClick={() => setSelectedIds([])}>
+            清空
+          </button>
+          <span className="bbsep" />
+          <label className="pickbox">
+            批量箱数
+            <input
+              type="number"
+              min={1}
+              value={batchCount}
+              onChange={(event) => setBatchCount(event.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            className="btn sm"
+            disabled={busy}
+            onClick={() => void runBatch('apply')}
+          >
+            应用到选中
+          </button>
+          <button
+            type="button"
+            className="btn sm primary"
+            disabled={busy}
+            onClick={() => void runBatch('save')}
+          >
+            批量保存
+          </button>
+          <span className="sp" />
+          <span className="muted">已选 {selectedIds.length} 票</span>
+        </div>
       </div>
 
-      <div className="table-scroll card">
-        <table className="result-table">
-          <thead>
-            <tr>
-              <th>选择</th>
-              <th>供应商</th>
-              <th>申请人</th>
-              <th>订单号</th>
-              <th>温区</th>
-              <th>箱型</th>
-              <th>箱数</th>
-              <th>单价</th>
-              <th>金额</th>
-              <th>状态</th>
-              <th>容量来源</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {simulation.orders.map((order, orderIndex) => {
-              const proposal = order.proposals.find(
-                (item) => item.supplier_id === order.selected_supplier_id,
-              );
-              const segments = proposal?.segments ?? [];
-              const rows = segments.length > 0 ? segments : [null];
-              const pending = store.pendingOrders.includes(order.order_id);
-              const applicant = applicantByOrder.get(order.order_id) ?? '—';
-              return rows.map((segment, index) => (
-                <tr
-                  key={`${order.order_id}-${index}`}
-                  id={index === 0 ? `order-block-${orderIndex}` : undefined}
-                  className={pending ? 'row--pending' : undefined}
-                >
-                  {index === 0 ? (
-                    <td rowSpan={rows.length} className="cell--center">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.includes(order.order_id)}
-                        onChange={() =>
-                          setSelectedIds((current) =>
-                            current.includes(order.order_id)
-                              ? current.filter((id) => id !== order.order_id)
-                              : [...current, order.order_id],
-                          )
-                        }
-                      />
-                    </td>
-                  ) : null}
-                  {index === 0 ? (
-                    <td rowSpan={rows.length}>
-                      <select
-                        className="input"
-                        value={order.selected_supplier_id ?? ''}
-                        onChange={(event) => void switchSupplier(order, event.target.value)}
-                      >
-                        {order.proposals.map((item) => (
-                          <option key={item.supplier_id} value={item.supplier_id}>
-                            {item.supplier_name || item.supplier_id}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                  ) : null}
-                  {index === 0 ? <td rowSpan={rows.length}>{applicant}</td> : null}
-                  {index === 0 ? (
-                    <td rowSpan={rows.length} className="mono">
-                      {order.order_id}
-                      {pending ? <div className="tag tag--warn">待保存</div> : null}
-                    </td>
-                  ) : null}
-                  <td>{segment?.zone_label || segment?.zone_id || '—'}</td>
-                  <td>{segment?.box_id || '—'}</td>
-                  <td className="num">{segment?.box_count ?? '—'}</td>
-                  <td className="num">{segment?.unit_price ?? '—'}</td>
-                  <td className="num">{segment?.amount ?? '—'}</td>
-                  {index === 0 ? (
-                    <td rowSpan={rows.length}>
-                      <StatusBadge kind={order.status.kind}>{order.status.text}</StatusBadge>
-                    </td>
-                  ) : null}
-                  <td>{segment?.capacity_source || segment?.note || '—'}</td>
-                  {index === 0 ? (
-                    <td rowSpan={rows.length}>
-                      <button type="button" className="button" onClick={() => setAdjusting(order)}>
-                        调整
-                      </button>
-                    </td>
-                  ) : null}
-                </tr>
-              ));
-            })}
-          </tbody>
-        </table>
-      </div>
+      {simulation.orders.map((order, orderIndex) => {
+        const proposal = order.proposals.find(
+          (item) => item.supplier_id === order.selected_supplier_id,
+        );
+        const segments = proposal?.segments ?? [];
+        const pending = store.pendingOrders.includes(order.order_id);
+        const applicant = applicantByOrder.get(order.order_id) ?? '—';
+        const tone = order.status.kind === 'default' ? '' : order.status.kind;
+        return (
+          <div
+            key={order.order_id}
+            id={`order-block-${orderIndex}`}
+            className={`oblk${pending ? ' state-dirty' : ''}`}
+          >
+            <div className="obhead">
+              <label className="pickbox">
+                <input
+                  type="checkbox"
+                  checked={selectedIds.includes(order.order_id)}
+                  onChange={() =>
+                    setSelectedIds((current) =>
+                      current.includes(order.order_id)
+                        ? current.filter((id) => id !== order.order_id)
+                        : [...current, order.order_id],
+                    )
+                  }
+                />
+                选择
+              </label>
+              <b>订单 {order.order_id}</b>
+              <span className={`badge${tone ? ` ${tone}` : ''}`}>{order.status.text}</span>
+              {pending ? <span className="tag warn">待保存</span> : null}
+              <span className="muted">申请人：{applicant}</span>
+              <span className="sp" />
+              <select
+                value={order.selected_supplier_id ?? ''}
+                onChange={(event) => void switchSupplier(order, event.target.value)}
+              >
+                {order.proposals.map((item) => (
+                  <option key={item.supplier_id} value={item.supplier_id}>
+                    {item.supplier_name || item.supplier_id}
+                  </option>
+                ))}
+              </select>
+              <span className="badge blue">金额 {order.current_amount ?? '—'}</span>
+              <button type="button" className="btn sm" onClick={() => setAdjusting(order)}>
+                调整
+              </button>
+            </div>
+            <div className="tblwrap" style={{ border: 0, borderRadius: 0 }}>
+              <table className="oblk-tbl">
+                <thead>
+                  <tr>
+                    <th>温区</th>
+                    <th>箱型</th>
+                    <th>箱数</th>
+                    <th>单价</th>
+                    <th>金额</th>
+                    <th>容量来源</th>
+                    <th>备注</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {segments.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="muted">
+                        该订单暂无可计价的温区段
+                      </td>
+                    </tr>
+                  ) : (
+                    segments.map((segment, index) => (
+                      <tr key={`${order.order_id}-${index}`}>
+                        <td>{segment.zone_label || segment.zone_id || '—'}</td>
+                        <td>{segment.box_id || '—'}</td>
+                        <td className="num">{segment.box_count ?? '—'}</td>
+                        <td className="num">{segment.unit_price ?? '—'}</td>
+                        <td className="num">{segment.amount ?? '—'}</td>
+                        <td>{segment.capacity_source || '—'}</td>
+                        <td>{segment.note || '—'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })}
 
       {adjusting ? (
         <AdjustmentDialog

@@ -9,22 +9,22 @@ type ModalProps = {
 
 export function Modal({ title, onClose, children, footer }: ModalProps) {
   return (
-    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+    <div className="modal show" role="presentation" onClick={onClose}>
       <div
-        className="modal"
+        className="dialog"
         role="dialog"
         aria-modal="true"
         aria-label={title}
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="modal__header">
-          <h2 className="modal__title">{title}</h2>
-          <button type="button" className="button" onClick={onClose}>
+        <header>
+          <b>{title}</b>
+          <button type="button" className="btn sm" onClick={onClose}>
             关闭
           </button>
         </header>
-        <div className="modal__body">{children}</div>
-        {footer ? <footer className="modal__footer">{footer}</footer> : null}
+        <div className="content">{children}</div>
+        {footer ? <footer>{footer}</footer> : null}
       </div>
     </div>
   );

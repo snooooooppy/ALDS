@@ -33,7 +33,7 @@ export function OrderEditorDialog({ row, onClose, onSubmit }: OrderEditorDialogP
       title="编辑订单"
       onClose={onClose}
       footer={
-        <button type="button" className="button button--primary" onClick={submit}>
+        <button type="button" className="btn primary" onClick={submit}>
           保存
         </button>
       }

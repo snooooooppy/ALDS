@@ -82,7 +82,7 @@ export function DataPreparationPage() {
     setBusy(true);
     try {
       await saveOrders(next);
-      showToast(`订单 ${orderKey(row)} 已保存`, 'success');
+      showToast(`订单 ${orderKey(row as unknown as Record<string, unknown>)} 已保存`, 'success');
       setEditing(null);
       await load();
     } catch (caught) {
@@ -93,14 +93,27 @@ export function DataPreparationPage() {
   };
 
   const visibleColumns = ORDER_COLUMNS.filter((column) => !hidden.includes(column.key));
+  const missingLabels = datasets
+    ? datasets.missing.map(
+        (kind) => datasets.datasets.find((item) => item.kind === kind)?.label ?? kind,
+      )
+    : [];
 
   return (
-    <section className="page">
-      <header className="page__header">
-        <h1 className="page__title">数据准备</h1>
-        <p className="page__description">
-          导入供应商报价、箱型规格、产品体积、适配矩阵与四类基础字典；订单仅保留在本次运行中。
-        </p>
+    <section>
+      <header className="top">
+        <div>
+          <h1>数据准备</h1>
+          <p>
+            导入供应商报价、箱型规格、产品体积、适配矩阵与四类基础字典；订单仅保留在本次运行中。
+          </p>
+        </div>
+        <div className="right">
+          <span className="pill blue">订单 {orders.length} 行</span>
+          {datasets && datasets.missing.length > 0 ? (
+            <span className="pill">缺 {datasets.missing.length} 项</span>
+          ) : null}
+        </div>
       </header>
 
       {error ? (
@@ -111,10 +124,11 @@ export function DataPreparationPage() {
         <>
           {datasets.missing.length > 0 ? (
             <div className="notice notice--warn">
-              缺少必需数据：{datasets.missing.join('、')}。请先导入后再运行模拟。
+              缺少必需数据：{missingLabels.join('、')}。请先导入后再运行模拟。
             </div>
           ) : null}
-          <div className="dataset-grid">
+
+          <div className="grid2">
             {datasets.datasets.map((status) => (
               <DatasetCard
                 key={status.kind}
@@ -125,54 +139,53 @@ export function DataPreparationPage() {
             ))}
           </div>
 
-          <div className="card section-card">
-            <div className="section-card__head">
-              <div>
-                <h2 className="section-title">待分析订单</h2>
-                <p className="dataset-card__meta">
-                  当前 {orders.length} 行；旧 34 列文件可直接上传
-                </p>
-              </div>
-              <div className="dataset-card__actions">
-                <input
-                  ref={orderFileRef}
-                  type="file"
-                  accept=".csv,.xlsx"
-                  hidden
-                  onChange={(event) => void importOrderFile(event.target.files)}
-                />
-                <button
-                  type="button"
-                  className="button button--primary"
-                  disabled={busy}
-                  onClick={() => orderFileRef.current?.click()}
-                >
-                  导入订单
-                </button>
-              </div>
+          <div className="card">
+            <h2>
+              <span className="bar" />
+              待分析订单
+            </h2>
+            <p className="hint">当前 {orders.length} 行；旧 34 列文件可直接上传</p>
+            <div className="row">
+              <input
+                ref={orderFileRef}
+                type="file"
+                accept=".csv,.xlsx"
+                hidden
+                onChange={(event) => void importOrderFile(event.target.files)}
+              />
+              <button
+                type="button"
+                className="btn primary"
+                disabled={busy}
+                onClick={() => orderFileRef.current?.click()}
+              >
+                导入订单
+              </button>
             </div>
 
-            <details className="column-picker">
+            <details className="adv" style={{ marginTop: '12px' }}>
               <summary>列显隐（已隐藏 {hidden.length} 列）</summary>
-              <div className="column-picker__grid">
-                {ORDER_COLUMNS.map((column) => (
-                  <label key={column.key} className="checkbox">
-                    <input
-                      type="checkbox"
-                      checked={!hidden.includes(column.key)}
-                      onChange={() => void toggleColumn(column.key)}
-                    />
-                    {column.label}
-                  </label>
-                ))}
+              <div className="body">
+                <div className="colvis">
+                  {ORDER_COLUMNS.map((column) => (
+                    <label key={column.key}>
+                      <input
+                        type="checkbox"
+                        checked={!hidden.includes(column.key)}
+                        onChange={() => void toggleColumn(column.key)}
+                      />
+                      {column.label}
+                    </label>
+                  ))}
+                </div>
               </div>
             </details>
 
             {orders.length === 0 ? (
-              <p className="page__hint">尚未导入订单。</p>
+              <p className="muted">尚未导入订单。</p>
             ) : (
-              <div className="table-scroll">
-                <table className="data-table">
+              <div className="tblwrap">
+                <table>
                   <thead>
                     <tr>
                       {visibleColumns.map((column) => (
@@ -183,7 +196,7 @@ export function DataPreparationPage() {
                   </thead>
                   <tbody>
                     {orders.map((row, index) => (
-                      <tr key={`${orderKey(row)}-${index}`}>
+                      <tr key={`${orderKey(row as unknown as Record<string, unknown>)}-${index}`}>
                         {visibleColumns.map((column) => (
                           <td key={column.key}>
                             {String((row as unknown as Record<string, unknown>)[column.key] ?? '')}
@@ -192,7 +205,7 @@ export function DataPreparationPage() {
                         <td>
                           <button
                             type="button"
-                            className="button"
+                            className="btn sm"
                             onClick={() => setEditing({ row, index })}
                           >
                             编辑

@@ -91,96 +91,118 @@ export function SimulationSettingsPage() {
     }
   };
 
-  if (datasets === null && !error) {
-    return (
-      <section className="page">
-        <header className="page__header">
-          <h1 className="page__title">参数设置</h1>
-        </header>
-        <LoadingState />
-      </section>
-    );
-  }
-
   return (
-    <section className="page">
-      <header className="page__header">
-        <h1 className="page__title">参数设置</h1>
-        <p className="page__description">选择供应商组合、默认起始城市与容积折减系数 α。</p>
+    <section>
+      <header className="top">
+        <div>
+          <h1>参数设置</h1>
+          <p>选择供应商组合、默认起始城市与容积折减系数 α。</p>
+        </div>
+        <div className="right">
+          <span className="pill">订单 {orderCount} 行</span>
+          {datasets && datasets.missing.length > 0 ? (
+            <span className="pill">缺 {datasets.missing.length} 项</span>
+          ) : null}
+        </div>
       </header>
 
       {error ? <ErrorState message={error} /> : null}
+      {datasets === null && !error ? <LoadingState /> : null}
 
-      <div className="card page__body stack">
-        {datasets && datasets.missing.length > 0 ? (
-          <div className="notice notice--warn">
-            缺少必需数据：{datasets.missing.join('、')}。
-            <button type="button" className="button" onClick={() => navigate('/data-preparation')}>
-              去数据准备
-            </button>
+      {datasets ? (
+        <>
+          {datasets.missing.length > 0 ? (
+            <div className="notice notice--warn">
+              缺少必需数据：
+              {datasets.missing
+                .map((kind) => datasets.datasets.find((item) => item.kind === kind)?.label ?? kind)
+                .join('、')}
+              。
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => navigate('/data-preparation')}
+              >
+                去数据准备
+              </button>
+            </div>
+          ) : null}
+          {orderCount === 0 ? (
+            <div className="notice notice--warn">
+              尚未导入订单。
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => navigate('/data-preparation')}
+              >
+                去数据准备
+              </button>
+            </div>
+          ) : null}
+
+          <div className="card">
+            <h2>
+              <span className="bar" />
+              供应商组合
+            </h2>
+            <p className="hint">至少选择一家；一票只选一家供应商。</p>
+            <div className="chips">
+              {suppliers.length === 0 ? (
+                <span className="muted">尚无可用供应商报价。</span>
+              ) : (
+                suppliers.map((supplier) => (
+                  <button
+                    key={supplier}
+                    type="button"
+                    className={`chip${selected.includes(supplier) ? ' on' : ''}`}
+                    onClick={() => toggleSupplier(supplier)}
+                  >
+                    {supplier}
+                  </button>
+                ))
+              )}
+            </div>
           </div>
-        ) : null}
-        {orderCount === 0 ? (
-          <div className="notice notice--warn">
-            尚未导入订单。
-            <button type="button" className="button" onClick={() => navigate('/data-preparation')}>
-              去数据准备
-            </button>
+
+          <div className="card">
+            <h2>
+              <span className="bar" />
+              参数
+            </h2>
+            <p className="hint">参数变更后旧结果会过期，需要重新模拟。</p>
+            <div className="fields">
+              <div className="field">
+                <label>默认起始城市</label>
+                <input
+                  className="input"
+                  value={origin}
+                  onChange={(event) => setOrigin(event.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>容积折减系数 α</label>
+                <input
+                  className="input"
+                  inputMode="decimal"
+                  value={alpha}
+                  onChange={(event) => setAlpha(event.target.value)}
+                />
+              </div>
+            </div>
+            <div className="row" style={{ marginTop: '14px' }}>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={busy || suppliers.length === 0 || orderCount === 0}
+                onClick={() => void run()}
+              >
+                {busy ? '模拟中…' : '运行模拟'}
+              </button>
+              <span className="muted">默认起点苏州；α 默认 0.80。</span>
+            </div>
           </div>
-        ) : null}
-
-        <div className="field">
-          <span className="field__label">供应商组合</span>
-          <div className="checkbox-row">
-            {suppliers.length === 0 ? (
-              <span className="page__hint">尚无可用供应商报价。</span>
-            ) : (
-              suppliers.map((supplier) => (
-                <label key={supplier} className="checkbox">
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(supplier)}
-                    onChange={() => toggleSupplier(supplier)}
-                  />
-                  {supplier}
-                </label>
-              ))
-            )}
-          </div>
-        </div>
-
-        <div className="form-row">
-          <label className="field">
-            <span className="field__label">默认起始城市</span>
-            <input
-              className="input"
-              value={origin}
-              onChange={(event) => setOrigin(event.target.value)}
-            />
-          </label>
-          <label className="field">
-            <span className="field__label">容积折减系数 α</span>
-            <input
-              className="input"
-              inputMode="decimal"
-              value={alpha}
-              onChange={(event) => setAlpha(event.target.value)}
-            />
-          </label>
-        </div>
-
-        <div className="form-row">
-          <button
-            type="button"
-            className="button button--primary"
-            disabled={busy || suppliers.length === 0 || orderCount === 0}
-            onClick={() => void run()}
-          >
-            {busy ? '模拟中…' : '运行模拟'}
-          </button>
-          <span className="page__hint">参数变更后旧结果会过期，需要重新模拟。</span>
-        </div>
-      </div>
+        </>
+      ) : null}
     </section>
   );
 }

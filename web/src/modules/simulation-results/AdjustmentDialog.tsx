@@ -80,12 +80,12 @@ export function AdjustmentDialog({
       onClose={onClose}
       footer={
         <>
-          <button type="button" className="button" disabled={busy} onClick={() => void run(false)}>
+          <button type="button" className="btn sm" disabled={busy} onClick={() => void run(false)}>
             预览
           </button>
           <button
             type="button"
-            className="button button--primary"
+            className="btn sm primary"
             disabled={busy}
             onClick={() => void run(true)}
           >
@@ -94,76 +94,76 @@ export function AdjustmentDialog({
         </>
       }
     >
-      {rows.length === 0 ? <p>该订单暂无可调整的温区段。</p> : null}
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>温区</th>
-            <th>箱型</th>
-            <th>箱数</th>
-            <th>人工单价（可选）</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            <tr key={row.unitId}>
-              <td>{row.zoneLabel}</td>
-              <td>
-                <input
-                  className="input"
-                  value={row.boxId}
-                  onChange={(event) =>
-                    setRows((current) =>
-                      current.map((item, itemIndex) =>
-                        itemIndex === index ? { ...item, boxId: event.target.value } : item,
-                      ),
-                    )
-                  }
-                />
-              </td>
-              <td>
-                <input
-                  className="input input--number"
-                  type="number"
-                  min={1}
-                  value={row.boxCount}
-                  onChange={(event) =>
-                    setRows((current) =>
-                      current.map((item, itemIndex) =>
-                        itemIndex === index
-                          ? { ...item, boxCount: Number(event.target.value) }
-                          : item,
-                      ),
-                    )
-                  }
-                />
-              </td>
-              <td>
-                <input
-                  className="input"
-                  placeholder="留空按报价"
-                  value={row.unitPrice}
-                  onChange={(event) =>
-                    setRows((current) =>
-                      current.map((item, itemIndex) =>
-                        itemIndex === index ? { ...item, unitPrice: event.target.value } : item,
-                      ),
-                    )
-                  }
-                />
-              </td>
+      {rows.length === 0 ? <p className="hint">该订单暂无可调整的温区段。</p> : null}
+      <div className="tblwrap">
+        <table>
+          <thead>
+            <tr>
+              <th>温区</th>
+              <th>箱型</th>
+              <th>箱数</th>
+              <th>人工单价（可选）</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((row, index) => (
+              <tr key={row.unitId}>
+                <td>{row.zoneLabel}</td>
+                <td>
+                  <input
+                    className="input"
+                    value={row.boxId}
+                    onChange={(event) =>
+                      setRows((current) =>
+                        current.map((item, itemIndex) =>
+                          itemIndex === index ? { ...item, boxId: event.target.value } : item,
+                        ),
+                      )
+                    }
+                  />
+                </td>
+                <td>
+                  <input
+                    className="input"
+                    type="number"
+                    min={1}
+                    value={row.boxCount}
+                    onChange={(event) =>
+                      setRows((current) =>
+                        current.map((item, itemIndex) =>
+                          itemIndex === index
+                            ? { ...item, boxCount: Number(event.target.value) }
+                            : item,
+                        ),
+                      )
+                    }
+                  />
+                </td>
+                <td>
+                  <input
+                    className="input"
+                    placeholder="留空按报价"
+                    value={row.unitPrice}
+                    onChange={(event) =>
+                      setRows((current) =>
+                        current.map((item, itemIndex) =>
+                          itemIndex === index ? { ...item, unitPrice: event.target.value } : item,
+                        ),
+                      )
+                    }
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {error ? <p className="form-error">{error}</p> : null}
       {preview ? (
-        <div className="preview-box">
-          <p>
-            预览金额：<strong>{preview.order.current_amount ?? '—'}</strong> · 状态：
-            {preview.order.status.text}
-          </p>
-          <p className="dataset-card__meta">预览不写入，保存后才生效。</p>
+        <div className="notice">
+          预览金额：<strong>{preview.order.current_amount ?? '—'}</strong> · 状态：
+          {preview.order.status.text}
+          <div className="muted">预览不写入，保存后才生效。</div>
         </div>
       ) : null}
     </Modal>
