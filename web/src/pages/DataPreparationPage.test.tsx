@@ -27,7 +27,7 @@ describe('DataPreparationPage', () => {
         if (url.includes('/preferences')) {
           return json({ preferences: { hidden_order_columns: [] } });
         }
-        return json({ datasets: [], missing: [] });
+        return json({ datasets: [], missing: [], workspace_id: 'test', temperatures: [] });
       }),
     );
 

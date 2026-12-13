@@ -52,6 +52,16 @@ export function WorkbenchLayout() {
               <span className="tx">{step.label}</span>
             </NavLink>
           ))}
+          <div className="cap">数据管理</div>
+          <NavLink
+            to="/master-data"
+            className={({ isActive }) => (isActive ? 'navitem on' : 'navitem')}
+          >
+            <span className="no" aria-hidden="true">
+              ≡
+            </span>
+            <span className="tx">主数据维护</span>
+          </NavLink>
         </nav>
         <div className="sidefoot">
           配套数据自动记忆

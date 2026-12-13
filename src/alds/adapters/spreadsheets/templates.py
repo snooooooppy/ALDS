@@ -7,9 +7,16 @@ from collections.abc import Sequence
 
 from openpyxl import Workbook
 
+from alds.domain.master import TEMPERATURES
+
 
 def build_template(
-    label: str, columns: Sequence[str], labels: dict[str, str], rows: Sequence[dict[str, str]] = ()
+    label: str,
+    columns: Sequence[str],
+    labels: dict[str, str],
+    rows: Sequence[dict[str, str]] = (),
+    *,
+    temperatures: Sequence[str] = TEMPERATURES,
 ) -> bytes:
     workbook = Workbook()
     worksheet = workbook.active
@@ -21,15 +28,32 @@ def build_template(
 
     from openpyxl.utils import get_column_letter
 
-    if "temperature" in columns:
+    zone_column = "temperature" if "temperature" in columns else "运输温区"
+    if zone_column in columns:
         from openpyxl.worksheet.datavalidation import DataValidation
 
-        from alds.domain.master import TEMPERATURES
+        col = get_column_letter(columns.index(zone_column) + 1)
+        formula = '"' + ",".join(temperatures) + '"'
+        if len(formula) > 255:
+            from openpyxl.workbook.defined_name import DefinedName
 
-        col = get_column_letter(columns.index("temperature") + 1)
+            options = workbook.create_sheet("温区选项")
+            for i, t in enumerate(temperatures, 1):
+                options.cell(i, 1, t).data_type = "s"
+            options.sheet_state = "hidden"
+            workbook.defined_names.add(
+                DefinedName(
+                    "TemperatureOptions", attr_text=f"'温区选项'!$A$1:$A${len(temperatures)}"
+                )
+            )
+            formula = "TemperatureOptions"
         rule = DataValidation(
-            type="list", formula1='"' + ",".join(TEMPERATURES) + '"', showErrorMessage=True
+            type="list", formula1=formula, showErrorMessage="unit_price" not in columns
         )
+        if "unit_price" in columns:
+            rule.promptTitle = "适用温区"
+            rule.prompt = "可从列表选择或手填一个温区，如 -25至-15℃。新温区随报价导入。"
+            rule.showInputMessage = True
         rule.error = "每行只选择一个温区"
         worksheet.add_data_validation(rule)
         rule.add(f"{col}2:{col}50001")

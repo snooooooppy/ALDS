@@ -18,6 +18,7 @@ from alds.adapters.persistence.db import Database
 from alds.adapters.persistence.repositories import DatasetRepository, PreferencesRepository
 from alds.api.exception_handlers import register_exception_handlers
 from alds.api.router import router as api_router
+from alds.application.initial_data import load_initial_master_data
 from alds.application.preferences import PreferencesService
 from alds.bootstrap.workspace import Workspaces
 from alds.config.constants import API_PREFIX, APP_DISPLAY_NAME
@@ -65,6 +66,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     database.initialize()
 
     dataset_repository = DatasetRepository(database.session_factory)
+    load_initial_master_data(dataset_repository)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:

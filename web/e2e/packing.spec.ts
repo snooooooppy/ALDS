@@ -153,3 +153,67 @@ test('preserves fields across column changes and saves the exact draft after rel
   await expect(supplier).toHaveValue('华冷医药物流');
   await expect(block.getByText('已保存', { exact: true })).toBeVisible();
 });
+
+test('manages a temperature and a box in the isolated master data page', async ({ page }) => {
+  await page.goto('/');
+  const loaded = page.waitForResponse('**/orders/sample');
+  await page.getByRole('button', { name: '载入示例' }).click();
+  expect((await loaded).ok()).toBeTruthy();
+  await expect(page.getByText('已载入 64 行 / 50 票订单')).toBeVisible();
+  await page.getByRole('link', { name: '主数据维护' }).click();
+  await page.getByLabel('新增温区').fill('5~15℃');
+  await page.getByRole('button', { name: '添加温区' }).click();
+  const zone = page.getByRole('button', { name: '5-15℃', exact: true });
+  await expect(zone).toBeVisible();
+  await page.reload();
+  await expect(zone).toBeVisible();
+  const card = page.locator('.dcard').filter({ hasText: '箱型规格' });
+  await card.getByRole('button', { name: '新增记录' }).click();
+  const modal = page.getByRole('dialog', { name: '新增箱型规格' });
+  await modal.getByLabel('供应商').fill('S-TEST');
+  await modal.getByLabel('箱型', { exact: true }).fill('BX-TEST');
+  await modal.getByLabel(/计价容积/).fill('25');
+  for (const name of ['内长', '内宽', '内高']) await modal.getByLabel(new RegExp(name)).fill('200');
+  await modal.getByLabel('适用温区').selectOption('5-15℃');
+  await modal.getByRole('button', { name: '保存新增' }).click();
+  await expect(modal).toHaveCount(0);
+  await zone.click();
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: '删除温区' }).click();
+  await expect(page.getByText(/正在被箱型规格使用/)).toBeVisible();
+  await card.getByRole('button', { name: '在线查看' }).click();
+  const row = page.getByRole('row').filter({ hasText: 'BX-TEST' });
+  await row.getByRole('button', { name: '删除' }).click();
+  await expect(row).toHaveCount(0);
+  await page.getByRole('button', { name: '关闭', exact: true }).click();
+  await page.getByRole('button', { name: '删除温区' }).click();
+  await expect(zone).toHaveCount(0);
+});
+
+test('imports handwritten supplier temperatures and refreshes the master list', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const loaded = page.waitForResponse('**/orders/sample');
+  await page.getByRole('button', { name: '载入示例' }).click();
+  expect((await loaded).ok()).toBeTruthy();
+  await expect(page.getByText('已载入 64 行 / 50 票订单')).toBeVisible();
+  await page.getByRole('link', { name: '主数据维护' }).click();
+  const quotes = page.locator('.dcard').filter({ hasText: '供应商报价' });
+  const uploadResponse = page.waitForResponse('**/datasets/quotes/import');
+  await quotes.locator('input[type=file]').setInputFiles({
+    name: '手填温区.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      '供应商,适用温区,计价容积（L）,始发城市,目的城市,单价（元/箱）\n中集冷云,−25至−15°C,0-15,苏州,上海,148.80\n中集冷云,5~15℃,101–130,苏州,上海,390.60',
+    ),
+  });
+  const response = await uploadResponse;
+  expect(response.ok(), await response.text()).toBeTruthy();
+  await expect(page.getByText(/已新增 1 个温区/)).toBeVisible();
+  await expect(page.getByRole('button', { name: '5-15℃', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '-25至-15℃', exact: true })).toHaveCount(1);
+  await quotes.getByRole('button', { name: '在线查看' }).click();
+  await expect(page.getByRole('cell', { name: '-25至-15℃', exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '101-130', exact: true })).toBeVisible();
+});

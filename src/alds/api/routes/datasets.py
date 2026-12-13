@@ -29,11 +29,15 @@ def list_datasets(
 ) -> DatasetStatusResponse:
     statuses = service.statuses()
     return DatasetStatusResponse(
+        workspace_id=request.state.workspace.workspace_id,
+        temperatures=service.temperatures(),
         sample_mode=request.state.workspace is not request.app.state.workspaces.original,
         datasets=[
             DatasetStatus(
                 kind=status.kind,
                 label=status.label,
+                columns=status.columns,
+                version=status.version,
                 required=status.required,
                 loaded=status.loaded,
                 row_count=status.row_count,
@@ -73,6 +77,7 @@ async def import_dataset(
         imported=result.imported,
         replaced=result.replaced,
         warnings=result.warnings,
+        added_temperatures=result.added_temperatures,
     )
 
 
@@ -139,7 +144,36 @@ def export_master(
 
 
 @router.get("/datasets/temperatures")
-def temperatures() -> list[str]:
-    from alds.domain.master import TEMPERATURES
+def temperatures(service: DatasetService = Depends(get_dataset_service)) -> list[str]:
+    return service.temperatures()
 
-    return list(TEMPERATURES)
+
+@router.put("/datasets/temperatures")
+def update_temperatures(
+    before: list[str],
+    values: list[str],
+    orders: OrderSession = Depends(get_order_session),
+    service: DatasetService = Depends(get_dataset_service),
+) -> list[str]:
+    return service.replace_temperatures(before, values, orders.rows())
+
+
+@router.post("/datasets/{kind}/rows", status_code=204)
+def add_row(
+    kind: DatasetKind,
+    values: list[str],
+    expected_version: int = Body(ge=0),
+    service: DatasetService = Depends(get_dataset_service),
+) -> None:
+    service.edit(kind, None, [], values, expected_version)
+
+
+@router.delete("/datasets/{kind}/rows/{index}", status_code=204)
+def delete_row(
+    kind: DatasetKind,
+    index: int,
+    before: list[str],
+    expected_version: int = Body(ge=1),
+    service: DatasetService = Depends(get_dataset_service),
+) -> None:
+    service.edit(kind, index, before, None, expected_version)

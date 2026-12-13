@@ -10,9 +10,13 @@ from alds.application.datasets import DatasetService
 from alds.application.orders import OrderSession
 from alds.application.preferences import PreferencesService
 from alds.application.simulations import SimulationService
+from alds.shared.errors import AppError
 
 
 def get_dataset_service(request: Request) -> DatasetService:
+    expected = request.headers.get("X-ALDS-Workspace")
+    if expected is not None and expected != request.state.workspace.workspace_id:
+        raise AppError("WORKSPACE_CHANGED", "工作区已切换，请刷新后重试", 409)
     return cast(DatasetService, request.state.workspace.datasets)
 
 

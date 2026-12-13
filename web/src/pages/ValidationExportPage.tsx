@@ -1,3 +1,4 @@
+import { PendingOrders } from '@/modules/simulation-results/PendingOrders';
 import { strategies } from '@/modules/simulation-results/strategies';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -137,6 +138,7 @@ export function ValidationExportPage() {
           </button>
         </div>
       </header>
+      <PendingOrders simulation={simulation} />
 
       <div className="kpis">
         <div className="kpi">

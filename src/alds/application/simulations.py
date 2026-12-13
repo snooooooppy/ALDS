@@ -12,6 +12,7 @@ from alds.adapters.spreadsheets.workbooks import (
     build_result_workbook,
 )
 from alds.application import simulation_presenter as presenter
+from alds.application.master_data import order_gaps
 from alds.application.orders import OrderSession
 from alds.application.packing_jobs import PackingJobs
 from alds.application.packing_worker import Worker
@@ -88,7 +89,7 @@ class SimulationService:
         origin = str(parameters.get("default_origin_city") or "苏州").strip() or "苏州"
         alpha = str(parameters.get("alpha") or SCH.DEFAULT_ALPHA)
         datasets = self._datasets.latest_many(list(master.FIELDS))
-        ctx, cfg = build_context(datasets, rows, origin, alpha)
+        ctx, cfg = build_context(datasets, rows, origin, alpha, self._datasets.temperatures())
         mode = parameters.get("mode", "enforce_3d")
         strategy = parameters.get("strategy", "boxes")
         rules = parameters.get("rules", {})
@@ -96,12 +97,6 @@ class SimulationService:
 
         cfg = replace(cfg, volume_sim_mode=mode)
         ctx.update(cfg=cfg, worker=self.worker, mode=mode, strategy=strategy, rules=rules)
-        units: dict[str, set[str]] = {}
-        for line in ctx["line_rows"]:
-            if line["unit"]:
-                units.setdefault(line["sap_code"], set()).add(line["unit"])
-        if any(len(u) > 1 for u in units.values()):
-            raise AppError("UNIT_CONFLICT", "同一 SAP 的订单包装单位不一致，无法匹配尺寸", 422)
         for sap in rules.get("products", {}):
             if sap not in ctx["products"]:
                 raise AppError("RULE", "约束中的 SAP 不存在：" + sap, 422)
@@ -127,12 +122,30 @@ class SimulationService:
         if unknown:
             raise AppError("SUPPLIER_UNKNOWN", f"供应商不在报价清单中：{unknown}", 422)
 
+        pending = order_gaps(ctx, selected, allow_manual=True)
+        if pending:
+            ctx["line_rows"] = [
+                line for line in ctx["line_rows"] if line["order_id"] not in pending
+            ]
+            rows = [row for row in rows if order_id(row) not in pending]
+            ctx["raw_orders"] = rows
+            if not rows:
+                first = next(iter(pending))
+                raise AppError(
+                    "ORDER_LINES_EXCLUDED",
+                    f"全部 {len(pending)} 票待维护，请在数据准备查看明细。"
+                    f"{first} · {pending[first][0]}",
+                    422,
+                    [{"field": "order_id", "value": oid, "row": None} for oid in pending],
+                )
+
         scope = (
             "multi"
             if set(selected) == set(all_suppliers)
             else "custom:" + ",".join(sorted(selected))
         )
         result = json.loads(V.canonical_json(run_scope(ctx, scope, suppliers_override=selected)))
+        result["pending_orders"] = pending
         outside = sorted(set(all_suppliers) - set(selected))
         universe = _slim_universe(result)
         result["_outside"] = {c["order_id"]: [] for c in result["comparisons"]}

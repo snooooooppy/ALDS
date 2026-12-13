@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { ORDER_COLUMNS } from '@/config/orderColumns';
-import type { OrderRow } from '@/services/api';
+import { getTemperatures, type OrderRow } from '@/services/api';
 import { Modal } from '@/shared/components/Modal';
 
 type OrderTableDialogProps = {
@@ -18,6 +18,12 @@ export function OrderTableDialog({
   onSave,
   onOpenColumns,
 }: OrderTableDialogProps) {
+  const [zones, setZones] = useState<string[]>([]);
+  useEffect(() => {
+    void getTemperatures()
+      .then(setZones)
+      .catch(() => setZones([]));
+  }, []);
   const visible = ORDER_COLUMNS.filter((column) => !hidden.includes(column.key));
   // Retain every field even when the user reorders or hides columns mid-edit.
   const [draft, setDraft] = useState(() => rows.map((row) => ({ ...row, qty: String(row.qty) })));
@@ -47,6 +53,11 @@ export function OrderTableDialog({
         全部 {ORDER_COLUMNS.length} 列均可输入并保存；当前显示 {visible.length}{' '}
         列（可在「列设置」调整）。
       </p>
+      <datalist id="order-zones">
+        {zones.map((t) => (
+          <option key={t} value={t} />
+        ))}
+      </datalist>
       <div className="tblwrap" style={{ maxHeight: '58vh' }}>
         <table>
           <thead>
@@ -64,6 +75,7 @@ export function OrderTableDialog({
                 {visible.map((column) => (
                   <td key={column.key}>
                     <input
+                      list={column.key === 'zone_raw' ? 'order-zones' : undefined}
                       className="input"
                       style={{ minWidth: 130 }}
                       value={draft[rowIndex]?.[column.key] ?? ''}

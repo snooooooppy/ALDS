@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -12,8 +12,9 @@ from typing import Any
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from alds.adapters.persistence.models import DatasetVersion, Preference
-from alds.domain.master import FIELDS
+from alds.adapters.persistence.models import DatasetVersion, Preference, SchemaMeta
+from alds.domain.master import FIELDS, TEMPERATURES, zone_input
+from alds.domain.temperature import zone_key_from_raw
 from alds.shared.errors import AppError
 
 
@@ -50,9 +51,71 @@ def _to_snapshot(record: DatasetVersion) -> DatasetSnapshot:
     )
 
 
+def _dataset_record(
+    kind: str,
+    version: int,
+    source_file: str,
+    columns: Sequence[str],
+    rows: Sequence[Mapping[str, str]],
+) -> DatasetVersion:
+    rows_json = json.dumps([dict(row) for row in rows], ensure_ascii=False, separators=(",", ":"))
+    return DatasetVersion(
+        kind=kind,
+        version=version,
+        created_at=datetime.now(UTC).isoformat(),
+        source_file=source_file[:255],
+        columns_json=json.dumps(list(columns), ensure_ascii=False),
+        rows_json=rows_json,
+        row_count=len(rows),
+        checksum=hashlib.sha256(rows_json.encode("utf-8")).hexdigest(),
+    )
+
+
 class DatasetRepository:
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
+
+    @staticmethod
+    def _temperatures(session: Session) -> list[str]:
+        record = session.get(Preference, "master.temperatures")
+        return list(json.loads(record.value)) if record else list(TEMPERATURES)
+
+    @staticmethod
+    def _write_temperatures(session: Session, values: list[str]) -> None:
+        session.merge(
+            Preference(key="master.temperatures", value=json.dumps(values, ensure_ascii=False))
+        )
+
+    def temperatures(self) -> list[str]:
+        with self._session_factory() as session:
+            return self._temperatures(session)
+
+    def replace_temperatures(self, before: list[str], values: list[str]) -> None:
+        with self._session_factory() as session, session.begin():
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            if self._temperatures(session) != before:
+                raise AppError("STALE_DATA", "温区已变化，请刷新后重试", 409)
+            removed = set(before) - set(values)
+            for kind, label in (("quotes", "供应商报价"), ("geo", "箱型规格")):
+                if not removed:
+                    break
+                record = session.scalar(
+                    select(DatasetVersion)
+                    .where(DatasetVersion.kind == kind)
+                    .order_by(DatasetVersion.version.desc())
+                    .limit(1)
+                )
+                if record and json.loads(record.columns_json) == list(FIELDS[kind]):
+                    used = removed.intersection(
+                        row["temperature"] for row in json.loads(record.rows_json)
+                    )
+                    if used:
+                        raise AppError(
+                            "TEMPERATURE_IN_USE",
+                            f"{'、'.join(sorted(used))} 正在被{label}使用，请先调整对应数据",
+                            409,
+                        )
+            self._write_temperatures(session, values)
 
     def latest(self, kind: str) -> DatasetSnapshot | None:
         with self._session_factory() as session:
@@ -72,6 +135,45 @@ class DatasetRepository:
     def latest_many(self, kinds: Sequence[str]) -> dict[str, DatasetSnapshot]:
         return {kind: snapshot for kind in kinds if (snapshot := self.latest(kind)) is not None}
 
+    def initialize_master_data(
+        self, load: Callable[[], Mapping[str, tuple[str, list[dict[str, str]]]]]
+    ) -> None:
+        with self._session_factory() as session, session.begin():
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            key = "master_data_initialized"
+            marker = session.get(SchemaMeta, key)
+            if marker is not None and marker.value == "2":
+                return
+            for kind, (source, rows) in load().items():
+                latest = session.scalar(
+                    select(DatasetVersion)
+                    .where(DatasetVersion.kind == kind)
+                    .order_by(DatasetVersion.version.desc())
+                    .limit(1)
+                )
+                if latest is None:
+                    # The previous initializer had no way to distinguish clears from missing rows.
+                    if marker is not None:
+                        continue
+                elif json.loads(latest.columns_json) == list(FIELDS[kind]):
+                    continue
+                if kind == "quotes":
+                    current = self._temperatures(session)
+                    by_zone = {zone_key_from_raw(zone_input(value)): value for value in current}
+                    for row in rows:
+                        value = row["temperature"]
+                        row["temperature"] = by_zone.setdefault(
+                            zone_key_from_raw(zone_input(value)), value
+                        )
+                    if len(by_zone) != len(current):
+                        self._write_temperatures(session, list(by_zone.values()))
+                version = latest.version + 1 if latest is not None else 1
+                session.add(_dataset_record(kind, version, source, tuple(FIELDS[kind]), rows))
+            if marker is None:
+                session.add(SchemaMeta(key=key, value="2"))
+            else:
+                marker.value = "2"
+
     def save(
         self,
         kind: str,
@@ -80,36 +182,54 @@ class DatasetRepository:
         rows: Sequence[Mapping[str, str]],
         *,
         expected_version: int | None = None,
+        temperature_extension: tuple[list[str], list[str]] | None = None,
     ) -> DatasetSnapshot:
         payload = [dict(row) for row in rows]
-        rows_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        checksum = hashlib.sha256(rows_json.encode("utf-8")).hexdigest()
-        created_at = datetime.now(UTC).isoformat()
-
         with self._session_factory() as session, session.begin():
             # Serialize the version check and INSERT, including concurrent imports.
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
             latest = session.scalar(
                 select(func.max(DatasetVersion.version)).where(DatasetVersion.kind == kind)
             )
-            if expected_version is not None and latest != expected_version:
+            if kind in ("quotes", "geo") and "temperature" in columns:
+                current = self._temperatures(session)
+                if kind == "quotes" and temperature_extension:
+                    before, added = temperature_extension
+                    if before != current:
+                        raise AppError("STALE_DATA", "温区已变化，请刷新后重新导入", 409)
+                    current = current + added
+                    self._write_temperatures(session, current)
+                allowed = set(current)
+                if any(row.get("temperature") not in allowed for row in payload):
+                    raise AppError("STALE_DATA", "温区已变化，请刷新后重试", 409)
+            # A legacy snapshot is not an active table and can be superseded by its first row.
+            active_version = latest or 0
+            if expected_version == 0 and latest:
+                previous = session.scalar(
+                    select(DatasetVersion.columns_json).where(
+                        DatasetVersion.kind == kind, DatasetVersion.version == latest
+                    )
+                )
+                if previous and json.loads(previous) != list(columns):
+                    active_version = 0
+            if expected_version is not None and active_version != expected_version:
                 raise AppError("STALE_DATA", "数据版本已变化，请刷新后重试", 409)
-            record = DatasetVersion(
-                kind=kind,
-                version=int(latest or 0) + 1,
-                created_at=created_at,
-                source_file=source_file[:255],
-                columns_json=json.dumps(list(columns), ensure_ascii=False),
-                rows_json=rows_json,
-                row_count=len(payload),
-                checksum=checksum,
-            )
+            record = _dataset_record(kind, int(latest or 0) + 1, source_file, columns, payload)
             session.add(record)
             session.flush()
             return _to_snapshot(record)
 
-    def clear(self, kind: str) -> None:
+    def clear(self, kind: str, expected_version: int | None = None) -> None:
         with self._session_factory() as session, session.begin():
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            if (
+                expected_version is not None
+                and session.scalar(
+                    select(func.max(DatasetVersion.version)).where(DatasetVersion.kind == kind)
+                )
+                != expected_version
+            ):
+                raise AppError("STALE_DATA", "数据版本已变化，请刷新后重试", 409)
             session.execute(delete(DatasetVersion).where(DatasetVersion.kind == kind))
 
 

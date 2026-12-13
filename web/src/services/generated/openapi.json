@@ -271,6 +271,50 @@
         "title": "BatchResult",
         "type": "object"
       },
+      "Body_add_row_api_v1_datasets__kind__rows_post": {
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "values",
+          "expected_version"
+        ],
+        "title": "Body_add_row_api_v1_datasets__kind__rows_post",
+        "type": "object"
+      },
+      "Body_delete_row_api_v1_datasets__kind__rows__index__delete": {
+        "properties": {
+          "before": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Before",
+            "type": "array"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "before",
+          "expected_version"
+        ],
+        "title": "Body_delete_row_api_v1_datasets__kind__rows__index__delete",
+        "type": "object"
+      },
       "Body_edit_row_api_v1_datasets__kind__rows__index__patch": {
         "properties": {
           "before": {
@@ -338,6 +382,30 @@
           "file"
         ],
         "title": "Body_import_orders_api_v1_orders_import_post",
+        "type": "object"
+      },
+      "Body_update_temperatures_api_v1_datasets_temperatures_put": {
+        "properties": {
+          "before": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Before",
+            "type": "array"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "before",
+          "values"
+        ],
+        "title": "Body_update_temperatures_api_v1_datasets_temperatures_put",
         "type": "object"
       },
       "BoxOption": {
@@ -591,6 +659,13 @@
       "DatasetStatus": {
         "additionalProperties": false,
         "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
           "kind": {
             "$ref": "#/components/schemas/DatasetKind"
           },
@@ -637,11 +712,18 @@
             ],
             "default": null,
             "title": "Updated At"
+          },
+          "version": {
+            "minimum": 0,
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
           "kind",
-          "label"
+          "label",
+          "columns",
+          "version"
         ],
         "title": "DatasetStatus",
         "type": "object"
@@ -667,9 +749,22 @@
             "default": false,
             "title": "Sample Mode",
             "type": "boolean"
+          },
+          "temperatures": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Temperatures",
+            "type": "array"
+          },
+          "workspace_id": {
+            "title": "Workspace Id",
+            "type": "string"
           }
         },
         "required": [
+          "workspace_id",
+          "temperatures",
           "datasets",
           "missing"
         ],
@@ -813,6 +908,13 @@
       "ImportResult": {
         "additionalProperties": false,
         "properties": {
+          "added_temperatures": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Added Temperatures",
+            "type": "array"
+          },
           "imported": {
             "minimum": 0,
             "title": "Imported",
@@ -2490,6 +2592,16 @@
           "parameters": {
             "$ref": "#/components/schemas/SimulationParameters"
           },
+          "pending_orders": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Pending Orders",
+            "type": "object"
+          },
           "simulation_id": {
             "maxLength": 128,
             "minLength": 1,
@@ -2774,6 +2886,49 @@
         "tags": [
           "datasets"
         ]
+      },
+      "put": {
+        "operationId": "update_temperatures_api_v1_datasets_temperatures_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_update_temperatures_api_v1_datasets_temperatures_put"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response Update Temperatures Api V1 Datasets Temperatures Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Temperatures",
+        "tags": [
+          "datasets"
+        ]
       }
     },
     "/api/v1/datasets/validate": {
@@ -2999,7 +3154,102 @@
         ]
       }
     },
+    "/api/v1/datasets/{kind}/rows": {
+      "post": {
+        "operationId": "add_row_api_v1_datasets__kind__rows_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DatasetKind"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_add_row_api_v1_datasets__kind__rows_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Row",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
     "/api/v1/datasets/{kind}/rows/{index}": {
+      "delete": {
+        "operationId": "delete_row_api_v1_datasets__kind__rows__index__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DatasetKind"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "title": "Index",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_delete_row_api_v1_datasets__kind__rows__index__delete"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Row",
+        "tags": [
+          "datasets"
+        ]
+      },
       "patch": {
         "operationId": "edit_row_api_v1_datasets__kind__rows__index__patch",
         "parameters": [

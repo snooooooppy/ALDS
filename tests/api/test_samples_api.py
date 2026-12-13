@@ -22,7 +22,7 @@ def test_seeded_sample_data_can_simulate(tmp_path: Path) -> None:
         client.headers["X-ALDS-Token"] = token
 
         datasets = client.get("/api/v1/datasets").json()
-        assert set(datasets["missing"]) == {"quotes", "geo", "pv"}
+        assert set(datasets["missing"]) == {"geo"}
 
         sample = client.post("/api/v1/orders/sample")
         assert sample.status_code == 200

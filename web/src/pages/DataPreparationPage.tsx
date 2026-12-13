@@ -29,6 +29,7 @@ export function DataPreparationPage() {
   const store = useWorkbenchStore();
   const [datasets, setDatasets] = useState<DatasetStatusResponse | null>(null);
   const [orders, setOrders] = useState<OrderRow[]>([]);
+  const [importWarnings, setImportWarnings] = useState<string[]>([]);
   const [hidden, setHidden] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [checks, setChecks] = useState<string[] | null>(null);
@@ -89,7 +90,8 @@ export function DataPreparationPage() {
     setBusy(true);
     try {
       const result = await importOrders(files[0]);
-      showToast(`订单已载入：${result.imported} 行 / 35 列`, 'success');
+      setImportWarnings(result.warnings ?? []);
+      showToast(`已载入 ${result.imported} 行订单`, 'success');
       await load();
     } catch (caught) {
       showToast(caught instanceof Error ? caught.message : String(caught), 'error');
@@ -105,6 +107,7 @@ export function DataPreparationPage() {
     setBusy(true);
     try {
       const result = exit ? await exitSample() : await loadSampleOrders();
+      setImportWarnings([]);
       store.reset();
       showToast(
         'imported' in result
@@ -124,6 +127,7 @@ export function DataPreparationPage() {
     setBusy(true);
     try {
       await saveOrders(rows);
+      setImportWarnings([]);
       showToast('订单已保存；结果已过期，请重新运行模拟', 'success');
       setOrderDialogOpen(false);
       await load();
@@ -175,8 +179,16 @@ export function DataPreparationPage() {
               待分析订单信息 <span className="badge blue">每次上传</span>
             </h2>
             <p className="hint">
-              使用 35 列订单模板，备用收货人和联系方式分列填写。所有列均可在线编辑。
+              支持 35 列模板和 34 列原始订单。导入时自动拆分备用收货人和联系方式。
             </p>
+            {importWarnings.length > 0 && (
+              <details>
+                <summary>有 {importWarnings.length} 行备用联系方式待复核</summary>
+                {importWarnings.map((warning) => (
+                  <p key={warning}>{warning}</p>
+                ))}
+              </details>
+            )}
             <div className="row">
               <input
                 ref={orderFileRef}
@@ -267,6 +279,9 @@ export function DataPreparationPage() {
             </summary>
             <div className="body">
               <div className="notice">
+                <button className="btn sm" type="button" onClick={() => navigate('/master-data')}>
+                  维护温区与主数据
+                </button>{' '}
                 每行填写一个标准温区。尺寸统一用毫米，计价容积按供应商报价填写，与折减后的装箱容量分开计算。
               </div>
               <div className="grid2">
@@ -274,7 +289,8 @@ export function DataPreparationPage() {
                   .filter((s) => s.required)
                   .map((status) => (
                     <DatasetCard
-                      key={status.kind}
+                      key={datasets.workspace_id + status.kind}
+                      workspace={datasets.workspace_id}
                       status={status}
                       sampleMode={datasets.sample_mode}
                       notify={showToast}
@@ -284,12 +300,12 @@ export function DataPreparationPage() {
               </div>
               {checks && (
                 <details
-                  open={checks.length > 0}
+                  open={checks.length > 0 && checks.length <= 5}
                   className={checks.length ? 'notice notice--warn' : 'notice'}
                 >
                   <summary>
                     {checks.length
-                      ? '订单匹配检查 · ' + checks.length + ' 项待核对'
+                      ? '订单匹配检查 · ' + checks.length + ' 项待核对，可继续模拟其他完整订单'
                       : '✓ 产品、温区及线路匹配通过'}
                   </summary>
                   {checks.map((issue, i) => (
@@ -303,7 +319,8 @@ export function DataPreparationPage() {
                   .filter((s) => s.kind === 'cap')
                   .map((status) => (
                     <DatasetCard
-                      key={status.kind}
+                      key={datasets.workspace_id + status.kind}
+                      workspace={datasets.workspace_id}
                       status={status}
                       sampleMode={datasets.sample_mode}
                       notify={showToast}

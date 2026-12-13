@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import {
   clearDataset,
+  addDatasetRow,
+  deleteDatasetRow,
   datasetExportUrl,
   previewDataset,
   editDataset,
@@ -15,14 +17,22 @@ import { Modal } from '@/shared/components/Modal';
 
 type DatasetCardProps = {
   status: DatasetStatus;
+  workspace: string;
   sampleMode?: boolean;
   onChanged: () => void;
   notify: (message: string, tone?: 'info' | 'success' | 'error') => void;
 };
 
-export function DatasetCard({ status, sampleMode, onChanged, notify }: DatasetCardProps) {
+export function DatasetCard({
+  workspace,
+  status,
+  sampleMode,
+  onChanged,
+  notify,
+}: DatasetCardProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState<string[] | null>(null);
   const [dragging, setDragging] = useState(false);
   const [preview, setPreview] = useState<DatasetPreview | null>(null);
   const [offset, page] = useState(0);
@@ -43,8 +53,13 @@ export function DatasetCard({ status, sampleMode, onChanged, notify }: DatasetCa
     }
     setBusy(true);
     try {
-      const result = await importDataset(status.kind, Array.from(files));
-      notify(`${status.label} 已导入 ${result.imported} 行`, 'success');
+      const result = await importDataset(status.kind, Array.from(files), workspace);
+      const added = result.added_temperatures ?? [];
+      const message = added.length
+        ? `，已新增 ${added.length} 个温区（${added.slice(0, 4).join('、')}${added.length > 4 ? ' 等' : ''}）`
+        : '';
+      const warnings = result.warnings?.length ? `。${result.warnings.join('；')}` : '';
+      notify(`${status.label} 已导入 ${result.imported} 行${message}${warnings}`, 'success');
       onChanged();
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), 'error');
@@ -75,12 +90,59 @@ export function DatasetCard({ status, sampleMode, onChanged, notify }: DatasetCa
     if (!edit || !preview) return;
     setBusy(true);
     try {
-      await editDataset(preview, edit.index, offset, edit.values);
+      await editDataset(preview, edit.index, offset, edit.values, workspace);
       await openPreview(offset);
       onChanged();
       notify('已保存，本次模拟已过期', 'success');
     } catch (e) {
       notify(String(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const startAdding = async () => {
+    setBusy(true);
+    try {
+      if (status.columns.includes('适用温区')) setZones(await getTemperatures());
+      setDraft(status.columns.map(() => ''));
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const add = async () => {
+    if (!draft) return;
+    setBusy(true);
+    try {
+      await addDatasetRow(status, draft, workspace);
+      setDraft(null);
+      onChanged();
+      notify(status.label + '已新增一行，请重新模拟', 'success');
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async (index: number) => {
+    if (
+      !preview ||
+      !window.confirm('确认删除「' + status.label + '」第 ' + (offset + index + 1) + ' 行？')
+    )
+      return;
+    setBusy(true);
+    try {
+      await deleteDatasetRow(preview, index, offset, workspace);
+      if (preview.total === 1) setPreview(null);
+      else
+        await openPreview(
+          offset && preview.rows.length === 1 ? offset - preview.page_size : offset,
+        );
+      onChanged();
+      notify('记录已删除，请重新模拟', 'success');
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), 'error');
     } finally {
       setBusy(false);
     }
@@ -91,7 +153,7 @@ export function DatasetCard({ status, sampleMode, onChanged, notify }: DatasetCa
     }
     setBusy(true);
     try {
-      await clearDataset(status.kind);
+      await clearDataset(status.kind, workspace);
       notify(`${status.label} 已清空`, 'success');
       onChanged();
     } catch (error) {
@@ -107,14 +169,18 @@ export function DatasetCard({ status, sampleMode, onChanged, notify }: DatasetCa
         {status.label} <span className={`badge${isSample ? ' blue' : ''}`}>{badge}</span>
       </h3>
       <p>
-        {{ quotes: 6, geo: 7, pv: 4, cap: 4 }[status.kind]} 列 ·{' '}
-        {status.required ? '必需数据' : '可选数据'} ·{' '}
+        {status.columns.length} 列 · {status.required ? '必需数据' : '可选数据'} ·{' '}
         {status.loaded
           ? `${status.row_count} 行`
           : sampleMode
             ? '仅在本次示例中使用'
             : '上传后自动记忆'}
       </p>
+      {status.kind === 'quotes' && (
+        <div className="hint">
+          适用温区可直接填写，如 −25至−15°C。每行一个温区，导入时自动补充新温区。
+        </div>
+      )}
       <div className="files">
         {status.loaded ? (
           <div className="file">
@@ -161,6 +227,9 @@ export function DatasetCard({ status, sampleMode, onChanged, notify }: DatasetCa
         >
           选择文件
         </button>
+        <button type="button" className="btn sm" disabled={busy} onClick={() => void startAdding()}>
+          新增记录
+        </button>
         <a className="btn sm" href={templateUrl(status.kind)} download>
           下载模板
         </a>
@@ -176,6 +245,61 @@ export function DatasetCard({ status, sampleMode, onChanged, notify }: DatasetCa
           清空本模块
         </button>
       </div>
+      {draft && (
+        <Modal
+          title={'新增' + status.label}
+          onClose={() => {
+            if (!busy) setDraft(null);
+          }}
+          footer={
+            <button
+              className="btn primary"
+              disabled={busy || draft.some((v) => !v.trim())}
+              onClick={() => void add()}
+            >
+              保存新增
+            </button>
+          }
+        >
+          <div className="grid2">
+            {status.columns.map((label, index) => {
+              const change = (value: string) =>
+                setDraft(draft.map((v, i) => (i === index ? value : v)));
+              return (
+                <label className="field" key={label}>
+                  <span className="field__label">{label}</span>
+                  {label === '适用温区' ? (
+                    <select
+                      className="input"
+                      value={draft[index]}
+                      onChange={(e) => change(e.target.value)}
+                    >
+                      <option value="" disabled>
+                        请选择温区
+                      </option>
+                      {zones.map((zone) => (
+                        <option key={zone}>{zone}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      className="input"
+                      value={draft[index]}
+                      maxLength={256}
+                      placeholder={
+                        label === '计价容积（L）' && status.kind === 'quotes'
+                          ? '如 0-15'
+                          : undefined
+                      }
+                      onChange={(e) => change(e.target.value)}
+                    />
+                  )}
+                </label>
+              );
+            })}
+          </div>
+        </Modal>
+      )}
       {preview ? (
         <Modal title={`${status.label} 预览`} onClose={() => setPreview(null)}>
           <p className="hint">
@@ -222,18 +346,27 @@ export function DatasetCard({ status, sampleMode, onChanged, notify }: DatasetCa
                           </button>
                         </>
                       ) : (
-                        <button
-                          className="btn sm"
-                          disabled={!!edit || busy}
-                          onClick={() =>
-                            setEdit({
-                              index,
-                              values: row.filter((_, k) => !preview.columns[k].includes('自动')),
-                            })
-                          }
-                        >
-                          编辑
-                        </button>
+                        <>
+                          <button
+                            className="btn sm"
+                            disabled={!!edit || busy}
+                            onClick={() =>
+                              setEdit({
+                                index,
+                                values: row.filter((_, k) => !preview.columns[k].includes('自动')),
+                              })
+                            }
+                          >
+                            编辑
+                          </button>
+                          <button
+                            className="btn sm"
+                            disabled={!!edit || busy}
+                            onClick={() => void remove(index)}
+                          >
+                            删除
+                          </button>
+                        </>
                       )}
                     </td>
                     {row.map((cell, k) => {

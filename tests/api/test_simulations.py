@@ -1103,3 +1103,42 @@ def test_default_rejects_cheapest_box_when_orientation_fails(client: TestClient)
         ).json()
         assert result["parameters"]["strategy"] == extras.get("strategy", "boxes")
         assert result["orders"][1]["proposals"][0]["segments"][0]["box_id"] == "B2"
+
+
+def test_partial_batch_keeps_whole_tickets_out_of_costs_and_appointments(
+    client: TestClient,
+) -> None:
+    _seed_datasets(client)
+    valid = _order_row("VALID", "01", "1")
+    partial = _order_row("PARTIAL", "02", "1")
+    rows = [
+        valid,
+        partial,
+        {**partial, "药物SAP编码": "UNKNOWN"},
+        {**_order_row("CITY", "03", "1"), "医院所在城市": "临汾市"},
+        {**_order_row("ZONE", "04", "1"), "运输温区": "干冰"},
+        {**_order_row("RATE", "05", "1"), "医院所在城市": "苏州"},
+    ]
+    assert client.post(
+        "/api/v1/orders/import", files={"file": ("orders.csv", _order_csv(rows), "text/csv")}
+    ).is_success
+    result = client.post(
+        "/api/v1/simulations", json={"parameters": {"suppliers": ["S1"], "mode": "scalar"}}
+    ).json()
+    assert len(result["orders"]) == 1
+    assert result["orders"][0]["order_id"].startswith("VALID|")
+    assert result["cost_summary"]["current"] == "100.00"
+    pending = result["pending_orders"]
+    assert len(pending) == 4
+    assert "第 3 行 缺少产品尺寸 UNKNOWN" in pending["PARTIAL|02|0002"][0]
+    assert "临汾市" in pending["CITY|03|0003"][0]
+    assert "箱型规格" in pending["ZONE|04|0004"][0]
+    assert "供应商报价" in pending["RATE|05|0005"][0]
+    assert len(client.get("/api/v1/orders").json()["rows"]) == len(rows)
+    base = "/api/v1/simulations/" + result["simulation_id"]
+    assert client.get(base).json()["pending_orders"] == pending
+    assert client.post(base + "/commit").is_success
+    book = load_workbook(io.BytesIO(client.get(base + "/exports/appointment").content))
+    assert all("PARTIAL" not in str(cell.value) for sheet in book for row in sheet for cell in row)
+    results = load_workbook(io.BytesIO(client.get(base + "/exports/simulation").content))
+    assert any(row[0] == "PARTIAL|02|0002" for row in results["异常内容"].values)

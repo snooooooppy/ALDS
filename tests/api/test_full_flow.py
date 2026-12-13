@@ -38,7 +38,7 @@ def test_full_execution_flow(seeded_client: TestClient) -> None:
 
     # 1. 首次启动为空，载入示例后生成三张表
     datasets = client.get("/api/v1/datasets").json()
-    assert set(datasets["missing"]) == {"quotes", "geo", "pv"}
+    assert set(datasets["missing"]) == {"geo"}
     assert client.post("/api/v1/orders/sample").json()["imported"] == 64
 
     preview = client.get("/api/v1/datasets/quotes/preview").json()

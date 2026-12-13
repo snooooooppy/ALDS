@@ -1,3 +1,4 @@
+import { MasterDataPage } from '@/pages/MasterDataPage';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { WorkbenchLayout } from '@/app/layouts/WorkbenchLayout';
 import { DataPreparationPage } from '@/pages/DataPreparationPage';
@@ -11,6 +12,7 @@ export const router = createBrowserRouter([
     element: <WorkbenchLayout />,
     children: [
       { index: true, element: <Navigate to="/data-preparation" replace /> },
+      { path: 'master-data', element: <MasterDataPage /> },
       { path: 'data-preparation', element: <DataPreparationPage /> },
       { path: 'simulation-settings', element: <SimulationSettingsPage /> },
       { path: 'simulation-results', element: <SimulationResultsPage /> },

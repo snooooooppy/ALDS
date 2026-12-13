@@ -155,6 +155,11 @@ def build_result_workbook(
                 ]
             )
 
+    for oid, reasons in result.get("pending_orders", {}).items():
+        for reason in reasons:
+            abnormal.append(
+                [oid, "", "待维护（未计入）", "", "", "", "", reason, "补齐后重新模拟", "", ""]
+            )
     for item in result.get("excluded") or []:
         abnormal.append(
             [

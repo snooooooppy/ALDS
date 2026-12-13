@@ -161,6 +161,7 @@ class SimulationResponse(ApiModel):
     created_at: str
     parameters: SimulationParameters
     orders: list[OrderResult]
+    pending_orders: dict[str, list[str]] = Field(default_factory=dict)
     cost_summary: CostSummary
     expired: bool = False
     committed: bool = False

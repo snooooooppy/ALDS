@@ -25,17 +25,26 @@ export type ValidationResult = Schemas['ValidationResult'];
 export type CommitResult = Schemas['CommitResult'];
 export type CostSummary = Schemas['CostSummary'];
 
-export function getDatasets(): Promise<DatasetStatusResponse> {
-  return request<DatasetStatusResponse>(API_PREFIX + '/datasets');
+const workspaceHeaders = (id: string) => ({ 'X-ALDS-Workspace': id });
+export async function getDatasets(): Promise<DatasetStatusResponse> {
+  const data = await request<DatasetStatusResponse>(API_PREFIX + '/datasets');
+  if (!data.workspace_id)
+    throw new Error('当前服务版本较旧，请先导出需保留的结果，重启 ALDS 后刷新页面。');
+  return data;
 }
 
-export function importDataset(kind: string, files: File[]): Promise<ImportResult> {
+export function importDataset(
+  kind: string,
+  files: File[],
+  workspace: string,
+): Promise<ImportResult> {
   const form = new FormData();
   for (const file of files) {
     form.append('files', file);
   }
   return request<ImportResult>(`${API_PREFIX}/datasets/${kind}/import`, {
     method: 'POST',
+    headers: workspaceHeaders(workspace),
     body: form,
   });
 }
@@ -49,9 +58,11 @@ export function editDataset(
   index: number,
   offset: number,
   values: string[],
+  workspace: string,
 ) {
   return request<void>(`${API_PREFIX}/datasets/${preview.kind}/rows/${offset + index}`, {
     method: 'PATCH',
+    headers: workspaceHeaders(workspace),
     body: {
       before: preview.rows[index].slice(0, values.length),
       values,
@@ -63,14 +74,46 @@ export function editDataset(
 export const datasetExportUrl = (kind: DatasetStatus['kind']) =>
   `${API_PREFIX}/datasets/${kind}/export`;
 export const getTemperatures = () => request<string[]>(API_PREFIX + '/datasets/temperatures');
+export const updateTemperatures = (before: string[], values: string[], workspace: string) =>
+  request<string[]>(API_PREFIX + '/datasets/temperatures', {
+    method: 'PUT',
+    headers: workspaceHeaders(workspace),
+    body: { before, values },
+  });
+export const addDatasetRow = (status: DatasetStatus, values: string[], workspace: string) =>
+  request<void>(API_PREFIX + '/datasets/' + status.kind + '/rows', {
+    method: 'POST',
+    headers: workspaceHeaders(workspace),
+    body: { values, expected_version: status.version },
+  });
+export const deleteDatasetRow = (
+  preview: DatasetPreview,
+  index: number,
+  offset: number,
+  workspace: string,
+) =>
+  request<void>(API_PREFIX + '/datasets/' + preview.kind + '/rows/' + (offset + index), {
+    method: 'DELETE',
+    headers: workspaceHeaders(workspace),
+    body: {
+      before: preview.rows[index].slice(
+        0,
+        preview.columns.filter((c) => !c.includes('自动')).length,
+      ),
+      expected_version: preview.version,
+    },
+  });
 export const getSuppliers = () => request<string[]>(API_PREFIX + '/datasets/suppliers');
 export const validateDatasets = (origin: string) =>
   request<string[]>(API_PREFIX + '/datasets/validate?origin=' + encodeURIComponent(origin), {
     method: 'POST',
   });
 
-export function clearDataset(kind: string): Promise<void> {
-  return request<void>(`${API_PREFIX}/datasets/${kind}`, { method: 'DELETE' });
+export function clearDataset(kind: string, workspace: string): Promise<void> {
+  return request<void>(`${API_PREFIX}/datasets/${kind}`, {
+    method: 'DELETE',
+    headers: workspaceHeaders(workspace),
+  });
 }
 
 export function templateUrl(kind: string): string {

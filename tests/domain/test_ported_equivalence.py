@@ -48,6 +48,9 @@ def test_ported_definitions_match_prototype(prototype_file: str, domain_file: st
     )
 
     assert not missing, f"{domain_file} 迁移遗漏: {missing}"
-    # Exact capacity comparisons and strict 35-column imports intentionally diverge.
-    expected = {"packing.py": ["_plan_usable"], "schema.py": ["normalize_order_header"]}
+    # Exact capacity comparisons and combined-contact imports intentionally diverge.
+    expected = {
+        "packing.py": ["_plan_usable"],
+        "schema.py": ["normalize_order_header", "split_backup"],
+    }
     assert changed == expected.get(domain_file, []), f"{domain_file} 迁移改变了定义: {changed}"

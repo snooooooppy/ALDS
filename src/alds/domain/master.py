@@ -2,9 +2,11 @@
 
 import re
 from collections import defaultdict
-from decimal import Decimal, InvalidOperation
+from collections.abc import Sequence
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from math import prod
 
+from alds.domain.temperature import zone_key_from_raw
 from alds.shared.errors import AppError
 
 TEMPERATURES = ("2-8℃", "15-25℃", "20-25℃", "20-30℃", "-25至-15℃", "0-30℃", "干冰")
@@ -70,9 +72,12 @@ def bounds(value: str) -> tuple[Decimal, Decimal]:
     return low, high
 
 
-def validate(kind: str, rows: list[dict[str, str]]) -> None:
+def validate(
+    kind: str, rows: list[dict[str, str]], temperatures: Sequence[str] = TEMPERATURES
+) -> None:
     if kind not in FIELDS:
         return
+    allowed = set(temperatures)
     intervals: dict[tuple[str, ...], list[tuple[Decimal, Decimal, int]]] = defaultdict(list)
     for i, r in enumerate(rows, 2):
         for k, label in FIELDS[kind].items():
@@ -84,7 +89,7 @@ def validate(kind: str, rows: list[dict[str, str]]) -> None:
                     raise ValueError("标识符不得超过 128 个字符")
                 if k == "box_id" and "," in v:
                     raise ValueError("箱型编码不能包含混箱分隔符英文逗号")
-                if k == "temperature" and v not in TEMPERATURES:
+                if k == "temperature" and v not in allowed:
                     raise ValueError("每行只允许一个标准温区，请从模板下拉列表中选择")
                 if k in ("origin_city", "dest_city"):
                     if v.endswith(("省", "自治区")):
@@ -124,5 +129,94 @@ def validate(kind: str, rows: list[dict[str, str]]) -> None:
                 raise AppError("OVERLAPPING_RATES", f"第 {a[2]} 与 {b[2]} 行计价区间重叠", 422)
 
 
+_DASHES = str.maketrans("−－﹣–—‐‑", "-------")
+_NUMBER = r"([负-]?\s*[0-9]+(?:\.[0-9]+)?)"
+_UNIT = r"(?:℃|°\s*[Cc]|度)?"
+_INTERVAL = re.compile(rf"{_NUMBER}\s*{_UNIT}\s*(?:至|到|[-~～])\s*{_NUMBER}\s*{_UNIT}")
+
+
+def _interval(value: str) -> tuple[str, str] | None:
+    match = _INTERVAL.fullmatch(value.strip().translate(_DASHES))
+    if not match:
+        return None
+    low, high = match.groups()
+    return (re.sub(r"\s+", "", low).replace("负", "-"), re.sub(r"\s+", "", high).replace("负", "-"))
+
+
 def zone_input(value: str) -> str:
-    return {"干冰": "负20-负100℃（干冰）", "-25至-15℃": "负25-负15℃"}.get(value, value)
+    """Convert signed intervals into the engine's unambiguous negative-number syntax."""
+    if value.strip() == "干冰":
+        return "负20-负100℃（干冰）"
+    bounds_pair = _interval(value)
+    if bounds_pair:
+        return "~".join(v.replace("-", "负") for v in bounds_pair)
+    return value
+
+
+def _number_text(value: Decimal) -> str:
+    if value == 0:
+        return "0"
+    text = format(value, "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def normalize_temperature(raw: str) -> str:
+    value = raw.strip()
+    if value in ("干冰", "负20-负100℃（干冰）"):
+        return "干冰"
+    pair = _interval(value) if len(value) <= 40 else None
+    if not pair:
+        raise AppError("TEMPERATURE_INVALID", "请填写单个温度范围，如 2-8℃、-25至-15℃，或干冰", 422)
+    low, high = map(Decimal, pair)
+    if low >= high:
+        raise AppError("TEMPERATURE_INVALID", "温区下限必须小于上限", 422)
+    return _number_text(low) + ("至" if low < 0 else "-") + _number_text(high) + "℃"
+
+
+def normalize_temperatures(values: list[str]) -> list[str]:
+    if not values:
+        raise AppError("TEMPERATURE_EMPTY", "至少保留一个适用温区", 422)
+    result = []
+    keys = set()
+    for raw in values:
+        value = normalize_temperature(raw)
+        key = zone_key_from_raw(zone_input(value))
+        if not key or key in keys:
+            raise AppError("TEMPERATURE_DUPLICATE", f"温区重复或与其他温区等价：{value}", 422)
+        keys.add(key)
+        result.append(value)
+    return result
+
+
+def normalize_quote_rows(rows: list[dict[str, str]], filename: str) -> int:
+    """Hand-entered CSV/XLSX quotes use the same spelling as the temperature dictionary."""
+    parsed: dict[str, str] = {}
+    rounded = 0
+    for index, row in enumerate(rows, 2):
+        raw = row["temperature"]
+        if raw not in parsed:
+            try:
+                parsed[raw] = normalize_temperature(raw)
+            except AppError as exc:
+                raise AppError(
+                    exc.code,
+                    f"{filename} 第 {index} 行适用温区「{raw}」：{exc.message}",
+                    422,
+                    [{"row": index, "field": "适用温区", "value": raw}],
+                ) from exc
+        row["temperature"] = parsed[raw]
+        volume = re.sub(r"\s*-\s*", "-", row["volume_range"].translate(_DASHES))
+        row["volume_range"] = (
+            f"{volume}-{volume}" if re.fullmatch(r"\d+(?:\.\d+)?", volume) else volume
+        )
+        try:
+            price = Decimal(row["unit_price"])
+            if price.is_finite() and 0 <= price <= Decimal("1e12"):
+                amount = price.quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+                if amount != price:
+                    row["unit_price"] = str(amount)
+                    rounded += 1
+        except InvalidOperation:
+            # The usual validation reports malformed amounts with their row and column.
+            pass
+    return rounded

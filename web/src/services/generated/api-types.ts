@@ -42,7 +42,8 @@ export interface paths {
         };
         /** Temperatures */
         get: operations["temperatures_api_v1_datasets_temperatures_get"];
-        put?: never;
+        /** Update Temperatures */
+        put: operations["update_temperatures_api_v1_datasets_temperatures_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -135,6 +136,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/datasets/{kind}/rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Row */
+        post: operations["add_row_api_v1_datasets__kind__rows_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/datasets/{kind}/rows/{index}": {
         parameters: {
             query?: never;
@@ -145,7 +163,8 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete Row */
+        delete: operations["delete_row_api_v1_datasets__kind__rows__index__delete"];
         options?: never;
         head?: never;
         /** Edit Row */
@@ -631,6 +650,20 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** Body_add_row_api_v1_datasets__kind__rows_post */
+        Body_add_row_api_v1_datasets__kind__rows_post: {
+            /** Expected Version */
+            expected_version: number;
+            /** Values */
+            values: string[];
+        };
+        /** Body_delete_row_api_v1_datasets__kind__rows__index__delete */
+        Body_delete_row_api_v1_datasets__kind__rows__index__delete: {
+            /** Before */
+            before: string[];
+            /** Expected Version */
+            expected_version: number;
+        };
         /** Body_edit_row_api_v1_datasets__kind__rows__index__patch */
         Body_edit_row_api_v1_datasets__kind__rows__index__patch: {
             /** Before */
@@ -652,6 +685,13 @@ export interface components {
              * Format: binary
              */
             file: string;
+        };
+        /** Body_update_temperatures_api_v1_datasets_temperatures_put */
+        Body_update_temperatures_api_v1_datasets_temperatures_put: {
+            /** Before */
+            before: string[];
+            /** Values */
+            values: string[];
         };
         /** BoxOption */
         BoxOption: {
@@ -747,6 +787,8 @@ export interface components {
         };
         /** DatasetStatus */
         DatasetStatus: {
+            /** Columns */
+            columns: string[];
             kind: components["schemas"]["DatasetKind"];
             /** Label */
             label: string;
@@ -775,6 +817,8 @@ export interface components {
              * @default null
              */
             updated_at: string | null;
+            /** Version */
+            version: number;
         };
         /** DatasetStatusResponse */
         DatasetStatusResponse: {
@@ -787,6 +831,10 @@ export interface components {
              * @default false
              */
             sample_mode: boolean;
+            /** Temperatures */
+            temperatures: string[];
+            /** Workspace Id */
+            workspace_id: string;
         };
         /** DiscardRequest */
         DiscardRequest: {
@@ -850,6 +898,8 @@ export interface components {
         };
         /** ImportResult */
         ImportResult: {
+            /** Added Temperatures */
+            added_temperatures?: string[];
             /** Imported */
             imported: number;
             kind: components["schemas"]["DatasetKind"];
@@ -1597,6 +1647,10 @@ export interface components {
             /** Orders */
             orders: components["schemas"]["OrderResult"][];
             parameters: components["schemas"]["SimulationParameters"];
+            /** Pending Orders */
+            pending_orders?: {
+                [key: string]: string[];
+            };
             /** Simulation Id */
             simulation_id: string;
         };
@@ -1743,6 +1797,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": string[];
+                };
+            };
+        };
+    };
+    update_temperatures_api_v1_datasets_temperatures_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Body_update_temperatures_api_v1_datasets_temperatures_put"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1894,6 +1981,73 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DatasetPreview"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_row_api_v1_datasets__kind__rows_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["schemas"]["DatasetKind"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Body_add_row_api_v1_datasets__kind__rows_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_row_api_v1_datasets__kind__rows__index__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["schemas"]["DatasetKind"];
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Body_delete_row_api_v1_datasets__kind__rows__index__delete"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

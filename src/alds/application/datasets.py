@@ -14,7 +14,7 @@ from alds.config.constants import (
     MAX_BATCH_BYTES,
     MAX_UPLOAD_BYTES,
 )
-from alds.domain import master
+from alds.domain import master, temperature
 from alds.shared.dataset_kinds import DatasetKind
 from alds.shared.errors import AppError
 
@@ -25,6 +25,8 @@ PREVIEW_LIMIT = 200
 class DatasetStatusResult:
     kind: DatasetKind
     label: str
+    columns: list[str]
+    version: int
     required: bool
     loaded: bool
     row_count: int
@@ -38,6 +40,7 @@ class DatasetImportResult:
     imported: int
     replaced: bool
     warnings: list[str]
+    added_temperatures: list[str]
 
 
 @dataclass(frozen=True)
@@ -71,6 +74,8 @@ class DatasetService:
                 DatasetStatusResult(
                     kind=spec.kind,
                     label=spec.label,
+                    columns=[spec.labels[k] for k in spec.columns],
+                    version=snapshot.version if snapshot else 0,
                     required=spec.required,
                     loaded=snapshot is not None,
                     row_count=snapshot.row_count if snapshot else 0,
@@ -92,6 +97,7 @@ class DatasetService:
             raise AppError("BATCH_TOO_LARGE", "批量上传总量超过限制", 413)
 
         combined: list[dict[str, str]] = []
+        warnings = []
         for filename, data in files:
             if not data:
                 raise AppError("DATASET_EMPTY_FILE", f"{filename} 为空", 422)
@@ -101,15 +107,44 @@ class DatasetService:
                 table = read_table(data, filename)
             except TableReadError as exc:
                 raise AppError("DATASET_READ_FAILED", f"{filename}：{exc}", 422) from exc
-            combined.extend(self._canonical_rows(spec, table, filename))
+            rows = self._canonical_rows(spec, table, filename)
+            if kind is DatasetKind.QUOTES:
+                rounded = master.normalize_quote_rows(rows, filename)
+                if rounded:
+                    warnings.append(f"{filename} 有 {rounded} 行单价已四舍五入至分")
+            combined.extend(rows)
 
-        master.validate(kind.value, combined)
+        before = self.temperatures()
+        added: list[str] = []
+        if kind is DatasetKind.QUOTES:
+            known = set(before)
+            added = list(
+                dict.fromkeys(
+                    row["temperature"] for row in combined if row["temperature"] not in known
+                )
+            )
+            if added:
+                # Also check semantic collisions, e.g. a numeric range aliasing dry ice.
+                master.normalize_temperatures(before + added)
+        master.validate(kind.value, combined, before + added)
         self._check_duplicates(spec, combined)
         source = "、".join(Path(filename).name for filename, _ in files)
-        self._repository.save(kind.value, source, spec.columns, combined)
+        self._repository.save(
+            kind.value,
+            source,
+            spec.columns,
+            combined,
+            temperature_extension=(before, added) if added else None,
+        )
         if self._on_change is not None:
             self._on_change()
-        return DatasetImportResult(kind=kind, imported=len(combined), replaced=True, warnings=[])
+        return DatasetImportResult(
+            kind=kind,
+            imported=len(combined),
+            replaced=True,
+            warnings=warnings,
+            added_temperatures=added,
+        )
 
     def preview(self, kind: DatasetKind, offset: int = 0) -> DatasetPreviewResult:
         spec = self._catalog.get(kind)
@@ -131,38 +166,75 @@ class DatasetService:
             total=len(snapshot.rows),
         )
 
+    def temperatures(self) -> list[str]:
+        return self._repository.temperatures()
+
+    def replace_temperatures(
+        self, before: list[str], values: list[str], orders: list[dict[str, str]]
+    ) -> list[str]:
+        normalized = master.normalize_temperatures(values)
+        removed = {
+            temperature.zone_key_from_raw(master.zone_input(t)): t
+            for t in set(before) - set(normalized)
+        }
+        for row in orders:
+            for token in temperature.split_zone_raw(row["zone_raw"]):
+                key = temperature.zone_key_from_raw(master.zone_input(token))
+                if key in removed:
+                    raise AppError(
+                        "TEMPERATURE_IN_USE",
+                        f"{removed[key]} 正在被当次订单使用，请先调整订单",
+                        409,
+                    )
+        self._repository.replace_temperatures(before, normalized)
+        if self._on_change and normalized != before:
+            self._on_change()
+        return normalized
+
     def edit(
         self,
         kind: DatasetKind,
-        index: int,
+        index: int | None,
         before: list[str],
-        values: list[str],
+        values: list[str] | None,
         expected_version: int | None = None,
     ) -> None:
+        """Append when index is absent, delete when values are absent, otherwise replace."""
         spec = self._catalog.get(kind)
         snap = self._repository.latest(kind.value)
-        if (
-            not snap
-            or kind.value not in master.FIELDS
-            or snap.columns != spec.columns
-            or not 0 <= index < len(snap.rows)
-        ):
-            raise AppError("INVALID_ROW", "数据行不存在或已变化", 422)
-        if len(values) != len(spec.columns) or any(len(v) > 256 for v in values):
-            raise AppError("INVALID_ROW", "列数或长度错误", 422)
-        if [snap.rows[index][k] for k in spec.columns] != before:
-            raise AppError("STALE_DATA", "数据已变化，请刷新", 409)
-        rows = list(snap.rows)
-        rows[index] = dict(zip(spec.columns, values, strict=True))
-        master.validate(kind.value, rows)
-        self._check_duplicates(spec, rows)
-        self._repository.save(
-            kind.value,
-            snap.source_file,
-            spec.columns,
-            rows,
-            expected_version=snap.version if expected_version is None else expected_version,
-        )
+        version = snap.version if snap else 0
+        if expected_version is not None and expected_version != version:
+            raise AppError("STALE_DATA", "数据版本已变化，请刷新后重试", 409)
+        rows = list(snap.rows) if snap else []
+        if index is not None:
+            if not 0 <= index < len(rows):
+                raise AppError("INVALID_ROW", "数据行不存在或已变化", 422)
+            if [rows[index][k] for k in spec.columns] != before:
+                raise AppError("STALE_DATA", "数据已变化，请刷新", 409)
+        if values is not None:
+            if len(values) != len(spec.columns) or any(len(v) > 256 for v in values):
+                raise AppError("INVALID_ROW", "列数或长度错误", 422)
+            row = dict(zip(spec.columns, values, strict=True))
+            if index is None:
+                rows.append(row)
+            else:
+                rows[index] = row
+        elif index is not None:
+            del rows[index]
+        else:
+            raise AppError("INVALID_ROW", "请选择要删除的数据行", 422)
+        if rows:
+            master.validate(kind.value, rows, self.temperatures())
+            self._check_duplicates(spec, rows)
+            self._repository.save(
+                kind.value,
+                snap.source_file if snap else "在线维护",
+                spec.columns,
+                rows,
+                expected_version=version,
+            )
+        else:
+            self._repository.clear(kind.value, expected_version=version)
         if self._on_change:
             self._on_change()
 
@@ -171,7 +243,9 @@ class DatasetService:
         snap = self._repository.latest(kind.value)
         if not snap or snap.columns != spec.columns:
             raise AppError("INVALID_MASTER", "请先导入主数据", 422)
-        return build_template(spec.label, spec.columns, dict(spec.labels), snap.rows)
+        return build_template(
+            spec.label, spec.columns, dict(spec.labels), snap.rows, temperatures=self.temperatures()
+        )
 
     def clear(self, kind: DatasetKind) -> None:
         self._catalog.get(kind)
@@ -181,12 +255,20 @@ class DatasetService:
 
     def template(self, kind: DatasetKind) -> tuple[str, bytes]:
         spec = self._catalog.get(kind)
-        content = build_template(spec.label, spec.columns, dict(spec.labels))
+        content = build_template(
+            spec.label, spec.columns, dict(spec.labels), temperatures=self.temperatures()
+        )
         return f"{spec.label}模板.xlsx", content
 
     def _canonical_rows(
         self, spec: DatasetSpec, table: Table, filename: str
     ) -> list[dict[str, str]]:
+        if spec.kind is DatasetKind.PV and "药物描述" in table.headers:
+            index = table.headers.index("药物描述")
+            table = Table(
+                table.headers[:index] + table.headers[index + 1 :],
+                tuple(row[:index] + row[index + 1 :] for row in table.rows),
+            )
         mapped = [spec.aliases.get(header, header) for header in table.headers]
         if len(set(mapped)) != len(mapped):
             raise AppError("DATASET_COLUMNS_MISMATCH", f"{filename} 存在重复列", 422)
@@ -246,5 +328,5 @@ class DatasetService:
         from alds.application.simulation_engine import build_context
 
         data = self._repository.latest_many(list(master.FIELDS))
-        ctx, _ = build_context(data, orders, origin, "0.80")
+        ctx, _ = build_context(data, orders, origin, "0.80", self.temperatures())
         return check_orders(ctx)

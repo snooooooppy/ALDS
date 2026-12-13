@@ -65,6 +65,7 @@ def build_context(
     order_rows: list[dict[str, Any]],
     origin: str,
     alpha: str,
+    temperatures: list[str],
 ) -> tuple[dict[str, Any], V.VolumeRuleConfig]:
     missing = [kind for kind in master.CORE if kind not in datasets]
     if missing:
@@ -96,7 +97,7 @@ def build_context(
         and datasets["quotes"].source_file != "内置示例"
     ):
         data.pop("cap")
-    ctx = master_data.prepare(data, orders_to_lines(order_rows), cfg, alpha_value)
+    ctx = master_data.prepare(data, orders_to_lines(order_rows), cfg, alpha_value, temperatures)
     ctx["raw_orders"] = order_rows
     return ctx, cfg
 

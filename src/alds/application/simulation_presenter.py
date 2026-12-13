@@ -24,6 +24,7 @@ def view(session: SimulationSession) -> dict[str, Any]:
         "simulation_id": session.simulation_id,
         "created_at": session.created_at,
         "parameters": session.parameters.payload(),
+        "pending_orders": session.result.get("pending_orders", {}),
         "orders": [
             _order_payload(comparison, session)
             for comparison in session.result.get("comparisons") or []

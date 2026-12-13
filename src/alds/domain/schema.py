@@ -449,7 +449,7 @@ def order_key(row: dict) -> str:
 
 
 def normalize_order_header(header: list) -> tuple:
-    """校验 35 列订单表头并解析别名。"""
+    """识别 35 列分列模板和 34 列合并联系人模板。"""
     cols = [str(h).strip() for h in header]
     mapped = [ORDER_HEADER_ALIAS.get(c, c) for c in cols]
     # 大小写不敏感的二次兜底（仅对仍非中文列名者）
@@ -470,10 +470,13 @@ def normalize_order_header(header: list) -> tuple:
     for cand, mode35 in ((mapped, "exact35"), (mapped2, "alias35")):
         if len(cand) == 35 and set(cand) == set(ORDER_COLUMNS):
             return mode35, cand
-    missing = [c for c in ORDER_COLUMNS if c not in mapped2]
-    extra = [c for c in mapped2 if c not in ORDER_COLUMNS]
+    if len(mapped2) == len(ORDER_COLUMNS_OLD34) and set(mapped2) == set(ORDER_COLUMNS_OLD34):
+        return "merged34", mapped2
+    expected = ORDER_COLUMNS_OLD34 if BACKUP_MERGED in mapped2 else ORDER_COLUMNS
+    missing = [c for c in expected if c not in mapped2]
+    extra = [c for c in mapped2 if c not in expected]
     raise ValueError(
-        f"订单模板须与附件 35 列表头一致；请下载新模板。缺列={missing[:5]}，多列={extra[:5]}"
+        f"请使用 35 列分列模板或 34 列合并联系人模板。缺列={missing[:5]}，多列={extra[:5]}"
     )
 
 
@@ -569,6 +572,8 @@ def split_backup(raw) -> BackupSplit:
     # R4：去括号
     clean = _BRACKET_RE.sub(" ", clean)
 
+    # Only join grouped mobile numbers, never adjacent full phone numbers.
+    clean = re.sub(r"(?<!\d)(1\d{2})[ \t-]+(\d{4})[ \t-]+(\d{4})(?!\d)", r"\1\2\3", clean)
     matches = list(_PHONE_RE.finditer(clean))
     if not matches:
         remainder = _SEP_CHARS_RE.sub(" ", clean)
@@ -587,8 +592,10 @@ def split_backup(raw) -> BackupSplit:
 
     # R2：挖掉电话后的剩余非电话文本作收货人（去分隔符与空白）
     remainder = _PHONE_RE.sub(" ", clean)
-    remainder = _SEP_CHARS_RE.sub(" ", remainder)
-    name = re.sub(r"\s+", "", remainder)
+    if re.search(r"\d", remainder):
+        return BackupSplit(text, "", True)
+    parts = [re.sub(r"\s+", "", part) for part in _SEP_CHARS_RE.split(remainder)]
+    name = "/".join(filter(None, parts))
     return BackupSplit(name, contact, False)
 
 

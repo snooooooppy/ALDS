@@ -20,7 +20,9 @@ class OrderSession:
         self._rows: list[dict[str, str]] = []
         self._lock = threading.RLock()
 
-    def import_file(self, filename: str, data: bytes) -> list[dict[str, str]]:
+    def import_file(
+        self, filename: str, data: bytes, *, warnings: list[str] | None = None
+    ) -> list[dict[str, str]]:
         if not data:
             raise AppError("ORDERS_EMPTY", "订单文件为空", 422)
         if len(data) > MAX_UPLOAD_BYTES:
@@ -29,7 +31,7 @@ class OrderSession:
             table = read_table(data, filename)
         except TableReadError as exc:
             raise AppError("ORDERS_READ_FAILED", f"{filename}：{exc}", 422) from exc
-        rows = parse_order_table(table)
+        rows = parse_order_table(table, warnings=warnings)
         for index, row in enumerate(rows, start=2):
             try:
                 OrderRow.model_validate(row)

@@ -1,3 +1,4 @@
+import { PendingOrders } from '@/modules/simulation-results/PendingOrders';
 import { strategies } from '@/modules/simulation-results/strategies';
 import { BatchToolbar } from '@/modules/simulation-results/BatchToolbar';
 import { proposalOf, segmentsOf, rowsOf } from '@/modules/simulation-results/selectors';
@@ -343,6 +344,7 @@ export function SimulationResultsPage() {
           </button>
         </div>
       </header>
+      <PendingOrders simulation={simulation} />
 
       {simulation.expired ? (
         <div className="notice notice--warn">参数或数据已变化，请重新模拟后再提交或导出。</div>

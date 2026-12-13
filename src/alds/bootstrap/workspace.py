@@ -1,6 +1,7 @@
 """将订单、主数据和模拟结果作为一个整体切换，示例库只存在于内存。"""
 
 from threading import RLock
+from uuid import uuid4
 
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import sessionmaker
@@ -17,6 +18,7 @@ from alds.application.simulations import SimulationService, SimulationStore
 
 class Workspace:
     def __init__(self, repository: DatasetRepository, engine: Engine | None = None):
+        self.workspace_id = uuid4().hex
         self.engine = engine
         store = SimulationStore()
         catalog = DatasetCatalog()

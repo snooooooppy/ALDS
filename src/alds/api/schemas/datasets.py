@@ -19,6 +19,8 @@ __all__ = [
 class DatasetStatus(ApiModel):
     kind: DatasetKind
     label: str
+    columns: list[str]
+    version: int = Field(ge=0)
     required: bool = False
     loaded: bool = False
     row_count: int = Field(default=0, ge=0)
@@ -27,6 +29,8 @@ class DatasetStatus(ApiModel):
 
 
 class DatasetStatusResponse(ApiModel):
+    workspace_id: str
+    temperatures: list[str]
     sample_mode: bool = False
     datasets: list[DatasetStatus]
     missing: list[DatasetKind]
@@ -45,4 +49,5 @@ class ImportResult(ApiModel):
     kind: DatasetKind
     imported: int = Field(ge=0)
     replaced: bool
+    added_temperatures: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)

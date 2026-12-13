@@ -33,14 +33,35 @@ def test_import_35_columns_and_update(client: TestClient) -> None:
     assert listed[0]["qty"] == changed[0]["qty"]
 
 
-def test_reject_merged_backup(client: TestClient) -> None:
+def test_import_merged_backup(client: TestClient) -> None:
     text = (FIXTURES / "orders_35.csv").read_text(encoding="utf-8-sig")
     rows = list(csv.reader(io.StringIO(text)))
     for row in rows:
         row[19:21] = ["backup收货人及电话" if row is rows[0] else "张三-13800000000"]
+    rows[2][19] = "李四/王五 138 0000 0001"
     buffer = io.StringIO()
     csv.writer(buffer).writerows(rows)
     response = _upload(client, "merged.csv", buffer.getvalue().encode())
+    assert response.is_success
+    first, second = response.json()["orders"]
+    assert (first["backup_receiver"], first["backup_contact"]) == ("张三", "13800000000")
+    assert (second["backup_receiver"], second["backup_contact"]) == ("李四/王五", "13800000001")
+    assert response.json()["warnings"] == []
+
+    rows[1][19] = "张三 123"
+    buffer = io.StringIO()
+    csv.writer(buffer).writerows(rows)
+    result = _upload(client, "merged.csv", buffer.getvalue().encode()).json()
+    assert result["orders"][0]["backup_receiver"] == "张三 123"
+    assert result["orders"][0]["backup_contact"] == ""
+    assert "第 2 行" in result["warnings"][0]
+
+    rows[0].append("Backup收货人")
+    for row in rows[1:]:
+        row.append("其他人")
+    buffer = io.StringIO()
+    csv.writer(buffer).writerows(rows)
+    response = _upload(client, "conflicting.csv", buffer.getvalue().encode())
     assert response.status_code == 422
     assert response.json()["code"] == "ORDER_HEADERS_MISMATCH"
 

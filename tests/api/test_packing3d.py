@@ -17,14 +17,20 @@ def upload(client: TestClient, kind: str, rows: str) -> int:
     ).status_code
 
 
-@pytest.mark.parametrize("value", ["2-8℃、15-25℃", "2-8℃|干冰", "全部适用", "G1", "2~8℃", ""])
+@pytest.mark.parametrize("value", ["2-8℃、15-25℃", "2-8℃|干冰", "全部适用", "G1", ""])
 def test_exact_zone(client: TestClient, value: str) -> None:
     assert upload(client, "geo", f"A,B,28,300,300,300,{value}") == 422
     assert upload(client, "quotes", f"A,{value},0-30,苏州,北京,3") == 422
 
 
+def test_handwritten_temperature_only_in_quote_import(client: TestClient) -> None:
+    assert upload(client, "geo", "A,B,28,300,300,300,2~8℃") == 422
+    assert upload(client, "quotes", "A,2~8℃,0-30,苏州,北京,3") == 200
+    assert client.get("/api/v1/datasets/quotes/preview").json()["rows"][0][1] == "2-8℃"
+
+
 def test_contracts(client: TestClient) -> None:
-    assert set(client.get("/api/v1/datasets").json()["missing"]) == {"quotes", "geo", "pv"}
+    assert set(client.get("/api/v1/datasets").json()["missing"]) == {"geo"}
     for kind, width in (("quotes", 6), ("geo", 7), ("pv", 4)):
         book = load_workbook(BytesIO(client.get(f"/api/v1/templates/{kind}").content))
         sheet = book.worksheets[0]

@@ -1,4 +1,4 @@
-"""订单上传：35 列表头 → 内部英文字段。"""
+"""订单上传：兼容 34 / 35 列表头，统一输出 35 个字段。"""
 
 from __future__ import annotations
 
@@ -85,7 +85,7 @@ def _validate_row(row: dict[str, str], index: int) -> None:
     row["qty"] = str(int(value))
 
 
-def parse_order_table(table: Table) -> list[dict[str, str]]:
+def parse_order_table(table: Table, *, warnings: list[str] | None = None) -> list[dict[str, str]]:
     try:
         _mode, canonical = schema.normalize_order_header(list(table.headers))
     except ValueError as exc:
@@ -94,6 +94,12 @@ def parse_order_table(table: Table) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
     for index, values in enumerate(table.rows, start=2):
         raw = dict(zip(canonical, values, strict=True))
+        if schema.BACKUP_MERGED in raw:
+            split = schema.split_backup(raw[schema.BACKUP_MERGED])
+            raw[schema.BACKUP_NAME_COL] = split.name
+            raw[schema.BACKUP_CONTACT_COL] = split.contact
+            if split.need_review and warnings is not None:
+                warnings.append(f"第 {index} 行备用联系方式待复核，原文保留在 Backup收货人")
         row = {ORDER_CN_TO_EN[column]: raw.get(column, "") for column in schema.ORDER_COLUMNS}
         _validate_row(row, index)
         rows.append(row)

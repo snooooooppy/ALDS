@@ -1,5 +1,4 @@
 # 测试夹具
 
-- `orders_35.csv`：35 列中文表头订单，2 行；用于 `tests/api/test_orders_api.py`。
-
-均为模拟数据。数据契约见 `src/alds/domain/schema.py` 与 `docs/data-contracts/dataset-contracts.md`。
+- `orders_35.csv` 包含两行模拟订单。
+- `产品尺寸.xlsx` 和 `供应商报价模板.xlsx` 是初始主数据的来源。导入后的规范化数据随应用发布，位于 `src/alds/resources/initial/`。
