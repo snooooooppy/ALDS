@@ -60,6 +60,9 @@ def test_temperature_price_geometry_and_revision(client: TestClient) -> None:
     params = {"suppliers": ["A"], "mode": "enforce_3d"}
     r = client.post("/api/v1/simulations", json={"parameters": params})
     assert r.status_code == 200, r.text
+    assert r.json()["orders"][0]["selected_supplier_id"] == "A"
+    locked = {**params, "rules": {"products": {sap: {"rotations": ["XYZ"]}}}}
+    r = client.post("/api/v1/simulations", json={"parameters": locked})
     assert r.json()["orders"][0]["selected_supplier_id"] is None
     r = client.post(
         "/api/v1/simulations",
@@ -148,3 +151,24 @@ def test_enforced_adjustment_and_stale_session(client: TestClient) -> None:
     assert len(client.get(url + "/plans").json()) >= 2
     client.put("/api/v1/orders", json={"rows": [row]})
     assert client.get(url).status_code == 409
+
+
+def test_supported_mix_selects_56l_before_70l(client: TestClient) -> None:
+    sample = client.post("/api/v1/orders/sample").json()["orders"][0]
+    rows = [
+        dict(sample, drug_sap=sap, qty=qty, zone_raw="2-8℃", hospital_city="合肥市")
+        for sap, qty in [("CN04-IBI310020", "80"), ("CN04-IBI310019", "20")]
+    ]
+    assert client.put("/api/v1/orders", json={"rows": rows}).status_code == 200
+    assert upload(client, "pv", "CN04-IBI310020,53,38,76\nCN04-IBI310019,110,52,85") == 200
+    boxes = [(28, 295, "132.8"), (56, 380, "141.1"), (70, 410, "170.15")]
+    geo = "\n".join(f"A,B{v},{v},{d},{d},{d},2-8℃" for v, d, _ in boxes)
+    quotes = "\n".join(f"A,2-8℃,{v}-{v},苏州,合肥,{price}" for v, _, price in boxes)
+    assert upload(client, "geo", geo) == 200
+    assert upload(client, "quotes", quotes) == 200
+    params = {"suppliers": ["A"], "mode": "enforce_3d", "alpha": "0.80"}
+    r = client.post("/api/v1/simulations", json={"parameters": params})
+    assert r.status_code == 200, r.text
+    (order,) = r.json()["orders"]
+    assert order["current_amount"] == "141.10"
+    assert order["proposals"][0]["packing_status"] == "FEASIBLE"

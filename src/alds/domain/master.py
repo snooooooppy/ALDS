@@ -41,6 +41,17 @@ FIELDS = {
         "max_qty": "最大装箱数量",
     },
 }
+PV_ALIASES = {
+    "药物描述": "name",
+    "药物名称": "name",
+    "药品/物料名称": "name",
+    "默认存储温区": "temperature",
+    "存储温区": "temperature",
+    "物料编码": "sap_code",
+    "长（mm）": "length_mm",
+    "宽（mm）": "width_mm",
+    "高（mm）": "height_mm",
+}
 CORE = ("quotes", "geo", "pv")
 
 

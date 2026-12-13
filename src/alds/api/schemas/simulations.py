@@ -39,7 +39,7 @@ class OrderStatus(ApiModel):
 
 class ProductRule(ApiModel):
     rotations: list[Literal["XYZ", "YXZ", "XZY", "YZX", "ZXY", "ZYX"]] = Field(
-        default=["XYZ"], min_length=1
+        default=["XYZ", "YXZ", "XZY", "ZXY", "YZX", "ZYX"], min_length=1
     )
     weight_g: int | None = Field(default=None, gt=0)
     max_above_g: int | None = Field(default=None, ge=0)
@@ -60,13 +60,16 @@ class PackingRules(ApiModel):
     boxes: list[BoxRule] = Field(default_factory=list)
 
 
-class SimulationParameters(ApiModel):
+class CalculationSettings(ApiModel):
     strategy: Strategy = "boxes"
     mode: Literal["scalar", "preview_3d", "shadow_3d", "enforce_3d"] = "enforce_3d"
     rules: PackingRules = Field(default_factory=PackingRules)
+    alpha: Decimal = Field(default=Decimal("0.80"), gt=0, le=1)
+
+
+class SimulationParameters(CalculationSettings):
     suppliers: list[Identifier] = Field(min_length=1)
     default_origin_city: Identifier = "苏州"
-    alpha: Decimal = Field(default=Decimal("0.80"), gt=0, le=1)
 
 
 class BoxOption(ApiModel):
@@ -75,7 +78,14 @@ class BoxOption(ApiModel):
     label: str = ""
 
 
+class BoxPart(ApiModel):
+    box_id: str
+    count: int
+    unit_price: Money | None = None
+
+
 class SegmentResult(ApiModel):
+    box_parts: list[BoxPart] = Field(default_factory=list)
     unit_id: Identifier
     zone_id: Identifier | None = None
     zone_label: str = ""

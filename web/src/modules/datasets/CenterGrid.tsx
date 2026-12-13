@@ -45,7 +45,8 @@ type Props = {
 };
 export function CenterGrid({ tab, rows, data, errors, dirty, change, remove, preview }: Props) {
   const [page, setPage] = useState(0);
-  const total = Math.max(1, Math.ceil(rows.length / 20)),
+  const pageSize = tab === 'pv' && !preview ? 200 : 20;
+  const total = Math.max(1, Math.ceil(rows.length / pageSize)),
     current = Math.min(page, total - 1);
   const labels = columns[tab],
     zones = active(data),
@@ -141,7 +142,7 @@ export function CenterGrid({ tab, rows, data, errors, dirty, change, remove, pre
     );
   }
 
-  const serial = (i: number) => current * 20 + i + 1;
+  const serial = (i: number) => current * pageSize + i + 1;
   const fields: TableColumnsType<Row> = Object.entries(labels).map(([k, title]) => ({
     key: k,
     title,
@@ -159,7 +160,7 @@ export function CenterGrid({ tab, rows, data, errors, dirty, change, remove, pre
   }));
   return (
     <>
-      <div className="mc-scroll" key={current}>
+      <div className="mc-scroll" key={current} tabIndex={0} role="region" aria-label="主数据表格">
         <Table<Row>
           rowKey="id"
           className={'mc-table ' + tab}
@@ -167,7 +168,7 @@ export function CenterGrid({ tab, rows, data, errors, dirty, change, remove, pre
           size="small"
           pagination={false}
           rowClassName={(r) => (dirty.has(r.id) ? 'changed' : '')}
-          dataSource={rows.slice(current * 20, current * 20 + 20)}
+          dataSource={rows.slice(current * pageSize, (current + 1) * pageSize)}
           locale={{
             emptyText:
               data[tab].length || preview
@@ -200,7 +201,8 @@ export function CenterGrid({ tab, rows, data, errors, dirty, change, remove, pre
         <Pagination
           size="small"
           current={current + 1}
-          pageSize={20}
+          pageSize={pageSize}
+          hideOnSinglePage
           total={rows.length}
           showSizeChanger={false}
           onChange={(n) => setPage(n - 1)}

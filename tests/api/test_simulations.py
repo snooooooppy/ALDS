@@ -1060,3 +1060,59 @@ def test_partial_batch_keeps_whole_tickets_out_of_costs_and_appointments(
     assert all("PARTIAL" not in str(cell.value) for sheet in book for row in sheet for cell in row)
     results = load_workbook(io.BytesIO(client.get(base + "/exports/simulation").content))
     assert any(row[0] == "PARTIAL|02|0002" for row in results["异常内容"].values)
+
+
+def test_review_uses_draft_and_keeps_saved_orders(client: TestClient) -> None:
+    _seed_all(client)
+    saved = client.get("/api/v1/orders").json()
+    lines = saved["rows"]
+    payload = {"rows": [dict(r) for r in lines], "origin": "苏州", "suppliers": ["S1"]}
+    path = "/api/v1/datasets/review"
+    assert client.post(path, json=payload).json() == []
+    payload["rows"][1].update(drug_sap="UNKNOWN", hospital_city="未知城市", zone_raw="未知温区")
+    issues = client.post(path, json=payload).json()
+    assert {(e["row"], e["field"], e["master"]) for e in issues} == {
+        (2, "drug_sap", "pv"),
+        (2, "hospital_city", "quotes"),
+        (2, "zone_raw", "zones"),
+    }
+    assert client.get("/api/v1/orders").json() == saved
+
+
+def test_master_calculation_settings_survive_restart_and_isolate_sample(tmp_path: Path) -> None:
+    url = "/api/v1/master"
+    with _client(tmp_path) as client:
+        _seed_all(client)
+        initial = client.get(url).json()
+        assert initial["settings"]["alpha"] == "0.80"
+        settings = {
+            "alpha": "0.65",
+            "strategy": "cost",
+            "mode": "enforce_3d",
+            "rules": {
+                "products": {"SAP1": {"rotations": ["XYZ"], "max_layers": 2}},
+                "boxes": [
+                    {"supplier": "S1", "box": "B1", "temperature": "2-8℃", "reserved_height_mm": 5}
+                ],
+            },
+        }
+        payload = {"revision": initial["revision"], "settings": settings}
+        saved = client.put(url, json=payload)
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["data"] == initial["data"]
+        assert client.put(url, json=payload).status_code == 409
+        payload["revision"] = saved.json()["revision"]
+        settings["rules"] = {"products": {"missing": {}}}
+        assert client.put(url, json=payload).status_code == 422
+        assert client.post("/api/v1/orders/sample").status_code == 200
+        assert client.get(url).json()["settings"]["strategy"] == "boxes"
+        assert client.delete("/api/v1/orders/sample").status_code == 200
+        assert client.get(url).json()["settings"] == saved.json()["settings"]
+        assert _create(client)["parameters"]["strategy"] == "cost"
+    with _client(tmp_path) as client:
+        assert client.get(url).json()["settings"] == saved.json()["settings"]
+        _seed_all(client)
+        parameters = _create(client)["parameters"]
+        assert parameters["alpha"] == "0.65"
+        assert parameters["rules"]["products"]["SAP1"]["rotations"] == ["XYZ"]
+        assert parameters["rules"]["boxes"][0]["reserved_height_mm"] == 5

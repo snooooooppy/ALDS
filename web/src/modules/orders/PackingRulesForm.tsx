@@ -1,4 +1,5 @@
-import { Form, Button, Checkbox, Input, InputNumber, Select } from 'antd';
+import type { BoxOption } from '@/modules/datasets/center';
+import { Form, Button, Checkbox, AutoComplete, InputNumber, Select } from 'antd';
 import { rotations } from './packingRules';
 const options = (items: string[]) => items.map((value) => ({ value, label: value }));
 function numeric(i: number, key: string, label: string, min = 0) {
@@ -21,10 +22,14 @@ function numeric(i: number, key: string, label: string, min = 0) {
   );
 }
 export function PackingRulesForm({
+  boxOptions,
+  changed,
   saps,
   suppliers,
   zones,
 }: {
+  boxOptions: BoxOption[];
+  changed: () => void;
   saps: string[];
   suppliers: string[];
   zones: string[];
@@ -32,7 +37,7 @@ export function PackingRulesForm({
   const form = Form.useFormInstance();
   return (
     <div className="body">
-      <p>仅对本次测算生效。空白使用默认值。</p>
+      <p>保存后对所有新测算生效。未填写的限制使用默认值。</p>
       <Form.List name="products">
         {(fields, { add, remove }) => (
           <>
@@ -65,7 +70,13 @@ export function PackingRulesForm({
             ))}
             <Button
               onClick={() =>
-                add({ sap: undefined, directions: ['XYZ'], weight: '', above: '', layers: '' })
+                add({
+                  sap: undefined,
+                  directions: [...rotations],
+                  weight: '',
+                  above: '',
+                  layers: '',
+                })
               }
             >
               添加产品规则
@@ -90,7 +101,10 @@ export function PackingRulesForm({
                   label="箱型编码"
                   rules={[{ required: true, whitespace: true, message: '请输入箱型编码' }]}
                 >
-                  <Input />
+                  <AutoComplete
+                    options={options([...new Set(boxOptions.map((o) => o.box))])}
+                    placeholder="选择或输入编码"
+                  />
                 </Form.Item>
                 <Form.Item
                   name={[i, 'zone']}
@@ -125,7 +139,13 @@ export function PackingRulesForm({
           </>
         )}
       </Form.List>
-      <Button type="link" onClick={() => form.resetFields(['products', 'boxes'])}>
+      <Button
+        type="link"
+        onClick={() => {
+          form.setFieldsValue({ products: [], boxes: [] });
+          changed();
+        }}
+      >
         恢复默认规则
       </Button>
     </div>

@@ -1,7 +1,7 @@
 import './landing.css';
 import './decision.css';
 import { useWorkbenchStore } from '@/stores/workbenchStore';
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { shutdownApplication } from '@/services/api';
 import { useToast } from '@/shared/hooks/useToast';
@@ -33,6 +33,15 @@ export function WorkbenchLayout() {
 
   const sample = useWorkbenchStore((s) => s.sample);
   const { pathname } = useLocation();
+  const operator = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    function dismiss(event: PointerEvent) {
+      if (operator.current && !operator.current.contains(event.target as Node))
+        operator.current.open = false;
+    }
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, []);
 
   return (
     <div className="landing">
@@ -57,11 +66,36 @@ export function WorkbenchLayout() {
               示例模式
             </NavLink>
           )}
-          <details className="operator">
-            <summary>调度员：{import.meta.env.VITE_OPERATOR || '林舒雅'}</summary>
-            <button className="dispatch-exit" disabled={busy} onClick={() => void shutdown()}>
-              退出应用
-            </button>
+          <details
+            className="operator"
+            ref={operator}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.currentTarget.open = false;
+                e.currentTarget.querySelector('summary')?.focus();
+              }
+            }}
+          >
+            <summary>调度员：{import.meta.env.VITE_OPERATOR || '测试001'}</summary>
+            <div className="operator-menu">
+              <NavLink
+                to="/master-data"
+                onClick={() => {
+                  if (operator.current) operator.current.open = false;
+                }}
+              >
+                主数据维护
+              </NavLink>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  if (operator.current) operator.current.open = false;
+                  void shutdown();
+                }}
+              >
+                退出应用
+              </button>
+            </div>
           </details>
         </div>
       </header>

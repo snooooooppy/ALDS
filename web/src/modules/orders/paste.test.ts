@@ -23,3 +23,11 @@ it('rejects overflow or incomplete quoted data before writing', () => {
     expect(() => pasteRows(rows, fields, 1279, 'plan_id', text)).toThrow();
   expect(rows[1279].plan_id).toBe('原值');
 });
+
+it('maps filtered paste to displayed source indices only', () => {
+  const next = pasteRows(rows, fields, 0, 'plan_id', '001\n002', [1, 5]);
+  expect(next[1].plan_id).toBe('001');
+  expect(next[5].plan_id).toBe('002');
+  expect(next[2]).toBe(rows[2]);
+  expect(() => pasteRows(rows, fields, 1, 'plan_id', '001\n002', [1, 5])).toThrow();
+});

@@ -7,6 +7,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Body, Depends, File, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
+from pydantic import BaseModel
 
 from alds.adapters.spreadsheets.templates import build_template
 from alds.api.dependencies import get_dataset_service, get_order_session
@@ -17,8 +18,10 @@ from alds.api.schemas.datasets import (
     DatasetStatusResponse,
     ImportResult,
 )
+from alds.api.schemas.simulations import CalculationSettings
 from alds.application import master_center as center
 from alds.application.datasets import DatasetService
+from alds.application.master_data import OrderIssue
 from alds.application.orders import OrderSession
 
 router = APIRouter()
@@ -59,6 +62,26 @@ def list_datasets(
 @router.get("/datasets/suppliers")
 def suppliers(service: DatasetService = Depends(get_dataset_service)) -> list[str]:
     return service.suppliers()
+
+
+class ReviewLine(BaseModel):
+    plan_id: str
+    center_id: str
+    center_sap: str
+    drug_sap: str
+    unit: str
+    hospital_city: str
+    zone_raw: str
+
+
+@router.post("/datasets/review")
+def review_draft(
+    rows: list[ReviewLine],
+    origin: str = Body(),
+    suppliers: list[str] = Body(),
+    service: DatasetService = Depends(get_dataset_service),
+) -> list[OrderIssue]:
+    return service.review([r.model_dump() for r in rows], origin, suppliers)
 
 
 @router.post("/datasets/validate")
@@ -189,9 +212,11 @@ def delete_row(
 def master_center(
     request: Request, service: DatasetService = Depends(get_dataset_service)
 ) -> dict[str, object]:
-    revision, data = center.load(service.repository)
+    revision, data, settings, options = center.load(service.repository)
     return dict(
         revision=revision,
+        settings=CalculationSettings.model_validate(settings),
+        box_options=options,
         data=data,
         workspace=request.state.workspace.workspace_id,
         sample=request.state.workspace is not request.app.state.workspaces.original,
@@ -202,7 +227,8 @@ def master_center(
 def save_center(
     request: Request,
     revision: str = Body(...),
-    data: center.Tables = Body(...),
+    data: center.Tables | None = Body(None),
+    settings: CalculationSettings | None = Body(None),
     orders: OrderSession = Depends(get_order_session),
     service: DatasetService = Depends(get_dataset_service),
 ) -> dict[str, object]:
@@ -212,6 +238,7 @@ def save_center(
         data,
         orders.rows(),
         request.state.workspace is not request.app.state.workspaces.original,
+        settings.model_dump(mode="json") if settings else None,
     )
     service.invalidate()
     return master_center(request, service)

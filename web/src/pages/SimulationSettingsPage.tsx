@@ -1,14 +1,12 @@
-import { Form, Select, InputNumber } from 'antd';
+import { ReviewNotice } from '@/modules/orders/ReviewNotice';
+import { useOrderReview } from '@/modules/orders/useOrderReview';
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { PackingRulesForm } from '@/modules/orders/PackingRulesForm';
-import { buildRules, type RuleDraft } from '@/modules/orders/packingRules';
 import { create } from 'zustand';
-import { strategies } from '@/modules/simulation-results/strategies';
-import type { ReviewHandle } from '@/modules/orders/ReviewGrid';
+import type { ReviewHandle, Filters } from '@/modules/orders/ReviewGrid';
 import { OrderFinder } from '@/modules/orders/OrderFinder';
-import { defaultHidden, firstError, type Draft } from '@/modules/orders/review';
+import { defaultHidden, firstError, type Draft, type Key } from '@/modules/orders/review';
 import { ColumnSettingsDialog } from '@/modules/orders/ColumnSettingsDialog';
 import { warehouse } from '@/config/warehouse';
 import { useWorkbenchStore } from '@/stores/workbenchStore';
@@ -20,8 +18,7 @@ import {
   saveOrders,
   getSuppliers,
   createSimulation,
-  validateDatasets,
-  type SimulationParameters,
+  reviewOrders,
   type OrderListResponse,
   type DatasetStatusResponse,
 } from '@/services/api';
@@ -49,20 +46,25 @@ export function SimulationSettingsPage() {
   const [suppliers, setSuppliers] = useState<string[]>([]);
   const [hidden, setHidden] = useState<string[]>(defaultHidden);
   const [undo, setUndo] = useState<{ rows: Draft[]; dirty: boolean }>();
-  const advanced = useRef<HTMLDetailsElement>(null);
   const grid = useRef<ReviewHandle>(null);
   const [columns, setColumns] = useState(false);
-  const [form] = Form.useForm<
-    RuleDraft & Pick<SimulationParameters, 'strategy' | 'mode'> & { alpha: string }
-  >();
-  const strategy: SimulationParameters['strategy'] =
-    Form.useWatch('strategy', form) ?? store.strategy;
-  const mode: SimulationParameters['mode'] = Form.useWatch('mode', form) ?? 'enforce_3d';
-  const alpha: string = Form.useWatch('alpha', form) ?? store.alpha;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
   const { rows, dirty } = useDraft();
+  const [filters, setFilters] = useState<Filters>({});
+  const review = useOrderReview(
+    rows,
+    store.origin,
+    suppliers,
+    !!data && !data.missing.length && !!suppliers.length && !!rows.length,
+  );
+  function jump(index: number, key: Key) {
+    setFilters({});
+    if (hidden.includes(key)) setHidden(hidden.filter((k) => k !== key));
+    grid.current?.focusCell(index, key);
+  }
+
   useEffect(() => {
     let active = true;
     void Promise.all([getDatasets(), getOrders(), getSuppliers(), getPreferences()])
@@ -109,31 +111,13 @@ export function SimulationSettingsPage() {
   const save = async (run: boolean) => {
     const problem = firstError(rows);
     if (problem) {
-      if (hidden.includes(problem.key)) setHidden(hidden.filter((k) => k !== problem.key));
       setError(problem.message);
-      grid.current?.focusCell(problem.index, problem.key);
+      jump(problem.index, problem.key);
       return;
     }
     setBusy(true);
     setError('');
     try {
-      if (run) {
-        try {
-          await form.validateFields();
-        } catch {
-          const panel = advanced.current;
-          if (panel) {
-            panel.open = true;
-            const rules = panel.querySelector('details');
-            if (rules) rules.open = true;
-            panel.scrollIntoView({ block: 'center' });
-          }
-          throw Error('请检查高级测算设置中的标记字段');
-        }
-      }
-      const parsed = run && mode !== 'scalar' ? buildRules(form.getFieldsValue(true)) : {};
-      if (run && !(Number(alpha) > 0 && Number(alpha) <= 1))
-        throw Error('容积折减系数须大于 0 且不超过 1');
       if (dirty) {
         setPhase('正在保存订单…');
         const saved = await saveOrders(
@@ -154,25 +138,24 @@ export function SimulationSettingsPage() {
         return;
       }
       setPhase('正在校验订单…');
-      const issues = await validateDatasets(store.origin);
+      const issues = await reviewOrders(review.lines, store.origin, suppliers);
       if (
         issues.length &&
         !window.confirm(
-          issues.slice(0, 5).join('\n') + '\n共 ' + issues.length + ' 项待核对，继续测算完整订单？',
+          '还有 ' + issues.length + ' 项主数据问题，部分订单可能无法参与测算。继续测算？',
         )
-      )
+      ) {
+        const first = issues[0];
+        jump(first.row - 1, first.field);
         return;
+      }
       setPhase('正在装箱与比价 · ' + ticketCount + ' 票');
       const result = await createSimulation({
         default_origin_city: store.origin,
         suppliers,
-        alpha,
-        strategy,
-        mode,
-        rules: parsed,
       });
       client.setQueryData(['new-simulation', result.simulation_id], result);
-      store.setSimulation(result.simulation_id, suppliers, store.origin, alpha, strategy);
+      store.setSimulation(result.simulation_id, suppliers, store.origin);
       navigate('/simulation-results');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -210,6 +193,11 @@ export function SimulationSettingsPage() {
         <div className="portal-line sheet-title">
           <b>当次发运订单明细</b>
           <small>按方案编号、中心编号及收货中心 SAP 编号分为 {ticketCount} 票</small>
+          {Object.keys(filters).length > 0 && (
+            <button className="plain" onClick={() => setFilters({})}>
+              清除列筛选
+            </button>
+          )}
           <button className="plain" onClick={() => setColumns(true)}>
             列设置
           </button>
@@ -217,7 +205,20 @@ export function SimulationSettingsPage() {
             保存订单{dirty ? ' *' : ''}
           </button>
         </div>
+        <ReviewNotice
+          {...review}
+          rows={rows}
+          jump={jump}
+          busy={busy}
+          missing={[
+            ...data.missing.map(
+              (kind) => data.datasets.find((d) => d.kind === kind)?.label ?? kind,
+            ),
+            ...(!suppliers.length && !data.missing.includes('quotes') ? ['供应商报价'] : []),
+          ]}
+        />
         <OrderFinder
+          errors={review.issues}
           rows={rows}
           original={source.rows}
           busy={busy}
@@ -230,14 +231,14 @@ export function SimulationSettingsPage() {
                 }
               : undefined
           }
-          jump={(i, key) => {
-            if (hidden.includes(key)) setHidden(hidden.filter((k) => k !== key));
-            grid.current?.focusCell(i, key);
-          }}
+          jump={jump}
         />
         <Suspense fallback={<LoadingState />}>
           <ReviewGrid
             ref={grid}
+            filters={filters}
+            setFilters={setFilters}
+            cells={review.cells}
             rows={rows}
             original={source.rows}
             hidden={hidden}
@@ -251,76 +252,6 @@ export function SimulationSettingsPage() {
           />
         </Suspense>
       </section>
-      <details ref={advanced} className="advanced">
-        <summary>高级测算设置 · {strategies[strategy].name}</summary>
-        <Form
-          form={form}
-          layout="vertical"
-          disabled={busy}
-          initialValues={{
-            alpha: store.alpha,
-            strategy: store.strategy,
-            mode: 'enforce_3d',
-            products: [],
-            boxes: [],
-          }}
-        >
-          <div className="parameter-fields">
-            <Form.Item
-              name="alpha"
-              label="容积折减系数 α"
-              rules={[
-                {
-                  validator: (_, v) =>
-                    Number(v) > 0 && Number(v) <= 1
-                      ? Promise.resolve()
-                      : Promise.reject(new Error('请填写大于 0 且不超过 1 的系数')),
-                },
-              ]}
-            >
-              <InputNumber stringMode step="0.01" changeOnBlur={false} style={{ width: '100%' }} />
-            </Form.Item>
-            <Form.Item name="strategy" label="推荐策略">
-              <Select
-                options={Object.entries(strategies).map(([value, item]) => ({
-                  value,
-                  label: item.name,
-                }))}
-              />
-            </Form.Item>
-            <Form.Item name="mode" label="装箱计算方式">
-              <Select
-                options={[
-                  { value: 'preview_3d', label: '三维预览 · 按需计算，不改变推荐' },
-                  { value: 'shadow_3d', label: '双引擎对照 · 全部方案自动检查' },
-                  { value: 'enforce_3d', label: '三维强校验 · 正式发运推荐' },
-                  { value: 'scalar', label: '标量模式 · 容积与单品数量校验' },
-                ]}
-              />
-            </Form.Item>
-          </div>
-          <div>
-            <p className="hint">{strategies[strategy].hint}</p>
-            <p className="hint">
-              {mode === 'enforce_3d'
-                ? '仅推荐通过三维校验的方案。'
-                : '此模式允许未通过三维校验的方案，正式发运建议切换到三维强校验。'}
-              运费按箱型计价容积匹配报价闭区间。α
-              仅限制可装体积。正式选箱默认保持原方向，预览优化默认尝试六种朝向。两者均要求完整底面支撑。
-            </p>
-          </div>
-          {mode !== 'scalar' && (
-            <details className="adv">
-              <summary>高级三维规则（可选）</summary>
-              <PackingRulesForm
-                zones={data.temperatures}
-                suppliers={suppliers}
-                saps={[...new Set(rows.map((r) => r.drug_sap))]}
-              />
-            </details>
-          )}
-        </Form>{' '}
-      </details>
       {columns && (
         <ColumnSettingsDialog
           hidden={hidden}
@@ -329,6 +260,7 @@ export function SimulationSettingsPage() {
             void savePreferences(next)
               .then(() => {
                 localStorage.setItem('alds-show-all', next.length ? '0' : '1');
+                setFilters({});
                 setHidden(next);
                 setColumns(false);
               })
@@ -343,36 +275,14 @@ export function SimulationSettingsPage() {
           ) : blocked ? (
             <Link to="/master-data">请补齐报价与必需主数据</Link>
           ) : (
-            <span>
-              <button
-                className="plain"
-                disabled={busy}
-                onClick={() => {
-                  const panel = advanced.current;
-                  if (panel) {
-                    panel.open = true;
-                    panel.scrollIntoView({ block: 'center' });
-                  }
-                }}
-              >
-                {strategies[strategy].name} · α {alpha} ·{' '}
-                {mode === 'enforce_3d'
-                  ? '三维强校验'
-                  : mode === 'scalar'
-                    ? '标量模式'
-                    : mode === 'shadow_3d'
-                      ? '双引擎对照'
-                      : '按需预览'}{' '}
-                修改参数
-              </button>
-            </span>
+            <span>共 {ticketCount} 票 · 按已保存的全局设置测算</span>
           )}
           <button
             className="portal-btn primary"
             disabled={busy || blocked}
             onClick={() => void save(true)}
           >
-            {busy ? phase || '处理中…' : '核对无误，开始执行测算 →'}
+            {busy ? phase || '处理中…' : '开始执行测算 →'}
           </button>
         </div>
       </footer>

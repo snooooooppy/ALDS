@@ -1,5 +1,5 @@
 import { useVirtualizer, defaultRangeExtractor } from '@tanstack/react-virtual';
-import { Fragment, useCallback, type ReactNode, type RefObject } from 'react';
+import { Fragment, useCallback, useState, type ReactNode, type RefObject } from 'react';
 import type { OrderResult } from '@/services/api';
 
 function Spacer({ height }: { height: number }) {
@@ -13,18 +13,17 @@ function Spacer({ height }: { height: number }) {
 }
 
 export function VirtualOrders({
-  expanded,
   orders,
   scroll,
   children,
 }: {
-  expanded: string | null;
   orders: OrderResult[];
   scroll: RefObject<HTMLDivElement | null>;
   children: (order: OrderResult) => ReactNode;
 }) {
   const getItemKey = useCallback((i: number) => orders[i].order_id, [orders]);
-  const pinned = expanded === null ? -1 : orders.findIndex((order) => order.order_id === expanded);
+  const [focused, setFocused] = useState<string | null>(null);
+  const pinned = focused === null ? -1 : orders.findIndex((order) => order.order_id === focused);
   const virtual = useVirtualizer({
     count: orders.length,
     getScrollElement: () => scroll.current,
@@ -44,7 +43,16 @@ export function VirtualOrders({
       {items.map(({ key, index, start }, i) => (
         <Fragment key={key}>
           <Spacer height={start - (items[i - 1]?.end ?? 0)} />
-          <tbody ref={virtual.measureElement} data-index={index} id={'order-block-' + index}>
+          <tbody
+            onFocus={(e) => {
+              if (e.target instanceof HTMLInputElement && e.target.type === 'number')
+                setFocused(orders[index].order_id);
+            }}
+            onBlur={() => setFocused(null)}
+            ref={virtual.measureElement}
+            data-index={index}
+            id={'order-block-' + index}
+          >
             {children(orders[index])}
           </tbody>
         </Fragment>

@@ -433,3 +433,16 @@ def test_quote_insert_error_rolls_back_new_temperatures(client: TestClient) -> N
         event.remove(DatasetVersion, "before_insert", fail_insert)
     assert client.get(base + "/temperatures").json() == initial
     assert client.get(base + "/quotes/preview").json() == snapshot
+
+
+def test_product_metadata_import_and_dimension_update(client: TestClient) -> None:
+    url = "/api/v1/datasets/pv/import"
+    full = (
+        "物料编码,药品/物料名称,默认存储温区,长（mm）,宽（mm）,高（mm）\n001,物料甲,2-8℃,10,20,30"
+    )
+    dims = "药物SAP编码,长度（mm）,宽度（mm）,高度（mm）\n001,11,20,30"
+    for data in (full, dims):
+        assert client.post(url, files=_upload("pv.csv", data.encode())).is_success
+        (row,) = client.get("/api/v1/master").json()["data"]["pv"]
+        assert (row["name"], row["temperature"]) == ("物料甲", "2-8℃")
+    assert row["length_mm"] == "11"

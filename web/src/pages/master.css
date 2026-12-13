@@ -438,3 +438,15 @@ body:has(.mc dialog[open]) {
     animation: none;
   }
 }
+.mc-calculation {
+  padding: 8px 24px 24px;
+}
+.mc-calculation .adv {
+  margin: 22px 0 0;
+}
+.mc-calculation .hint {
+  line-height: 1.7;
+}
+.mc-calculation .rule-row .ant-form-item:first-child {
+  flex-basis: 200px;
+}

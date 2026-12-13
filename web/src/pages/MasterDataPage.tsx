@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, useMemo } from 'react';
+import { Form } from 'antd';
+import { CalculationForm } from '@/modules/datasets/CalculationForm';
+import { buildRules, settingsDraft, type SettingsDraft } from '@/modules/orders/packingRules';
 import { Link, useLocation, useBlocker } from 'react-router-dom';
 import { ErrorState, LoadingState } from '@/shared/components/AsyncState';
 import { useToast } from '@/shared/hooks/useToast';
@@ -38,8 +41,24 @@ export function MasterDataPage() {
 }
 function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void }) {
   const hash = useLocation().hash.slice(1),
+    calculation = hash === 'calculation',
     tab = kinds.find((t) => t === hash) ?? 'quotes';
   const { showToast } = useToast();
+  const [form] = Form.useForm<SettingsDraft>();
+  const initial = useMemo(() => settingsDraft(base.settings), [base.settings]);
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  function changed() {
+    setSettingsDirty(JSON.stringify(form.getFieldsValue(true)) !== JSON.stringify(initial));
+    setFailure('');
+  }
+  function revert() {
+    setData(base.data);
+    form.resetFields();
+    setSettingsDirty(false);
+    setRemoved(undefined);
+    reset();
+    setFailure('');
+  }
   const [data, setData] = useState(base.data),
     [busy, setBusy] = useState(false),
     [failure, setFailure] = useState('');
@@ -66,7 +85,8 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
       const old = original.get(r.id);
       if (old !== r && JSON.stringify(r) !== JSON.stringify(old)) dirty.add(r.id);
     }
-  const count = dirty.size + [...original.keys()].filter((id) => !present.has(id)).length;
+  const tableCount = dirty.size + [...original.keys()].filter((id) => !present.has(id)).length;
+  const count = tableCount + Number(settingsDirty);
   const unsaved = !!count || !!batch;
   useBlocker(
     ({ currentLocation, nextLocation }) =>
@@ -96,7 +116,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
   }
   useEffect(() => {
     reset();
-  }, [tab]);
+  }, [tab, calculation]);
   const errors = useMemo(() => issues(tab, data[tab], data, original), [tab, data, original]);
   const bad = batch ? issues(tab, batch, data, original, true) : new Map<string, Row>();
   const carriers = [...new Set(data.quotes.map((r) => r.supplier_id).filter(Boolean))].sort();
@@ -170,20 +190,39 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
     }
   }
   async function save() {
-    for (const k of kinds) {
-      const n = issues(k, data[k], data, original).size;
-      if (n) {
-        if (k === tab) {
-          reset();
-          toggle(true);
+    if (tableCount)
+      for (const k of kinds) {
+        const n = issues(k, data[k], data, original).size;
+        if (n) {
+          if (k === tab) {
+            reset();
+            toggle(true);
+          }
+          setFailure(tabs[k] + '有 ' + n + ' 行需要修正，请核对标红的单元格。');
+          return;
         }
-        setFailure(tabs[k] + '有 ' + n + ' 行需要修正，请核对标红的单元格。');
-        return;
       }
-    }
     setBusy(true);
     try {
-      const result = await snapshot(base, data);
+      let settings;
+      if (settingsDirty) {
+        try {
+          await form.validateFields();
+        } catch {
+          const details = document.querySelector<HTMLDetailsElement>('.mc-calculation details');
+          if (details) details.open = true;
+          throw new Error('请检查高级测算设置中标红的字段。');
+        }
+        const values = form.getFieldsValue(true) as SettingsDraft;
+        settings = {
+          alpha: values.alpha,
+          strategy: values.strategy,
+          mode: values.mode,
+          rules: buildRules(values),
+        };
+      }
+      const result = await snapshot(base, tableCount ? data : undefined, settings);
+      setSettingsDirty(false);
       setData(result.data);
       saved(result);
       setRemoved(undefined);
@@ -231,35 +270,49 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
           </p>
         </div>
         <div className="mc-tools">
-          <a className="portal-btn" href={url + '/' + tab + '/template'} download>
-            <Icon name="download" />
-            下载标准模板
-          </a>
-          <input
-            hidden
-            ref={upload}
-            type="file"
-            accept=".xlsx,.xls,.csv"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void read(f);
-              e.target.value = '';
-            }}
-          />
-          <button className="portal-btn" onClick={() => upload.current?.click()}>
-            <Icon name="upload" />
-            批量导入 Excel
-          </button>
-          <button
-            className="portal-btn"
-            onClick={() => {
-              reset();
-              update([blank(tab), ...data[tab]]);
-            }}
-          >
-            <Icon name="add" />
-            新增一行
-          </button>
+          {!calculation && (
+            <>
+              <a className="portal-btn" href={url + '/' + tab + '/template'} download>
+                <Icon name="download" />
+                下载标准模板
+              </a>
+              <input
+                hidden
+                ref={upload}
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void read(f);
+                  e.target.value = '';
+                }}
+              />
+              <button className="portal-btn" onClick={() => upload.current?.click()}>
+                <Icon name="upload" />
+                批量导入 Excel
+              </button>
+              <button
+                className="portal-btn"
+                onClick={() => {
+                  reset();
+                  update([blank(tab), ...data[tab]]);
+                }}
+              >
+                <Icon name="add" />
+                新增一行
+              </button>
+            </>
+          )}
+          {calculation && count > 0 && (
+            <button
+              className="portal-btn"
+              onClick={() => {
+                if (window.confirm('撤销所有未保存的更改？')) revert();
+              }}
+            >
+              撤销全部
+            </button>
+          )}
           <button className="portal-btn primary" disabled={!count} onClick={() => void save()}>
             <Icon name="save" />
             {busy ? '处理中…' : '保存全部更改'}
@@ -289,101 +342,125 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
       <section className="mc-card">
         <nav aria-label="基础主数据">
           {kinds.map((t) => (
-            <Link key={t} to={'#' + t} aria-current={tab === t ? 'page' : undefined}>
+            <Link
+              key={t}
+              to={'#' + t}
+              aria-current={!calculation && tab === t ? 'page' : undefined}
+            >
               <Icon name={t} />
               {tabs[t]}
               <b>{data[t].length}</b>
             </Link>
           ))}
+          <Link to="#calculation" aria-current={calculation ? 'page' : undefined}>
+            高级测算设置{settingsDirty && <b>未保存</b>}
+          </Link>
         </nav>
-        <div className="mc-filter">
-          <label>
-            <Icon name="search" />
-            <input
-              type="search"
-              aria-label="搜索"
-              placeholder={
-                '搜索' +
-                {
-                  quotes: '承运商、城市或箱型',
-                  geo: '尺寸或温区',
-                  pv: '物料编码或名称',
-                  zones: '温区标签或名称',
-                }[tab]
-              }
-              value={search}
-              onChange={(e) => find(e.target.value)}
-            />
-          </label>
-          {tab === 'quotes' && (
-            <select
-              aria-label="筛选承运商"
-              value={supplier}
-              onChange={(e) => choose(e.target.value)}
-            >
-              <option value="">全部承运商</option>
-              {carriers.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-          )}
-          <select aria-label="筛选温区或状态" value={zone} onChange={(e) => filter(e.target.value)}>
-            <option value="">{tab === 'zones' ? '全部状态' : '全部温区'}</option>
-            {tab === 'zones' ? (
-              <>
-                <option value="1">已启用</option>
-                <option value="0">已停用</option>
-              </>
-            ) : (
-              active(data).map((z) => <option key={z}>{z}</option>)
-            )}
-          </select>
-          {(search || zone || supplier || onlyErrors) && (
-            <button className="plain" onClick={reset}>
-              重置
-            </button>
-          )}
-          {errors.size > 0 && (
-            <button className="plain" onClick={() => toggle(!onlyErrors)}>
-              {onlyErrors ? '查看全部' : errors.size + ' 行待修正'}
-            </button>
-          )}
-          <span>
-            {count ? (
-              <>
-                <i /> {count} 条未保存{' '}
-                <button
-                  className="plain"
-                  onClick={() => {
-                    if (window.confirm('撤销所有未保存的更改？')) {
-                      setData(base.data);
-                      reset();
-                      setFailure('');
-                    }
-                  }}
-                >
-                  撤销全部
-                </button>
-              </>
-            ) : tab === 'quotes' && !data.geo.length ? (
-              <>
-                新增报价前请先<Link to="#geo">维护箱型规格 →</Link>
-              </>
-            ) : (
-              '点击单元格直接编辑'
-            )}
-          </span>
+        <div hidden={!calculation}>
+          <CalculationForm
+            form={form}
+            initial={initial}
+            data={data}
+            options={base.box_options}
+            suppliers={carriers}
+            busy={busy}
+            changed={changed}
+          />
         </div>
-        <CenterGrid
-          key={[tab, search, supplier, zone, onlyErrors, data[tab].length].join(':')}
-          tab={tab}
-          rows={visible}
-          data={data}
-          errors={errors}
-          dirty={dirty}
-          change={change}
-          remove={remove}
-        />
+        {!calculation && (
+          <>
+            <div className="mc-filter">
+              <label>
+                <Icon name="search" />
+                <input
+                  type="search"
+                  aria-label="搜索"
+                  placeholder={
+                    '搜索' +
+                    {
+                      quotes: '承运商、城市或箱型',
+                      geo: '尺寸或温区',
+                      pv: '物料编码或名称',
+                      zones: '温区标签或名称',
+                    }[tab]
+                  }
+                  value={search}
+                  onChange={(e) => find(e.target.value)}
+                />
+              </label>
+              {tab === 'quotes' && (
+                <select
+                  aria-label="筛选承运商"
+                  value={supplier}
+                  onChange={(e) => choose(e.target.value)}
+                >
+                  <option value="">全部承运商</option>
+                  {carriers.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              )}
+              <select
+                aria-label="筛选温区或状态"
+                value={zone}
+                onChange={(e) => filter(e.target.value)}
+              >
+                <option value="">{tab === 'zones' ? '全部状态' : '全部温区'}</option>
+                {tab === 'zones' ? (
+                  <>
+                    <option value="1">已启用</option>
+                    <option value="0">已停用</option>
+                  </>
+                ) : (
+                  active(data).map((z) => <option key={z}>{z}</option>)
+                )}
+              </select>
+              {(search || zone || supplier || onlyErrors) && (
+                <button className="plain" onClick={reset}>
+                  重置
+                </button>
+              )}
+              {errors.size > 0 && (
+                <button className="plain" onClick={() => toggle(!onlyErrors)}>
+                  {onlyErrors ? '查看全部' : errors.size + ' 行待修正'}
+                </button>
+              )}
+              <span>
+                {count ? (
+                  <>
+                    <i /> {count} 条未保存{' '}
+                    <button
+                      className="plain"
+                      onClick={() => {
+                        if (window.confirm('撤销所有未保存的更改？')) {
+                          revert();
+                        }
+                      }}
+                    >
+                      撤销全部
+                    </button>
+                  </>
+                ) : tab === 'quotes' && !data.geo.length ? (
+                  <>
+                    新增报价前请先<Link to="#geo">维护箱型规格 →</Link>
+                  </>
+                ) : (
+                  '点击单元格直接编辑'
+                )}
+              </span>
+            </div>
+            <CenterGrid
+              key={[tab, search, supplier, zone, onlyErrors, data[tab].length].join(':')}
+              tab={tab}
+              rows={visible}
+              data={data}
+              errors={errors}
+              dirty={dirty}
+              change={change}
+              remove={remove}
+            />
+          </>
+        )}
       </section>
       <dialog
         ref={dialog}

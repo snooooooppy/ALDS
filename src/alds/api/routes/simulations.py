@@ -38,13 +38,7 @@ def create_simulation(
     payload: SimulationRequest,
     service: SimulationService = Depends(get_simulation_service),
 ) -> SimulationResponse:
-    parameters = payload.parameters.model_dump()
-    # Preserve the difference between an explicit direction lock and a weight-only rule.
-    # The billable solver still defaults to XYZ, while previews try all axes.
-    for sap, product in payload.parameters.rules.products.items():
-        if "rotations" not in product.model_fields_set:
-            parameters["rules"]["products"][sap].pop("rotations", None)
-    view = service.create(parameters)
+    view = service.create(payload.parameters.model_dump())
     return SimulationResponse.model_validate(view)
 
 

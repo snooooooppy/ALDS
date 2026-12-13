@@ -1,4 +1,4 @@
-import type { SimulationParameters } from '@/services/api';
+import type { CalculationSettings, SimulationParameters } from '@/services/api';
 export const rotations = ['XYZ', 'YXZ', 'XZY', 'YZX', 'ZXY', 'ZYX'] as const;
 type Orientation = (typeof rotations)[number];
 type Product = {
@@ -61,4 +61,34 @@ export function buildRules(draft: RuleDraft): SimulationParameters['rules'] {
     };
   });
   return { products, boxes };
+}
+
+export type SettingsDraft = RuleDraft &
+  Pick<CalculationSettings, 'mode' | 'strategy'> & { alpha: string };
+export function settingsDraft({
+  alpha,
+  strategy,
+  mode,
+  rules,
+}: CalculationSettings): SettingsDraft {
+  return {
+    alpha: String(alpha),
+    strategy,
+    mode,
+    products: Object.entries(rules?.products ?? {}).map(([sap, r]) => ({
+      sap,
+      directions: r.rotations,
+      weight: String(r.weight_g ?? ''),
+      above: String(r.max_above_g ?? ''),
+      layers: String(r.max_layers ?? ''),
+    })),
+    boxes: (rules?.boxes ?? []).map((r) => ({
+      supplier: r.supplier,
+      box: r.box,
+      zone: r.temperature,
+      payload: String(r.max_payload_g ?? ''),
+      height: String(r.reserved_height_mm || ''),
+      offset: String(r.max_offset_mm ?? ''),
+    })),
+  };
 }

@@ -1,17 +1,19 @@
 import { useMemo, useState } from 'react';
 import { ORDER_COLUMNS } from '@/config/orderColumns';
 import type { OrderRow } from '@/services/api';
-import { invalid, type Key, type Draft } from './review';
+import { type Key, type Draft } from './review';
 
 // Navigate the original indices so a paste never jumps over rows hidden by a filter.
 export function OrderFinder({
   rows,
+  errors,
   original,
   jump,
   busy,
   undo,
 }: {
   rows: Draft[];
+  errors: { index: number; key: Key }[];
   original: OrderRow[];
   jump: (i: number, key: Key) => void;
   busy: boolean;
@@ -21,19 +23,17 @@ export function OrderFinder({
   const [position, move] = useState({ kind: '', index: -1 });
   const index = useMemo(() => {
     const hits: { index: number; key: Key }[] = [],
-      errors: typeof hits = [],
       changes: typeof hits = [];
     const needle = text.trim().toLowerCase();
     rows.forEach((row, index) => {
       for (const { key } of ORDER_COLUMNS) {
         const v = row[key] ?? '';
         if (needle && v.toLowerCase().includes(needle)) hits.push({ index, key });
-        if (invalid(key, v)) errors.push({ index, key });
         if (v !== String(original[index][key] ?? '')) changes.push({ index, key });
       }
     });
     return { hits, errors, changes };
-  }, [rows, original, text]);
+  }, [rows, original, text, errors]);
   function visit(kind: keyof typeof index, step = 1) {
     const cells = index[kind];
     if (!cells.length) return;

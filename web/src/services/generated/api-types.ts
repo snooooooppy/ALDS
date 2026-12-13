@@ -16,6 +16,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/datasets/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review Draft */
+        post: operations["review_draft_api_v1_datasets_review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/datasets/suppliers": {
         parameters: {
             query?: never;
@@ -731,16 +748,26 @@ export interface components {
              */
             file: string;
         };
+        /** Body_review_draft_api_v1_datasets_review_post */
+        Body_review_draft_api_v1_datasets_review_post: {
+            /** Origin */
+            origin: string;
+            /** Rows */
+            rows: components["schemas"]["ReviewLine"][];
+            /** Suppliers */
+            suppliers: string[];
+        };
         /** Body_save_center_api_v1_master_put */
         Body_save_center_api_v1_master_put: {
             /** Data */
-            data: {
+            data?: {
                 [key: string]: {
                     [key: string]: string;
                 }[];
-            };
+            } | null;
             /** Revision */
             revision: string;
+            settings?: components["schemas"]["CalculationSettings"] | null;
         };
         /** Body_update_temperatures_api_v1_datasets_temperatures_put */
         Body_update_temperatures_api_v1_datasets_temperatures_put: {
@@ -763,6 +790,18 @@ export interface components {
              * @default
              */
             label: string;
+        };
+        /** BoxPart */
+        BoxPart: {
+            /** Box Id */
+            box_id: string;
+            /** Count */
+            count: number;
+            /**
+             * Unit Price
+             * @default null
+             */
+            unit_price: string | null;
         };
         /** BoxRule */
         BoxRule: {
@@ -787,6 +826,27 @@ export interface components {
             supplier: string;
             /** Temperature */
             temperature: string;
+        };
+        /** CalculationSettings */
+        CalculationSettings: {
+            /**
+             * Alpha
+             * @default 0.80
+             */
+            alpha: number | string;
+            /**
+             * Mode
+             * @default enforce_3d
+             * @enum {string}
+             */
+            mode: "scalar" | "preview_3d" | "shadow_3d" | "enforce_3d";
+            rules?: components["schemas"]["PackingRules"];
+            /**
+             * Strategy
+             * @default boxes
+             * @enum {string}
+             */
+            strategy: "boxes" | "cost" | "balanced";
         };
         /** CommitResult */
         CommitResult: {
@@ -1085,6 +1145,20 @@ export interface components {
             orders: components["schemas"]["OrderRow"][];
             /** Warnings */
             warnings?: string[];
+        };
+        /** OrderIssue */
+        OrderIssue: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "drug_sap" | "unit" | "hospital_city" | "zone_raw";
+            /** Master */
+            master: ("pv" | "quotes" | "geo" | "zones") | null;
+            /** Message */
+            message: string;
+            /** Row */
+            row: number;
         };
         /** OrderLineResult */
         OrderLineResult: {
@@ -1580,7 +1654,12 @@ export interface components {
             /**
              * Rotations
              * @default [
-             *       "XYZ"
+             *       "XYZ",
+             *       "YXZ",
+             *       "XZY",
+             *       "ZXY",
+             *       "YZX",
+             *       "ZYX"
              *     ]
              */
             rotations: ("XYZ" | "YXZ" | "XZY" | "YZX" | "ZXY" | "ZYX")[];
@@ -1598,6 +1677,23 @@ export interface components {
             count: number;
             /** Supplier */
             supplier: string;
+        };
+        /** ReviewLine */
+        ReviewLine: {
+            /** Center Id */
+            center_id: string;
+            /** Center Sap */
+            center_sap: string;
+            /** Drug Sap */
+            drug_sap: string;
+            /** Hospital City */
+            hospital_city: string;
+            /** Plan Id */
+            plan_id: string;
+            /** Unit */
+            unit: string;
+            /** Zone Raw */
+            zone_raw: string;
         };
         /** SegmentAdjustment */
         SegmentAdjustment: {
@@ -1638,6 +1734,8 @@ export interface components {
             box_id: string | null;
             /** Box Options */
             box_options?: components["schemas"]["BoxOption"][];
+            /** Box Parts */
+            box_parts?: components["schemas"]["BoxPart"][];
             /** @default null */
             capacity_source: components["schemas"]["StatusSource"] | null;
             /**
@@ -1936,6 +2034,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DatasetStatusResponse"];
+                };
+            };
+        };
+    };
+    review_draft_api_v1_datasets_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Body_review_draft_api_v1_datasets_review_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderIssue"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

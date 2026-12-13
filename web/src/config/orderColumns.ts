@@ -42,6 +42,6 @@ export const ORDER_COLUMNS: readonly OrderColumn[] = [
   { key: 'parent_record', label: '父记录' },
 ] as const;
 
-export function orderKey(row: OrderRow): string {
+export function orderKey(row: Pick<OrderRow, 'plan_id' | 'center_id' | 'center_sap'>): string {
   return [row.plan_id, row.center_id, row.center_sap].map((key) => key.trim()).join('|');
 }

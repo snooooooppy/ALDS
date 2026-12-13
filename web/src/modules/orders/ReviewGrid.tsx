@@ -1,7 +1,19 @@
-import { createContext, useContext, useMemo, useRef, useImperativeHandle, type Ref } from 'react';
+import {
+  createContext,
+  useState,
+  useLayoutEffect,
+  useContext,
+  useMemo,
+  useRef,
+  useImperativeHandle,
+  type Ref,
+} from 'react';
+import { Table, type TableColumnsType } from 'antd';
 import { AgGridReact } from 'ag-grid-react';
 import {
   ClientSideRowModelModule,
+  RowApiModule,
+  LocaleModule,
   ScrollApiModule,
   themeQuartz,
   type ColDef,
@@ -11,10 +23,10 @@ import { ORDER_COLUMNS } from '@/config/orderColumns';
 import { zoneStyle } from '@/config/warehouse';
 import type { OrderRow } from '@/services/api';
 import { useToast } from '@/shared/hooks/useToast';
-import { type Draft, type Key, core, labels, invalid, defaultHidden } from './review';
+import { type Draft, type Key, core, labels, defaultHidden } from './review';
 import { pasteRows } from './paste';
 
-const modules = [ClientSideRowModelModule, ScrollApiModule];
+const modules = [ClientSideRowModelModule, ScrollApiModule, RowApiModule, LocaleModule];
 const theme = themeQuartz.withParams({
   fontFamily: 'inherit',
   fontSize: 13,
@@ -27,15 +39,16 @@ const theme = themeQuartz.withParams({
   wrapperBorderRadius: 0,
   cellHorizontalPadding: 7,
 });
+const lineWidth = 60;
 const widths: Partial<Record<Key, number>> = {
   submitter: 112,
-  plan_id: 105,
-  center_id: 96,
+  plan_id: 114,
+  center_id: 114,
   hospital_name: 173,
   drug_sap: 148,
   drug_name: 175,
   zone_raw: 116,
-  qty: 78,
+  qty: 94,
 };
 const defaults: ColDef<OrderRow> = {
   sortable: false,
@@ -46,7 +59,19 @@ const defaults: ColDef<OrderRow> = {
 };
 type Target = { index: number; key: Key };
 export type ReviewHandle = { focusCell: (index: number, key: Key) => void };
-type Props = {
+export type Filters = Partial<Record<Key, string[]>>;
+type Indexed = { sourceIndex: number; draft: Draft };
+const compare = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
+function fieldLabel(key: Key) {
+  return labels[key] ?? ORDER_COLUMNS.find((c) => c.key === key)!.label;
+}
+function value(row: Indexed, key: Key) {
+  return (row.draft[key] ?? '').trim();
+}
+
+type FilterProps = { filters: Filters; setFilters: (filters: Filters) => void };
+type Props = FilterProps & {
+  cells: Map<string, string>;
   rows: Draft[];
   original: OrderRow[];
   hidden: string[];
@@ -56,6 +81,9 @@ type Props = {
   ref: Ref<ReviewHandle>;
 };
 const EditorContext = createContext<{
+  cells: Map<string, string>;
+  visible: number[];
+  edit: (index: Indexed | null) => void;
   rows: Draft[];
   fields: Key[];
   busy: boolean;
@@ -64,14 +92,17 @@ const EditorContext = createContext<{
 } | null>(null);
 
 function OrderCell({ node, column, data }: ICellRendererParams<OrderRow>) {
-  const { rows, fields, busy, update, focusCell } = useContext(EditorContext)!;
+  const { rows, fields, busy, update, focusCell, visible, edit, cells } =
+    useContext(EditorContext)!;
   const { showToast } = useToast();
   const before = useRef('');
-  const i = node.rowIndex!;
+  const pos = node.rowIndex!;
+  const i = Number(node.id);
   const key = column!.getColId() as Key;
   if (!data || !rows[i]) return null;
   const value = rows[i][key] ?? '';
-  const label = labels[key] ?? ORDER_COLUMNS.find((c) => c.key === key)!.label;
+  const problem = cells.get(i + ':' + key);
+  const label = fieldLabel(key);
   function set(v: string) {
     const copy = rows.slice();
     copy[i] = { ...rows[i], [key]: v };
@@ -83,22 +114,25 @@ function OrderCell({ node, column, data }: ICellRendererParams<OrderRow>) {
       data-index={i}
       disabled={busy}
       aria-label={'第 ' + (i + 1) + ' 行' + label}
-      title={label + ' · ' + value}
+      title={problem ?? label + ' · ' + value}
+      aria-description={problem}
       className={[
         'review-input',
         key,
         key === 'zone_raw' ? zoneStyle(value) : '',
         value !== String(data[key] ?? '') ? 'edited' : '',
       ].join(' ')}
-      aria-invalid={invalid(key, value)}
+      aria-invalid={!!problem}
       value={value}
       list={key === 'zone_raw' ? 'zones' : undefined}
       inputMode={key === 'qty' ? 'numeric' : 'text'}
       onChange={(e) => set(e.target.value)}
       onFocus={(e) => {
+        edit({ sourceIndex: i, draft: rows[i] });
         before.current = value;
         e.currentTarget.select();
       }}
+      onBlur={() => edit(null)}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
         if (e.key === 'Escape') {
@@ -109,13 +143,13 @@ function OrderCell({ node, column, data }: ICellRendererParams<OrderRow>) {
         const step = e.shiftKey ? -1 : 1;
         if (e.key === 'Enter') {
           e.preventDefault();
-          if (rows[i + step]) focusCell(i + step, key);
+          if (visible[pos + step] != null) focusCell(visible[pos + step], key);
           else e.currentTarget.blur();
         } else if (e.key === 'Tab') {
-          const pos = i * fields.length + fields.indexOf(key) + step;
-          if (pos >= 0 && pos < rows.length * fields.length) {
+          const next = pos * fields.length + fields.indexOf(key) + step;
+          if (next >= 0 && next < visible.length * fields.length) {
             e.preventDefault();
-            focusCell(Math.floor(pos / fields.length), fields[pos % fields.length]);
+            focusCell(visible[Math.floor(next / fields.length)], fields[next % fields.length]);
           }
         }
       }}
@@ -124,7 +158,7 @@ function OrderCell({ node, column, data }: ICellRendererParams<OrderRow>) {
         if (!/[\t\n\r]/.test(text)) return;
         e.preventDefault();
         try {
-          update(pasteRows(rows, fields, i, key, text), true);
+          update(pasteRows(rows, fields, pos, key, text, visible), true);
         } catch (error) {
           showToast(error instanceof Error ? error.message : '无法粘贴', 'error');
         }
@@ -132,7 +166,33 @@ function OrderCell({ node, column, data }: ICellRendererParams<OrderRow>) {
     />
   );
 }
-export function ReviewGrid({ rows, original, hidden, zones, busy, update, ref }: Props) {
+export function ReviewGrid({
+  rows,
+  original,
+  hidden,
+  zones,
+  busy,
+  update,
+  ref,
+  filters,
+  setFilters,
+  cells,
+}: Props) {
+  const [editing, edit] = useState<Indexed | null>(null);
+  const [size, resize] = useState({ width: 0, height: 0 });
+  const indexed = useMemo(
+    () => original.map((row, sourceIndex) => ({ ...row, sourceIndex })),
+    [original],
+  );
+  // Retain the current position until the editor blurs, even if a sort key changes.
+  const records = useMemo(
+    () =>
+      rows.map((draft, sourceIndex) =>
+        editing?.sourceIndex === sourceIndex ? editing : { sourceIndex, draft },
+      ),
+    [rows, editing],
+  );
+  const filtered = Object.values(filters).some((v) => v.length);
   const grid = useRef<AgGridReact<OrderRow>>(null);
   const root = useRef<HTMLDivElement>(null);
   const pending = useRef<Target | null>(null);
@@ -140,27 +200,98 @@ export function ReviewGrid({ rows, original, hidden, zones, busy, update, ref }:
     () => [...core, ...defaultHidden].filter((k) => !hidden.includes(k)),
     [hidden],
   );
+  useLayoutEffect(() => {
+    const node = root.current!;
+    const observer = new ResizeObserver(() =>
+      resize({ width: node.clientWidth, height: node.clientHeight }),
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const layout = useMemo(() => {
+    const base = fields.map(
+      (key) => widths[key] ?? Math.max(150, fieldLabel(key).length * 14 + 68),
+    );
+    const total = base.reduce((a, b) => a + b, 0) + lineWidth;
+    const extra = Math.max(0, size.width - total);
+    return fields.map((key, i) => ({
+      key,
+      width:
+        base[i] +
+        Math.floor((extra * (i + 1)) / fields.length) -
+        Math.floor((extra * i) / fields.length),
+      fixed: key === 'submitter' || key === 'plan_id',
+    }));
+  }, [fields, size.width]);
   const columns = useMemo<ColDef<OrderRow>[]>(
     () => [
       {
         colId: 'line',
         headerName: '行',
         pinned: 'left',
-        width: 52,
+        width: lineWidth,
         resizable: false,
-        valueGetter: (p) => (p.node?.rowIndex ?? 0) + 1,
+        valueGetter: (p) => Number(p.node?.id) + 1,
       },
-      ...fields.map((key): ColDef<OrderRow> => ({
+      ...layout.map(({ key, width, fixed }): ColDef<OrderRow> => ({
         field: key,
-        headerName: labels[key] ?? ORDER_COLUMNS.find((c) => c.key === key)!.label,
-        pinned: key === 'submitter' || key === 'plan_id' ? 'left' : undefined,
-        minWidth: widths[key] ?? 150,
-        width: widths[key] ?? 150,
-        flex: key === 'submitter' || key === 'plan_id' ? undefined : (widths[key] ?? 150),
+        headerName: fieldLabel(key),
+        pinned: fixed ? 'left' : undefined,
+        width,
+        resizable: false,
         cellRenderer: OrderCell,
       })),
     ],
-    [fields],
+    [layout],
+  );
+  const header = useMemo<TableColumnsType<Indexed>>(
+    () => [
+      {
+        title: '行',
+        key: 'line',
+        fixed: 'start',
+        width: lineWidth,
+        defaultSortOrder: 'ascend',
+        sorter: (a, b) => a.sourceIndex - b.sourceIndex,
+      },
+      ...layout.map(({ key, width, fixed }, index): TableColumnsType<Indexed>[number] => {
+        const choices = new Set(records.map((row) => value(row, key)));
+        for (const selected of filters[key] ?? []) choices.add(selected);
+        const label = fieldLabel(key);
+        return {
+          key,
+          title: label,
+          width,
+          fixed: fixed ? 'start' : undefined,
+          // The custom body has no HTML cells for Ant to measure sticky offsets.
+          onHeaderCell: fixed
+            ? () => ({
+                style: {
+                  insetInlineStart: layout.slice(0, index).reduce((x, c) => x + c.width, lineWidth),
+                },
+              })
+            : undefined,
+          filters: [...choices]
+            .sort(compare.compare)
+            .map((v) => ({ text: v || '（空白）', value: v })),
+          filterSearch: choices.size > 8,
+          filterMultiple: key !== 'unit',
+          filterOnClose: true,
+          defaultFilteredValue: [],
+          filteredValue: filters[key] ?? null,
+          onFilter: (v, row) => value(row, key) === v,
+          sorter: (a, b, direction) => {
+            const x = value(a, key),
+              y = value(b, key);
+            if (!x || !y) return (Number(!x) - Number(!y)) * (direction === 'descend' ? -1 : 1);
+            return key === 'qty' && Number.isFinite(+x) && Number.isFinite(+y)
+              ? Number(x) - Number(y)
+              : compare.compare(x, y);
+          },
+        };
+      }),
+    ],
+    [layout, records, filters],
   );
   function focusCell(index: number, key: Key) {
     const target = { index, key };
@@ -173,43 +304,110 @@ export function ReviewGrid({ rows, original, hidden, zones, busy, update, ref }:
         `input[data-index="${index}"][data-field="${key}"]`,
       );
       if (attempt === 0 || !input) {
-        api.ensureIndexVisible(index);
+        const position = api.getRowNode(String(index))?.rowIndex;
+        if (position != null) api.ensureIndexVisible(position);
         api.ensureColumnVisible(key);
       }
       if (input) {
         input.focus({ preventScroll: true });
+        const rect = input.getBoundingClientRect();
+        if (rect.top < 60 || rect.bottom > window.innerHeight - 70)
+          input.scrollIntoView({ block: 'center', inline: 'nearest' });
         pending.current = null;
       } else if (attempt < 12) requestAnimationFrame(() => reveal(attempt + 1));
     }
     requestAnimationFrame(() => reveal(0));
   }
   useImperativeHandle(ref, () => ({ focusCell }));
-  // The grid owns layout only. The draft survives virtual row/column unmounts.
+  const tableHeight = Math.max(180, size.height - 40 - (filtered ? 29 : 0));
   return (
-    <EditorContext.Provider value={{ rows, fields, update, busy, focusCell }}>
-      <div ref={root} className="review-grid">
-        <datalist id="zones">
-          {zones.map((z) => (
-            <option key={z} value={z} />
-          ))}
-        </datalist>
-        <AgGridReact<OrderRow>
-          ref={grid}
-          modules={modules}
-          theme={theme}
-          rowData={original}
-          columnDefs={columns}
-          defaultColDef={defaults}
-          rowHeight={42}
-          headerHeight={38}
-          animateRows={false}
-          rowBuffer={4}
-          suppressCellFocus
-          ensureDomOrder
-          suppressScrollOnNewData
-          suppressColumnMoveAnimation
-        />
-      </div>
-    </EditorContext.Provider>
+    <div ref={root} className="review-grid">
+      <datalist id="zones">
+        {zones.map((z) => (
+          <option key={z} value={z} />
+        ))}
+      </datalist>
+      <Table<Indexed>
+        size="small"
+        rowKey="sourceIndex"
+        pagination={false}
+        columns={header}
+        dataSource={records}
+        sortDirections={['ascend', 'descend']}
+        showSorterTooltip={false}
+        scroll={{
+          x: layout.reduce((n, c) => n + c.width, lineWidth),
+          y: tableHeight,
+          scrollToFirstRowOnChange: false,
+        }}
+        onChange={(_, values, __, extra) => {
+          if (extra.action === 'filter') {
+            const next: Filters = {};
+            for (const key of fields) {
+              const v = values[key];
+              if (v?.length) next[key] = v.map(String);
+            }
+            setFilters(next);
+          }
+          if (extra.currentDataSource.length) grid.current?.api?.ensureIndexVisible(0, 'top');
+        }}
+        components={{
+          body: (data, { onScroll, ref: bodyRef }) => {
+            const visible = data.map((d) => d.sourceIndex);
+            return (
+              <EditorContext.Provider
+                value={{ rows, fields, update, busy, focusCell, visible, edit, cells }}
+              >
+                {filtered && (
+                  <div className="filter-status" role="status">
+                    筛选后显示 {visible.length} / {rows.length} 行 ·
+                    粘贴只修改可见行，保存和测算包含全部订单
+                  </div>
+                )}
+                <div style={{ height: tableHeight }}>
+                  <AgGridReact<OrderRow>
+                    ref={grid}
+                    modules={modules}
+                    theme={theme}
+                    rowData={visible.map((i) => indexed[i])}
+                    getRowId={({ data }) =>
+                      String((data as OrderRow & { sourceIndex: number }).sourceIndex)
+                    }
+                    localeText={{ noRowsToShow: '没有符合列筛选条件的订单，请清除筛选' }}
+                    columnDefs={columns}
+                    defaultColDef={defaults}
+                    rowHeight={42}
+                    headerHeight={0}
+                    onGridReady={() => {
+                      // Ant's custom body interface synchronizes the fixed header with the scrollable grid.
+                      const viewport = root.current?.querySelector<HTMLElement>(
+                        '.ag-body-horizontal-scroll-viewport',
+                      );
+                      if (viewport && bodyRef && typeof bodyRef !== 'function')
+                        bodyRef.current = viewport;
+                    }}
+                    onBodyScroll={(e) => {
+                      if (e.direction !== 'horizontal') return;
+                      const viewport =
+                        bodyRef && typeof bodyRef !== 'function' ? bodyRef.current : null;
+                      onScroll({
+                        currentTarget: viewport instanceof HTMLElement ? viewport : undefined,
+                        scrollLeft: e.left,
+                      });
+                    }}
+                    animateRows={false}
+                    rowBuffer={4}
+                    suppressCellFocus
+                    ensureDomOrder
+                    suppressScrollOnNewData
+                    suppressColumnMoveAnimation
+                  />
+                </div>
+              </EditorContext.Provider>
+            );
+          },
+        }}
+      />
+    </div>
   );
 }

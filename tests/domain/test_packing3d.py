@@ -127,6 +127,7 @@ def test_weighted_preview_uses_real_weights_and_rejects_excess_offset() -> None:
 def test_center_repeated_items_before_rejecting_offset(monkeypatch: pytest.MonkeyPatch) -> None:
     from alds.application import packing_service
 
+    monkeypatch.setattr(packing_service, "supported_layers", lambda *_: [])
     monkeypatch.setattr(
         packing_service,
         "pack",
@@ -233,8 +234,40 @@ def test_large_grid_and_prohibited_stacking() -> None:
 
 
 def test_maximum_weight_above_checks_entire_support_chain() -> None:
-    from alds.domain.packing3d.layouts import _load_ok
+    from alds.domain.packing3d.geometry import load_ok
 
     rows = [dict(type=0, supports=[]), dict(type=1, supports=[0]), dict(type=2, supports=[1])]
-    assert not _load_ok(rows, [{"max_above_g": 19}, {}, {}], [10, 10, 10])
-    assert _load_ok(rows, [{"max_above_g": 20}, {}, {}], [10, 10, 10])
+    assert not load_ok(rows, [{"max_above_g": 19}, {}, {}], [10, 10, 10])
+    assert load_ok(rows, [{"max_above_g": 20}, {}, {}], [10, 10, 10])
+
+
+@pytest.mark.parametrize("locked", [False, True])
+def test_supported_layers_preserve_split_lines_and_directions(locked: bool) -> None:
+    from alds.domain.packing3d.layers import ROTATIONS
+
+    items = [
+        dict(size=size, qty=qty, line=i, sap_code=sap, rotations=["XYZ"] if locked else ROTATIONS)
+        for i, (size, qty, sap) in enumerate(
+            [
+                ((5300, 3800, 7600), 40, "A"),
+                ((11000, 5200, 8500), 20, "B"),
+                ((5300, 3800, 7600), 40, "A"),
+            ]
+        )
+    ]
+    req = dict(
+        bins=[dict(box_type="56L", size=(38000,) * 3, limits={}, rule={})],
+        items=items,
+        alpha="0.8",
+        temperature="2-8℃",
+    )
+    box = solve(req)["bins"][0]
+    rows = box["placements"]
+    assert {p["instance_id"] for p in rows} == {
+        f"{i}-{n}" for i, qty in enumerate([40, 20, 40]) for n in range(1, qty + 1)
+    }
+    assert all(p["supported_by"] for p in rows)
+    if locked:
+        assert all(p["rotation"] == "XYZ" for p in rows)
+    else:
+        assert max(p["position_mm"][2] + p["oriented_size_mm"][2] for p in rows) <= 186

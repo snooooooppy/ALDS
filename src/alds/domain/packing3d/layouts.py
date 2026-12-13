@@ -5,7 +5,15 @@ from collections.abc import Callable
 from math import hypot, prod
 from time import monotonic
 
-from alds.domain.packing3d.geometry import Row, Size, balance, mass_center, shelves, validate
+from alds.domain.packing3d.geometry import (
+    Row,
+    Size,
+    balance,
+    load_ok,
+    mass_center,
+    shelves,
+    validate,
+)
 from alds.domain.packing3d.layers import ROTATIONS, build_layers, groups, regions
 
 NativeSearch = Callable[[Size, list[Row], float], tuple[str, list[Row]]]
@@ -13,21 +21,6 @@ NativeSearch = Callable[[Size, list[Row], float], tuple[str, list[Row]]]
 
 def _grid(values: list[float]) -> Size:
     return tuple(round(v * 100) for v in values)
-
-
-def _load_ok(rows: list[Row], specs: list[Row], masses: list[int]) -> bool:
-    # Without measured pressure distribution, charge the full load to each support.
-    if not any(s.get("max_above_g") is not None for s in specs):
-        return True
-    above = [0] * len(rows)
-    for i in reversed(range(len(rows))):
-        r = rows[i]
-        limit = specs[r["type"]].get("max_above_g")
-        if limit is not None and above[i] > limit:
-            return False
-        for k in r["supports"]:
-            above[k] += above[i] + masses[r["type"]]
-    return True
 
 
 def _stats(box: Size, rows: list[Row], specs: list[Row], masses: list[int], weighted: bool) -> Row:
@@ -129,7 +122,7 @@ def preview_layouts(
     winners: dict[str, tuple[tuple[float, ...], str, list[Row], Row]] = {}
 
     def consider(rows: list[Row], source: str) -> None:
-        if not rows or validate(box, specs, rows) or not _load_ok(rows, specs, masses):
+        if not rows or validate(box, specs, rows) or not load_ok(rows, specs, masses):
             return
         if rule.get("max_payload_g") and (not weighted or sum(masses) > rule["max_payload_g"]):
             return

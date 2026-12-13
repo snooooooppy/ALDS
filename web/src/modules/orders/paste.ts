@@ -30,24 +30,32 @@ export function parseTsv(text: string): string[][] {
   return lines;
 }
 
-export function pasteRows(rows: Draft[], fields: Key[], start: number, key: Key, text: string) {
+export function pasteRows(
+  rows: Draft[],
+  fields: Key[],
+  start: number,
+  key: Key,
+  text: string,
+  visible?: number[],
+) {
   const offset = fields.indexOf(key);
   const matrix = parseTsv(text);
   if (
     start < 0 ||
     offset < 0 ||
-    start + matrix.length > rows.length ||
+    start + matrix.length > (visible ?? rows).length ||
     matrix.some((line) => line.length + offset > fields.length)
   ) {
     throw new Error('粘贴范围超过当前可见列或订单行数');
   }
   const next = rows.slice();
   matrix.forEach((line, r) => {
-    const draft = { ...rows[start + r] };
+    const index = visible ? visible[start + r] : start + r;
+    const draft = { ...rows[index] };
     line.forEach((value, c) => {
       draft[fields[offset + c]] = value;
     });
-    next[start + r] = draft;
+    next[index] = draft;
   });
   return next;
 }

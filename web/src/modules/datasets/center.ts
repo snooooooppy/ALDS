@@ -1,3 +1,4 @@
+import type { CalculationSettings } from '@/services/api';
 import { API_PREFIX, request } from '@/services/httpClient';
 export const tabs = {
   quotes: '供应商报价',
@@ -8,7 +9,15 @@ export const tabs = {
 export type Tab = keyof typeof tabs;
 export type Row = Record<string, string>;
 export type Tables = Record<Tab, Row[]>;
-export type Snapshot = { revision: string; workspace: string; sample: boolean; data: Tables };
+export type BoxOption = { supplier: string; box: string; temperature: string };
+export type Snapshot = {
+  settings: CalculationSettings;
+  box_options: BoxOption[];
+  revision: string;
+  workspace: string;
+  sample: boolean;
+  data: Tables;
+};
 export const kinds = Object.keys(tabs) as Tab[];
 export const columns: Record<Tab, Row> = {
   quotes: {
@@ -45,14 +54,14 @@ export const columns: Record<Tab, Row> = {
   },
 };
 export const url = API_PREFIX + '/master';
-export async function snapshot(base?: Snapshot, data?: Tables) {
+export async function snapshot(base?: Snapshot, data?: Tables, settings?: CalculationSettings) {
   const result = await request<Snapshot>(
     url,
     base
       ? {
           method: 'PUT',
           headers: { 'X-ALDS-Workspace': base.workspace },
-          body: { revision: base.revision, data },
+          body: { revision: base.revision, data, settings },
         }
       : {},
   );

@@ -20,12 +20,14 @@ from alds.domain.packing3d.geometry import (
     Size,
     balance,
     fits,
+    load_ok,
     mass_center,
     metrics,
     oriented,
     shelves,
     validate,
 )
+from alds.domain.packing3d.layers import ROTATIONS, build_layers, groups
 from alds.domain.selection import Strategy, plan_key
 
 
@@ -44,7 +46,7 @@ def problem(ctx: Row, unit: Row, sid: str, boxes: list[Row]) -> Row:
                 line=line["line_no"],
                 size=size,
                 qty=int(line["qty"]),
-                **{"rotations": ["XYZ"], **spec},
+                **{"rotations": ROTATIONS, **spec},
             )
         )
     bins: list[Row] = []
@@ -134,14 +136,21 @@ def failure(status: str, message: str) -> Row:
 
 
 def fixed_grid(size: Size, item: Row) -> list[Row]:
-    """One orientation, identical items. Fill bottom layers before adding a new layer."""
-    rotation = item["rotations"][0]
-    x, y, z = oriented(item["size"], rotation)
-    nx, ny, nz = size[0] // x, size[1] // y, size[2] // z
-    if item.get("max_layers"):
-        nz = min(nz, item["max_layers"])
-    if item["qty"] > nx * ny * nz:
+    """Choose the lowest complete grid, keeping the preferred rotation on ties."""
+    best = None
+    for rotation in item["rotations"]:
+        x, y, z = oriented(item["size"], rotation)
+        nx, ny = size[0] // x, size[1] // y
+        if not nx or not ny:
+            continue
+        layers = (item["qty"] + nx * ny - 1) // (nx * ny)
+        if layers * z > size[2] or (item.get("max_layers") and layers > item["max_layers"]):
+            continue
+        if best is None or layers * z < best[0]:
+            best = (layers * z, rotation, x, y, z, nx, ny)
+    if best is None:
         return []
+    _, rotation, x, y, z, nx, ny = best
     return [
         dict(
             type=0, rotation=rotation, pos=((i % nx) * x, (i // nx % ny) * y, (i // (nx * ny)) * z)
@@ -165,6 +174,37 @@ def mixed_shelves(size: Size, items: list[Row]) -> list[Row]:
         layout = shelves(size, pieces, swap)
         if layout and not validate(size, items, layout):
             return layout
+    return []
+
+
+def supported_layers(size: Size, items: list[Row], rule: Row, deadline: float) -> list[Row]:
+    """Search supported planes before spending the remaining budget on native search."""
+    if sum(i["qty"] for i in items) > 1000:
+        return []
+    # The layer builder indexes individual units, the solver indexes order lines.
+    lines = [k for k, item in enumerate(items) for _ in range(item["qty"])]
+    units = [items[k] for k in lines]
+    grouped = groups(units)
+    masses = [i.get("weight_g") or 0 for i in items]
+    offset = rule.get("max_offset_mm")
+    for policy in (1, 0, *range(2, 16)):
+        if monotonic() >= deadline:
+            break
+        rows = build_layers(size, units, grouped, policy, deadline)
+        if not rows:
+            continue
+        for r in rows:
+            r["type"] = lines[r["type"]]
+        if validate(size, items, rows) or not load_ok(rows, items, masses):
+            continue
+        if offset is not None:
+            centered = balance(size, rows, masses)
+            if any(
+                abs(v - size[d] / 2) > offset * 100
+                for d, v in enumerate(mass_center(centered, masses)[:2])
+            ):
+                continue
+        return rows
     return []
 
 
@@ -251,19 +291,31 @@ def solve(req: Row, seconds: float = 2) -> Row:
         if remaining <= 0:
             return failure("UNKNOWN", "达到求解时间上限")
         engine_name = f"packingsolver.box {packingsolver.__version__}"
-        if len(subset) == 1 and len(subset[0]["rotations"]) == 1 and not weighted:
-            placed = fixed_grid(size, subset[0])
-            status = "FEASIBLE" if placed else "INFEASIBLE"
+        grid = fixed_grid(size, subset[0]) if len(subset) == 1 and not weighted else []
+        if grid:
+            placed = grid
+            status = "FEASIBLE"
             engine_name = "ALDS fixed grid"
+        elif len(subset) == 1 and not weighted and len(subset[0]["rotations"]) == 1:
+            return failure("UNKNOWN" if len(bins) > 1 else "INFEASIBLE", "固定方向网格容量不足")
         elif len(subset) > 1 and (layout := mixed_shelves(size, subset)):
             placed = layout
             status = "FEASIBLE"
             engine_name = "ALDS shelves"
+        elif layout := supported_layers(size, subset, rule, monotonic() + remaining / 2):
+            placed = layout
+            status = "FEASIBLE"
+            engine_name = "ALDS supported layers"
         else:
+            remaining = end - monotonic()
+            if remaining <= 0:
+                return failure("UNKNOWN", "达到求解时间上限")
             status, placed = pack(size, subset, remaining)
         if status != "FEASIBLE":
             return failure("UNKNOWN" if len(bins) > 1 else status, "未找到通过约束的完整布局")
         error = validate(size, subset, placed)
+        if error == "底面支撑不足":
+            return failure("UNKNOWN", "当前布局底面支撑不足，搜索未找到完整支撑的摆法")
         if error:
             return failure("VALIDATION_FAILED", error)
         masses = [i.get("weight_g") or 0 for i in subset]

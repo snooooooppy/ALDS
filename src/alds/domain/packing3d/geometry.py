@@ -65,6 +65,21 @@ def validate(size: Size, items: list[Row], placed: list[Row]) -> str | None:
     return None
 
 
+def load_ok(rows: list[Row], specs: list[Row], masses: list[int]) -> bool:
+    # Without measured pressure distribution, charge the full load to each support.
+    if not any(s.get("max_above_g") is not None for s in specs):
+        return True
+    above = [0] * len(rows)
+    for i in reversed(range(len(rows))):
+        r = rows[i]
+        limit = specs[r["type"]].get("max_above_g")
+        if limit is not None and above[i] > limit:
+            return False
+        for k in r["supports"]:
+            above[k] += above[i] + masses[r["type"]]
+    return True
+
+
 def metrics(size: Size, placed: list[Row], alpha: float) -> Row:
     volume = sum(prod(r["size"]) for r in placed)
     util = volume / prod(size)

@@ -1,14 +1,30 @@
 """Build the pricing and geometry indexes once for a frozen simulation."""
 
 from collections import defaultdict
+from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from alds.domain import engine as B
 from alds.domain import master as M
 from alds.domain import packing as V
 
 Row = dict[str, str]
+
+
+def carrier_boxes(geo: list[Row], quotes: list[Row]) -> list[Row]:
+    # Shared sizes become carrier-specific only for explicitly quoted routes.
+    boxes = list(geo)
+    linked = {r["box_ref"]: r for r in boxes if r.get("box_ref")}
+    existing = {(r["supplier_id"], r.get("box_ref")) for r in boxes}
+    for quote in quotes:
+        ref = quote.get("box_ref")
+        sid = quote["supplier_id"]
+        if ref and ref in linked and (sid, ref) not in existing:
+            label = "×".join(map(str, M.dims(linked[ref]))) + "mm"
+            boxes.append(dict(linked[ref], supplier_id=sid, box_id=label, shared="1"))
+            existing.add((sid, ref))
+    return [r for r in boxes if r["supplier_id"] != "*"]
 
 
 def prepare(
@@ -21,23 +37,12 @@ def prepare(
     for line in lines:
         line["zone_raw"] = M.zone_input(line["zone_raw"])
     products = [dict(r, dim_unit="mm", volume_l_per_unit=str(M.liters(r))) for r in data["pv"]]
-    # Shared sizes become carrier-specific only for explicitly quoted routes.
-    boxes = list(data["geo"])
-    linked = {r["box_ref"]: r for r in boxes if r.get("box_ref")}
-    existing = {(r["supplier_id"], r.get("box_ref")) for r in boxes}
-    for quote in data["quotes"]:
-        ref = quote.get("box_ref")
-        sid = quote["supplier_id"]
-        if ref and ref in linked and (sid, ref) not in existing:
-            label = "×".join(map(str, M.dims(linked[ref]))) + "mm"
-            boxes.append(dict(linked[ref], supplier_id=sid, box_id=label, shared="1"))
-            existing.add((sid, ref))
+    boxes = carrier_boxes(data["geo"], data["quotes"])
     geo_rows = [
         dict(
             r, dim_unit="mm", nominal_volume_l=r["billing_volume_l"], volume_threshold_factor=alpha
         )
         for r in boxes
-        if r["supplier_id"] != "*"
     ]
     zones = {
         (B.zone_key_from_raw(M.zone_input(t)) or ("label", t)): (t, t, t == "干冰")
@@ -128,8 +133,20 @@ def capacities(
     return result
 
 
+@dataclass(frozen=True)
+class OrderIssue:
+    row: int
+    field: Literal["drug_sap", "unit", "hospital_city", "zone_raw"]
+    message: str
+    master: Literal["pv", "quotes", "geo", "zones"] | None
+
+
 def order_gaps(
-    ctx: dict[str, Any], suppliers: list[str], *, allow_manual: bool = False
+    ctx: dict[str, Any],
+    suppliers: list[str],
+    *,
+    allow_manual: bool = False,
+    issues: list[OrderIssue] | None = None,
 ) -> dict[str, list[str]]:
     """Group data gaps by ticket so even a valid sibling line cannot be shipped alone."""
     gaps: dict[str, list[str]] = defaultdict(list)
@@ -148,15 +165,23 @@ def order_gaps(
             units[line["sap_code"]].add(line["unit"])
     priced: dict[str, set[str]] = {}
     manual: dict[str, set[str]] = {}
-    missing_rates: dict[str, list[str]] = defaultdict(list)
+    missing_rates: dict[str, list[OrderIssue]] = defaultdict(list)
+    ticket_rows: dict[str, list[int]] = defaultdict(list)
+
+    def report(oid: str, issue: OrderIssue) -> None:
+        gaps[oid].append(f"第 {issue.row} 行 {issue.message}")
+        if issues is not None:
+            issues.append(issue)
+
     for line in ctx["line_rows"]:
         oid = line["order_id"]
-        tag = f"第 {line['line_no']} 行"
+        row = int(line["line_no"])
+        ticket_rows[oid].append(row)
         sap = line["sap_code"]
         if sap not in ctx["products"]:
-            gaps[oid].append(f"{tag} 缺少产品尺寸 {sap}，请维护产品尺寸")
+            report(oid, OrderIssue(row, "drug_sap", f"缺少产品尺寸 {sap}，请维护产品尺寸", "pv"))
         if len(units[sap]) > 1:
-            gaps[oid].append(f"{tag} {sap} 包装单位冲突，请核对订单")
+            report(oid, OrderIssue(row, "unit", f"{sap} 包装单位冲突，请核对订单", None))
         city = line["dest_city"]
         dest, _ = B.norm_city(city, ctx["region_dict"])
         if not dest:
@@ -165,28 +190,52 @@ def order_gaps(
                 if city.endswith(("省", "自治区"))
                 else "请核对城市并维护供应商报价"
             )
-            gaps[oid].append(f"{tag} 无法匹配城市 {city}，{action}")
+            report(
+                oid, OrderIssue(row, "hospital_city", f"无法匹配城市 {city}，{action}", "quotes")
+            )
         hit = B.norm_zone_token(line["zone_raw"], ctx["zone_registry"])
         if not hit or len(B.split_zone_raw(line["zone_raw"])) != 1:
-            gaps[oid].append(f"{tag} 请核对订单并维护适用温区 {line['_raw_order']['zone_raw']}")
+            report(
+                oid,
+                OrderIssue(
+                    row,
+                    "zone_raw",
+                    f"请核对订单并维护适用温区 {line['_raw_order']['zone_raw']}",
+                    "zones",
+                ),
+            )
             continue
         zone = hit[0]
         if not available[zone]:
-            gaps[oid].append(f"{tag} {zone} 无可用箱型，请维护箱型规格")
+            report(oid, OrderIssue(row, "zone_raw", f"{zone} 无可用箱型，请维护箱型规格", "geo"))
         if dest:
             candidates = routes[zone, dest]
             priced.setdefault(oid, selected.copy()).intersection_update(candidates)
             manual.setdefault(oid, selected.copy()).intersection_update(available[zone])
             if not candidates:
                 missing_rates[oid].append(
-                    f"{tag} {origin} 至 {dest} {zone} 请维护供应商报价和计价容积"
+                    OrderIssue(
+                        row,
+                        "hospital_city",
+                        f"{origin} 至 {dest} {zone} 请维护供应商报价和计价容积",
+                        "quotes",
+                    )
                 )
     # Preserve explicit manual pricing for a batch with no quoted alternative.
     has_priced = any(options and oid not in gaps for oid, options in priced.items())
     for oid, options in priced.items():
         if options or (allow_manual and not has_priced and manual[oid] and oid not in gaps):
             continue
-        gaps[oid].extend(missing_rates.get(oid) or ["请维护同一供应商覆盖整票温区的箱型及报价"])
+        if missing_rates[oid]:
+            for issue in missing_rates[oid]:
+                report(oid, issue)
+        else:
+            message = "请维护同一供应商覆盖整票温区的箱型及报价"
+            gaps[oid].append(message)
+            if issues is not None:
+                issues.extend(
+                    OrderIssue(i, "zone_raw", message, "quotes") for i in ticket_rows[oid]
+                )
     return dict(gaps)
 
 

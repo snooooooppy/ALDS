@@ -13,6 +13,7 @@ export type OrderListResponse = Schemas['OrderListResponse'];
 export type OrderImportResult = Schemas['OrderImportResult'];
 export type PreferencesResponse = Schemas['PreferencesResponse'];
 export type SimulationResponse = Schemas['SimulationResponse'];
+export type CalculationSettings = Schemas['CalculationSettings'];
 export type SimulationParameters = Schemas['SimulationParameters'];
 export type OrderResult = Schemas['OrderResult'];
 export type SegmentResult = Schemas['SegmentResult'];
@@ -157,7 +158,9 @@ export function savePreferences(hidden: string[]): Promise<PreferencesResponse> 
   });
 }
 
-export function createSimulation(parameters: SimulationParameters): Promise<SimulationResponse> {
+export function createSimulation(
+  parameters: Pick<SimulationParameters, 'suppliers' | 'default_origin_city'>,
+): Promise<SimulationResponse> {
   return request<SimulationResponse>(API_PREFIX + '/simulations', {
     timeoutMs: SIMULATION_TIMEOUT_MS,
     method: 'POST',
@@ -266,3 +269,18 @@ export const recalculate = (sid: string, o: OrderResult) =>
     method: 'POST',
     timeoutMs: SIMULATION_TIMEOUT_MS,
   });
+
+export type OrderIssue = Schemas['OrderIssue'];
+export type ReviewLine = Schemas['ReviewLine'];
+export function reviewOrders(
+  rows: ReviewLine[],
+  origin: string,
+  suppliers: string[],
+  signal?: AbortSignal,
+) {
+  return request<OrderIssue[]>(API_PREFIX + '/datasets/review', {
+    method: 'POST',
+    body: { rows, origin, suppliers },
+    signal,
+  });
+}

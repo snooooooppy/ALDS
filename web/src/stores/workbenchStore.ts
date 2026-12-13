@@ -1,4 +1,3 @@
-import type { SimulationParameters } from '@/services/api';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
@@ -8,15 +7,7 @@ type WorkbenchState = {
   simulationId: string | null;
   suppliers: string[];
   origin: string;
-  alpha: string;
-  strategy: SimulationParameters['strategy'];
-  setSimulation: (
-    id: string,
-    suppliers: string[],
-    origin: string,
-    alpha: string,
-    strategy: SimulationParameters['strategy'],
-  ) => void;
+  setSimulation: (id: string, suppliers: string[], origin: string) => void;
   reset: () => void;
 };
 
@@ -27,17 +18,12 @@ export const useWorkbenchStore = create<WorkbenchState>()(
       simulationId: null,
       suppliers: [],
       origin: '苏州',
-      alpha: '0.80',
-      strategy: 'boxes',
-      setSimulation: (id, suppliers, origin, alpha, strategy) =>
-        set({ simulationId: id, suppliers, origin, alpha, strategy }),
+      setSimulation: (id, suppliers, origin) => set({ simulationId: id, suppliers, origin }),
       reset: () =>
         set({
           simulationId: null,
           suppliers: [],
           origin: '苏州',
-          alpha: '0.80',
-          strategy: 'boxes',
         }),
     }),
     {

@@ -212,29 +212,74 @@
         "title": "Body_preview_center_api_v1_master__tab__preview_post",
         "type": "object"
       },
+      "Body_review_draft_api_v1_datasets_review_post": {
+        "properties": {
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewLine"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "suppliers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Suppliers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "origin",
+          "suppliers"
+        ],
+        "title": "Body_review_draft_api_v1_datasets_review_post",
+        "type": "object"
+      },
       "Body_save_center_api_v1_master_put": {
         "properties": {
           "data": {
-            "additionalProperties": {
-              "items": {
+            "anyOf": [
+              {
                 "additionalProperties": {
-                  "type": "string"
+                  "items": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "type": "object"
               },
-              "type": "array"
-            },
-            "title": "Data",
-            "type": "object"
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
           },
           "revision": {
             "title": "Revision",
             "type": "string"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalculationSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
-          "revision",
-          "data"
+          "revision"
         ],
         "title": "Body_save_center_api_v1_master_put",
         "type": "object"
@@ -294,6 +339,38 @@
           "box_id"
         ],
         "title": "BoxOption",
+        "type": "object"
+      },
+      "BoxPart": {
+        "additionalProperties": false,
+        "properties": {
+          "box_id": {
+            "title": "Box Id",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Unit Price"
+          }
+        },
+        "required": [
+          "box_id",
+          "count"
+        ],
+        "title": "BoxPart",
         "type": "object"
       },
       "BoxRule": {
@@ -356,6 +433,51 @@
           "temperature"
         ],
         "title": "BoxRule",
+        "type": "object"
+      },
+      "CalculationSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "alpha": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0.80",
+            "title": "Alpha"
+          },
+          "mode": {
+            "default": "enforce_3d",
+            "enum": [
+              "scalar",
+              "preview_3d",
+              "shadow_3d",
+              "enforce_3d"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/PackingRules"
+          },
+          "strategy": {
+            "default": "boxes",
+            "enum": [
+              "boxes",
+              "cost",
+              "balanced"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "title": "CalculationSettings",
         "type": "object"
       },
       "CommitResult": {
@@ -1050,6 +1172,53 @@
           "imported"
         ],
         "title": "OrderImportResult",
+        "type": "object"
+      },
+      "OrderIssue": {
+        "properties": {
+          "field": {
+            "enum": [
+              "drug_sap",
+              "unit",
+              "hospital_city",
+              "zone_raw"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "master": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pv",
+                  "quotes",
+                  "geo",
+                  "zones"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Master"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "row",
+          "field",
+          "message",
+          "master"
+        ],
+        "title": "OrderIssue",
         "type": "object"
       },
       "OrderLineResult": {
@@ -2117,7 +2286,12 @@
           },
           "rotations": {
             "default": [
-              "XYZ"
+              "XYZ",
+              "YXZ",
+              "XZY",
+              "ZXY",
+              "YZX",
+              "ZYX"
             ],
             "items": {
               "enum": [
@@ -2173,6 +2347,49 @@
           "count"
         ],
         "title": "Reservation",
+        "type": "object"
+      },
+      "ReviewLine": {
+        "properties": {
+          "center_id": {
+            "title": "Center Id",
+            "type": "string"
+          },
+          "center_sap": {
+            "title": "Center Sap",
+            "type": "string"
+          },
+          "drug_sap": {
+            "title": "Drug Sap",
+            "type": "string"
+          },
+          "hospital_city": {
+            "title": "Hospital City",
+            "type": "string"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "zone_raw": {
+            "title": "Zone Raw",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id",
+          "center_id",
+          "center_sap",
+          "drug_sap",
+          "unit",
+          "hospital_city",
+          "zone_raw"
+        ],
+        "title": "ReviewLine",
         "type": "object"
       },
       "SegmentAdjustment": {
@@ -2270,6 +2487,13 @@
               "$ref": "#/components/schemas/BoxOption"
             },
             "title": "Box Options",
+            "type": "array"
+          },
+          "box_parts": {
+            "items": {
+              "$ref": "#/components/schemas/BoxPart"
+            },
+            "title": "Box Parts",
             "type": "array"
           },
           "capacity_source": {
@@ -2951,6 +3175,51 @@
           }
         },
         "summary": "List Datasets",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/api/v1/datasets/review": {
+      "post": {
+        "operationId": "review_draft_api_v1_datasets_review_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_review_draft_api_v1_datasets_review_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OrderIssue"
+                  },
+                  "title": "Response Review Draft Api V1 Datasets Review Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Draft",
         "tags": [
           "datasets"
         ]

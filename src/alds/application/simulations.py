@@ -84,6 +84,9 @@ class SimulationService:
         self, parameters: dict[str, Any], order_rows: list[dict[str, str]] | None = None
     ) -> dict[str, Any]:
         generation = self._store.generation
+        if order_rows is None:
+            # New runs use the workspace master. Replays keep their frozen parameters.
+            parameters = {**parameters, **self._datasets.calculation_settings()}
         rows = order_rows if order_rows is not None else self._orders.rows()
         if not rows:
             raise AppError("ORDERS_EMPTY", "请先导入订单", 409)
@@ -94,7 +97,7 @@ class SimulationService:
         ctx, cfg = build_context(datasets, rows, origin, alpha, self._datasets.temperatures())
         mode = parameters.get("mode", "enforce_3d")
         strategy = parameters.get("strategy", "boxes")
-        rules = parameters.get("rules", {})
+        rules = parameters.get("rules", {}) if mode != "scalar" else {}
         from dataclasses import replace
 
         cfg = replace(cfg, volume_sim_mode=mode)

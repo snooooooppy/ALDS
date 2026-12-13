@@ -196,6 +196,7 @@ def _segment_payload(line: dict[str, Any], editable: bool) -> dict[str, Any]:
         if box.get("box_id")
     ]
     parts = line.get("parts") or []
+    prices = {part["box_id"]: part.get("unit_price") for part in parts if part.get("box_id")}
     unit_price = line.get("unit_price")
     if unit_price in (None, "") and len(parts) == 1:
         unit_price = parts[0].get("unit_price")
@@ -211,6 +212,16 @@ def _segment_payload(line: dict[str, Any], editable: bool) -> dict[str, Any]:
         "capacity_source": None,
         "note": line.get("amount_status") or None,
         "box_options": options,
+        "box_parts": [
+            {
+                "box_id": b["box_id"],
+                "count": int(b["n"]),
+                "unit_price": _money(prices.get(b["box_id"])),
+            }
+            for b in boxes
+        ]
+        if len(boxes) > 1
+        else [],
         "editable": bool(editable and box_id and "," not in str(box_id)),
     }
 

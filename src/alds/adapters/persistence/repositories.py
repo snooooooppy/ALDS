@@ -117,9 +117,18 @@ class DatasetRepository:
                         )
             self._write_temperatures(session, values)
 
+    @staticmethod
+    def _settings(session: Session) -> dict[str, Any]:
+        pref = session.get(Preference, "master.calculation")
+        return json.loads(pref.value) if pref else {}
+
+    def calculation_settings(self) -> dict[str, Any]:
+        with self._session_factory() as session:
+            return self._settings(session)
+
     def _center_state(
         self, session: Session
-    ) -> tuple[str, dict[str, DatasetSnapshot], list[str], list[dict[str, str]]]:
+    ) -> tuple[str, dict[str, DatasetSnapshot], list[str], list[dict[str, str]], dict[str, Any]]:
         snapshots = {}
         versions = {}
         for kind in FIELDS:
@@ -135,12 +144,15 @@ class DatasetRepository:
         labels = self._temperatures(session)
         pref = session.get(Preference, "master.zone_details")
         details = json.loads(pref.value) if pref else []
-        revision = hashlib.sha256(json.dumps([versions, labels, details]).encode()).hexdigest()
-        return revision, snapshots, labels, details
+        settings = self._settings(session)
+        revision = hashlib.sha256(
+            json.dumps([versions, labels, details, settings]).encode()
+        ).hexdigest()
+        return revision, snapshots, labels, details, settings
 
     def center_state(
         self,
-    ) -> tuple[str, dict[str, DatasetSnapshot], list[str], list[dict[str, str]]]:
+    ) -> tuple[str, dict[str, DatasetSnapshot], list[str], list[dict[str, str]], dict[str, Any]]:
         with self._session_factory() as session:
             session.connection().exec_driver_sql("BEGIN")
             return self._center_state(session)
@@ -151,12 +163,17 @@ class DatasetRepository:
         data: dict[str, list[dict[str, str]]],
         zones: list[dict[str, str]],
         sample: bool,
+        settings: dict[str, Any] | None = None,
     ) -> None:
         with self._session_factory() as session, session.begin():
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-            current, snapshots, _, _ = self._center_state(session)
+            current, snapshots, _, _, _ = self._center_state(session)
             if revision != current:
                 raise AppError("STALE_DATA", "主数据已变化，请刷新后重新核对", 409)
+            if settings is not None:
+                session.merge(Preference(key="master.calculation", value=json.dumps(settings)))
+            if not data:
+                return
             for kind, rows in data.items():
                 old = snapshots.get(kind)
                 if rows == (list(old.rows) if old else []):

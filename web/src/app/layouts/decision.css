@@ -24,40 +24,6 @@
   color: #006596;
   white-space: nowrap;
 }
-.decision {
-  gap: 12px;
-}
-.decision > .dispatch-panel:first-child {
-  padding: 15px 18px;
-}
-.decision .metrics {
-  padding: 0;
-  margin-top: 12px;
-  gap: 10px;
-  border: 0;
-}
-.decision .metrics > div {
-  padding: 8px 14px;
-  background: #f6f8fb;
-  border: 1px solid #e5eaf0;
-  color: #506175;
-}
-.decision .metrics > div:first-child {
-  background: #ecf6ff;
-  border-color: #cde6fb;
-  color: #105f91;
-}
-.decision .metrics > div.premium {
-  color: #874400;
-  background: #fff7e8;
-  border-color: #f3d5a5;
-}
-.decision .metrics b {
-  margin: 0;
-  font-size: 19px;
-  color: inherit;
-}
-.decision .sheet-title,
 .order-finder,
 .review-actions,
 .offer-strip,
@@ -80,72 +46,6 @@
 .compact-search {
   width: min(266px, 100%);
 }
-.decision-scroll {
-  max-height: max(300px, calc(100dvh - 420px));
-  overscroll-behavior-x: contain;
-}
-.decision .result-table {
-  min-width: 1110px;
-}
-.decision .result-table td,
-.decision .result-table th {
-  padding: 6px 9px;
-  overflow-wrap: anywhere;
-}
-.decision .result-table > tbody > tr:first-child > td {
-  border-top: 1px solid #e1e8f0;
-}
-.decision .result-table > thead th {
-  background: #f3f6fa;
-  white-space: nowrap;
-}
-.decision .result-table > thead th:first-child,
-.decision .result-table > thead th:last-child {
-  z-index: 5;
-}
-.decision .order-tools button {
-  width: auto;
-  margin: 2px;
-  padding: 5px 7px;
-  color: #14587d;
-  border-color: #c9deeb;
-  background: #f7fbff;
-}
-.decision .order-tools button:disabled {
-  opacity: 0.5;
-}
-.decision .expand-order {
-  font-weight: 650;
-  text-align: left;
-}
-.decision .result-table small {
-  margin: 1px 0 0;
-}
-.decision .result-table .order-detail {
-  padding: 12px 22px 16px;
-  background: #f4f8fc;
-  border-left: 3px solid #2b82ba;
-}
-.decision .box-detail th,
-.decision .box-detail tr:first-child td:first-child {
-  position: static;
-  background: #eaf1f8;
-}
-.decision .offer-strip {
-  padding-bottom: 9px;
-}
-.offer-strip span {
-  background: white;
-  border: 1px solid #d9e0ea;
-  padding: 5px 10px;
-  border-radius: 6px;
-}
-.offer-strip .chosen-offer {
-  background: #e2f3ff;
-  border-color: #97cef2;
-  color: #075985;
-  font-weight: 600;
-}
 .review-actions {
   justify-content: flex-end;
   margin-top: 16px;
@@ -162,15 +62,6 @@
 .export-dialog {
   max-height: 90dvh;
   overflow: auto;
-}
-.pv-hud .pv-verdict {
-  margin-top: 5px;
-  border-top: 1px solid #ffffff42;
-  padding-top: 4px;
-  color: #7ae1ca;
-}
-.pv-verdict span {
-  color: #ffcf84;
 }
 .order-finder {
   padding: 8px 16px;
@@ -190,12 +81,6 @@
   .dispatch-bar {
     flex-wrap: wrap;
     gap: 10px;
-  }
-  .decision .metrics > div {
-    padding: 8px 10px;
-  }
-  .decision-scroll {
-    max-height: 55dvh;
   }
 }
 
@@ -228,4 +113,75 @@
 }
 .adv .body > .ant-btn {
   margin: 6px 8px 0 0;
+}
+.review-notice {
+  padding: 7px 16px;
+  background: #f0faf6;
+  color: #10634c;
+  font-size: 13px;
+  max-height: 168px;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+}
+.review-notice.warn {
+  background: #fff7ed;
+  color: #914514;
+}
+.review-notice > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  overflow-wrap: anywhere;
+}
+.review-notice > div:first-child {
+  position: sticky;
+  top: -7px;
+  background: inherit;
+}
+.review-notice .issue-target {
+  font-weight: 600;
+  white-space: normal;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.review-grid .ant-table-thead > tr > th.ant-table-cell {
+  height: 40px;
+  padding: 0 7px;
+  background: #f5f8fc;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.review-grid .ant-table-filter-trigger {
+  margin-inline-end: 0;
+}
+.review-grid .ant-table-wrapper {
+  min-width: 0;
+}
+.review-grid .ag-header {
+  border: 0;
+}
+.review-grid .review-input[aria-invalid='true'] {
+  background: #fff0ee;
+  border-color: #dc5046;
+  color: #9e2820;
+}
+.review-grid .review-input:focus {
+  outline: 2px solid #3383bd;
+  outline-offset: 1px;
+}
+
+.review-notice.warn ~ .review-grid {
+  height: clamp(270px, calc(100dvh - 430px), 900px);
+}
+.review-notice.warn:has(> div:nth-child(3)) ~ .review-grid {
+  height: clamp(270px, calc(100dvh - 530px), 900px);
+}
+
+.filter-status {
+  font-size: 12px;
+  padding: 4px 16px;
+  color: #235886;
+  background: #eef6ff;
 }

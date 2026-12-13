@@ -10,6 +10,7 @@ from alds.adapters.persistence.repositories import DatasetRepository
 from alds.adapters.spreadsheets.catalog import DatasetCatalog, DatasetSpec
 from alds.adapters.spreadsheets.reader import Table, TableReadError, read_table
 from alds.adapters.spreadsheets.templates import build_template
+from alds.application.master_data import OrderIssue, order_gaps
 from alds.config.constants import (
     MAX_BATCH_BYTES,
     MAX_UPLOAD_BYTES,
@@ -124,6 +125,18 @@ class DatasetService:
 
         before = self.temperatures()
         added: list[str] = []
+        if kind is DatasetKind.PV:
+            previous = self._repository.latest("pv")
+            lookup = {r["sap_code"]: r for r in previous.rows} if previous else {}
+            for row in combined:
+                old = lookup.get(row["sap_code"], {})
+                for field in ("name", "temperature"):
+                    if not row.get(field) and old.get(field):
+                        row[field] = old[field]
+                if row.get("temperature") and row["temperature"] not in before:
+                    raise AppError(
+                        "INVALID_MASTER", "默认存储温区未启用：" + row["temperature"], 422
+                    )
         if kind is DatasetKind.QUOTES:
             known = set(before)
             added = list(
@@ -226,7 +239,7 @@ class DatasetService:
             if index is None:
                 rows.append(row)
             else:
-                rows[index] = row
+                rows[index] = {**rows[index], **row}
         elif index is not None:
             del rows[index]
         else:
@@ -271,18 +284,19 @@ class DatasetService:
     def _canonical_rows(
         self, spec: DatasetSpec, table: Table, filename: str
     ) -> list[dict[str, str]]:
-        if spec.kind is DatasetKind.PV and "药物描述" in table.headers:
-            index = table.headers.index("药物描述")
-            table = Table(
-                table.headers[:index] + table.headers[index + 1 :],
-                tuple(row[:index] + row[index + 1 :] for row in table.rows),
-            )
-        mapped = [spec.aliases.get(header, header) for header in table.headers]
+        aliases = dict(spec.aliases)
+        optional: set[str] = set()
+        if spec.kind is DatasetKind.PV:
+            aliases.update(master.PV_ALIASES)
+            optional.update(("name", "temperature"))
+        mapped = [aliases.get(header, header) for header in table.headers]
         if len(set(mapped)) != len(mapped):
             raise AppError("DATASET_COLUMNS_MISMATCH", f"{filename} 存在重复列", 422)
 
         missing = [column for column in spec.columns if column not in mapped]
-        extra = [column for column in mapped if column not in spec.columns]
+        extra = [
+            column for column in mapped if column not in spec.columns and column not in optional
+        ]
         if missing or extra:
             details = [{"row": None, "field": column, "value": "缺失"} for column in missing] + [
                 {"row": None, "field": column, "value": "多余"} for column in extra
@@ -347,3 +361,14 @@ class DatasetService:
         data = self._repository.latest_many(list(master.FIELDS))
         ctx, _ = build_context(data, orders, origin, "0.80", self.temperatures())
         return check_orders(ctx)
+
+    def review(
+        self, rows: list[dict[str, str]], origin: str, suppliers: list[str]
+    ) -> list[OrderIssue]:
+        from alds.application.simulation_engine import build_context
+
+        data = self._repository.latest_many(list(master.FIELDS))
+        ctx, _ = build_context(data, rows, origin, "0.80", self.temperatures())
+        issues: list[OrderIssue] = []
+        order_gaps(ctx, suppliers or ctx["suppliers"], issues=issues)
+        return issues

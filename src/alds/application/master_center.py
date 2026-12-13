@@ -1,11 +1,12 @@
 """Editable physical sizes over legacy carrier-specific geometry and volume tariffs."""
 
 from decimal import Decimal, InvalidOperation
-from typing import Literal
+from typing import Any, Literal
 from uuid import uuid4
 
 from alds.adapters.persistence.repositories import DatasetRepository, DatasetSnapshot
 from alds.adapters.spreadsheets.reader import TableReadError, read_table
+from alds.application.master_data import carrier_boxes
 from alds.config.constants import MAX_DATA_ROWS, MAX_UPLOAD_BYTES
 from alds.domain import master as m
 from alds.domain.temperature import split_zone_raw, zone_key_from_raw
@@ -52,11 +53,16 @@ def preview(tab: Tab, filename: str, content: bytes) -> list[Row]:
     except TableReadError as exc:
         raise AppError("INVALID_FILE", str(exc), 422) from exc
     columns = COLUMNS[tab]
-    if not set(columns.values()).intersection(sheet.headers):
+    headers = sheet.headers
+    if tab == "pv":
+        headers = tuple(columns.get(m.PV_ALIASES.get(h, h), h) for h in headers)
+        if len(set(headers)) != len(headers):
+            raise AppError("INVALID_HEADERS", "物料表中存在重复列", 422)
+    if not set(columns.values()).intersection(headers):
         raise AppError("INVALID_HEADERS", "无法识别表头，请下载本页标准模板", 422)
     result = []
     for cells in sheet.rows:
-        row = dict(zip(sheet.headers, cells, strict=False))
+        row = dict(zip(headers, cells, strict=False))
         values = {k: row.get(label, "").strip() for k, label in columns.items()}
         if tab == "zones":
             values["enabled"] = {"启用": "1", "停用": "0", "是": "1", "否": "0"}.get(
@@ -116,8 +122,8 @@ def matches(q: Row, groups: Tables) -> list[str]:
     ]
 
 
-def load(repo: DatasetRepository) -> tuple[str, Tables]:
-    revision, snapshots, labels, details = repo.center_state()
+def load(repo: DatasetRepository) -> tuple[str, Tables, dict[str, Any], list[Row]]:
+    revision, snapshots, labels, details, settings = repo.center_state()
     known = {r["temperature"]: r for r in details}
     zones = [dict(known.get(t, default_zone(t)), enabled="1") for t in labels]
     zones.extend(r for r in details if r["enabled"] == "0" and r["temperature"] not in labels)
@@ -133,15 +139,54 @@ def load(repo: DatasetRepository) -> tuple[str, Tables]:
         ],
         "pv": records(snapshots, "pv"),
     }
-    return revision, data
+    options = carrier_boxes(records(snapshots, "geo"), data["quotes"])
+    return (
+        revision,
+        data,
+        settings,
+        [
+            dict(supplier=b["supplier_id"], box=b["box_id"], temperature=b["temperature"])
+            for b in options
+        ],
+    )
+
+
+def check_rules(
+    settings: dict[str, Any], products: list[Row], geo: list[Row], quotes: list[Row]
+) -> None:
+    rules = settings.get("rules", {})
+    saps = {p["sap_code"] for p in products}
+    for sap in rules.get("products", {}):
+        check(sap in saps, "高级测算设置引用了不存在的物料：" + sap)
+    boxes = {(b["supplier_id"], b["box_id"], b["temperature"]) for b in carrier_boxes(geo, quotes)}
+    for row in rules.get("boxes", []):
+        key = (row["supplier"], row["box"], row["temperature"])
+        check(key in boxes, "高级测算设置中的箱型重复或不存在：" + " / ".join(key))
+        boxes.remove(key)
 
 
 def save(
-    repo: DatasetRepository, revision: str, data: Tables, orders: list[Row], sample: bool
+    repo: DatasetRepository,
+    revision: str,
+    data: Tables | None,
+    orders: list[Row],
+    sample: bool,
+    settings: dict[str, Any] | None = None,
 ) -> None:
-    current, snapshots, labels, _ = repo.center_state()
+    current, snapshots, labels, _, previous = repo.center_state()
     if current != revision:
         raise AppError("STALE_DATA", "主数据已变化，请刷新后重新核对", 409)
+    if data is None:
+        if settings is None:
+            raise AppError("INVALID_MASTER", "请提交主数据或测算设置", 422)
+        check_rules(
+            settings,
+            records(snapshots, "pv"),
+            records(snapshots, "geo"),
+            records(snapshots, "quotes"),
+        )
+        repo.save_center(revision, {}, [], sample, settings)
+        return
     check(set(data) == set(COLUMNS), "请提交全部四张表")
     for tab, rows in data.items():
         check(len(rows) <= MAX_DATA_ROWS, "记录数超过限制")
@@ -241,4 +286,5 @@ def save(
             priced.add(route)
         quotes.append(rate)
     m.validate("quotes", quotes, active)
-    repo.save_center(revision, dict(quotes=quotes, geo=geo, pv=products), zones, sample)
+    check_rules(settings or previous, products, geo, quotes)
+    repo.save_center(revision, dict(quotes=quotes, geo=geo, pv=products), zones, sample, settings)
