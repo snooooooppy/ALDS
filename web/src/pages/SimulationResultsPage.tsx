@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import PackingViewer from '@/modules/packing/PackingViewer';
+import { PreviewBoundary } from '@/modules/packing/PreviewBoundary';
 import { AdjustmentDialog } from '@/modules/simulation-results/AdjustmentDialog';
 import {
   batchOperation,
@@ -87,6 +89,7 @@ export function SimulationResultsPage() {
   const { showToast } = useToast();
   const [simulation, setSimulation] = useState<SimulationResponse | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [view, setView] = useState<OrderResult | null>(null);
   const [adjusting, setAdjusting] = useState<OrderResult | null>(null);
   const [batchSupplier, setBatchSupplier] = useState('');
   const [batchZone, setBatchZone] = useState('');
@@ -747,6 +750,21 @@ export function SimulationResultsPage() {
                     {stateTag.text}
                   </span>
                   <span className="sp" />
+                  {simulation.parameters.mode !== 'scalar' && (
+                    <button
+                      className="btn sm"
+                      disabled={pending || simulation.expired || busy}
+                      title={pending ? '请先保存调整' : '查看已保存方案'}
+                      onClick={() => setView(order)}
+                    >
+                      3D 预览
+                    </button>
+                  )}
+                  {proposal?.packing_status && (
+                    <span className="pill">
+                      {proposal.packing_status === 'FEASIBLE' ? '三维通过' : '三维待核对'}
+                    </span>
+                  )}
                   {!done ? (
                     <span className="tipTag" title={reasons}>
                       异常说明
@@ -959,6 +977,16 @@ export function SimulationResultsPage() {
         </div>
       </div>
 
+      {view && (
+        <PreviewBoundary onClose={() => setView(null)}>
+          <PackingViewer
+            order={view}
+            rules={simulation.parameters.rules}
+            sid={simulation.simulation_id}
+            close={() => setView(null)}
+          />
+        </PreviewBoundary>
+      )}
       {adjusting ? (
         <AdjustmentDialog
           simulationId={simulationId}

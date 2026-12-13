@@ -13,11 +13,12 @@ from alds.bootstrap.application import create_app
 from alds.bootstrap.runtime_paths import RuntimePaths
 from alds.config.settings import Settings
 from alds.domain import schema
+from alds.domain.master import FIELDS
 
-QUOTE_COLUMNS = list(schema.EXPECTED_EN["quotes"])
-GEO_COLUMNS = list(schema.EXPECTED_EN["geo"])
-PV_COLUMNS = list(schema.EXPECTED_EN["pv"])
-CAP_COLUMNS = list(schema.EXPECTED_EN["cap"])
+QUOTE_COLUMNS = list(FIELDS["quotes"])
+GEO_COLUMNS = list(FIELDS["geo"])
+PV_COLUMNS = list(FIELDS["pv"])
+CAP_COLUMNS = list(FIELDS["cap"])
 
 
 def _csv(headers: list[str], rows: list[list[str]]) -> bytes:
@@ -29,7 +30,8 @@ def _csv(headers: list[str], rows: list[list[str]]) -> bytes:
 
 
 def _row(columns: list[str], **values: str) -> list[str]:
-    return [values.get(column, "") for column in columns]
+    assert set(values) == set(columns)
+    return [values[column] for column in columns]
 
 
 def _upload(client: TestClient, kind: str, payload: bytes, filename: str | None = None) -> None:
@@ -46,22 +48,16 @@ def _seed_datasets(client: TestClient) -> None:
         ("S1", "100.00", "200.00"),
         ("S2", "90.00", "190.00"),
     ):
-        for band, label, low, high, price in (
-            ("V1", "小档", "0", "10", price_small),
-            ("V2", "大档", "10", "100", price_large),
+        for low, high, price in (
+            ("0", "10", price_small),
+            ("11", "100", price_large),
         ):
             quote_rows.append(
                 _row(
                     QUOTE_COLUMNS,
                     supplier_id=supplier,
-                    supplier_name=f"供应商{supplier}",
-                    tax_included="是",
-                    price_zone_group_id="G1",
-                    group_zones="2~8",
-                    volume_band_id=band,
-                    band_label=label,
-                    min_l=low,
-                    max_l=high,
+                    temperature="2-8℃",
+                    volume_range=f"{low}-{high}",
                     origin_city="苏州",
                     dest_city="北京",
                     unit_price=price,
@@ -74,12 +70,11 @@ def _seed_datasets(client: TestClient) -> None:
             GEO_COLUMNS,
             supplier_id=supplier,
             box_id=box,
-            box_name=box,
-            nominal_volume_l=nominal,
+            billing_volume_l=nominal,
+            temperature="2-8℃",
             inner_l_mm=inner,
             inner_w_mm=inner,
             inner_h_mm=inner,
-            dim_unit="mm",
         )
         for supplier in ("S1", "S2")
         for box, nominal, inner in (("B1", "10", "200"), ("B2", "30", "300"))
@@ -95,38 +90,20 @@ def _seed_datasets(client: TestClient) -> None:
                 _row(
                     PV_COLUMNS,
                     sap_code="SAP1",
-                    drug_name="示例药品",
                     length_mm="100",
                     width_mm="100",
                     height_mm="100",
-                    dim_unit="mm",
-                    dim_volume_l_calc="1.0000",
-                    volume_l_per_unit="1",
-                    packaging_spec="",
-                    unit="盒",
                 )
             ],
         ),
     )
 
     cap_rows = [
-        _row(CAP_COLUMNS, supplier_id=supplier, box_id=box, sap_code="SAP1", max_qty=qty, unit="盒")
+        _row(CAP_COLUMNS, supplier_id=supplier, box_id=box, sap_code="SAP1", max_qty=qty)
         for supplier in ("S1", "S2")
         for box, qty in (("B1", "10"), ("B2", "20"))
     ]
     _upload(client, "cap", _csv(CAP_COLUMNS, cap_rows))
-
-    zones = b"zone_id,price_zone_group_id,zone_name,raw_aliases,is_dry_ice\nZ1,G1,2-8,2~8,false\n"
-    _upload(client, "zones", zones)
-    region = "raw_city,standard_city,region_level\n北京,北京,市\n苏州,苏州,市\n".encode()
-    _upload(client, "region", region)
-    allowed = b"zone_id,box_id\nZ1,B1\nZ1,B2\n"
-    _upload(client, "allowed_boxes", allowed)
-    volume = (
-        b"supplier_id,price_zone_group_id,box_id,volume_band_id\n"
-        b"S1,G1,B1,V1\nS1,G1,B2,V2\nS2,G1,B1,V1\nS2,G1,B2,V2\n"
-    )
-    _upload(client, "volume_map", volume)
 
 
 def _order_row(plan: str, center: str, qty: str) -> dict[str, str]:
@@ -555,8 +532,7 @@ def test_formula_injection_guard() -> None:
 def test_dataset_change_expires_simulation(client: TestClient) -> None:
     _seed_all(client)
     simulation = _create(client)
-    zones = b"zone_id,price_zone_group_id,zone_name,raw_aliases,is_dry_ice\nZ1,G1,2-8,2~8,false\n"
-    _upload(client, "zones", zones)
+    _upload(client, "cap", b"supplier_id,box_id,sap_code,max_qty\nS1,B1,SAP1,5\n")
 
     refreshed = client.get(f"/api/v1/simulations/{simulation['simulation_id']}").json()
     assert refreshed["expired"] is True
@@ -600,3 +576,63 @@ def _client(base: Path) -> TestClient:
     client = TestClient(create_app(settings), base_url="http://127.0.0.1")
     client.headers["X-ALDS-Token"] = client.get("/api/v1/session").json()["token"]
     return client
+
+
+def test_single_sku_limit_survives_manual_adjustment(client: TestClient) -> None:
+    _seed_all(client)
+    _upload(client, "cap", b"supplier_id,box_id,sap_code,max_qty\nS1,B2,SAP1,5\n")
+    for mode in ("scalar", "preview_3d", "shadow_3d", "enforce_3d"):
+        response = client.post(
+            "/api/v1/simulations", json={"parameters": {"suppliers": ["S1"], "mode": mode}}
+        )
+        assert response.status_code == 200, response.text
+        sim = response.json()
+        order = sim["orders"][0]
+        segment = order["proposals"][0]["segments"][0]
+        path = (
+            f"/api/v1/simulations/{sim['simulation_id']}/orders/{_path_order_id(order['order_id'])}"
+        )
+        adjustment = {"unit_id": segment["unit_id"], "box_id": "B2", "box_count": 1}
+        body = {"expected_revision": 0, "segments": [adjustment]}
+        assert client.post(path + "/preview", json=body).json()["code"] == "CAPACITY_EXCEEDED"
+        adjustment["unit_price"] = "1.00"
+        rejected = client.patch(path, json=body)
+        assert rejected.status_code == 422
+        assert rejected.json()["code"] == "CAPACITY_EXCEEDED"
+        adjustment["box_count"] = 2
+        saved = client.patch(path, json=body)
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["revision"] == 1
+
+
+def test_select_priced_box_for_current_route(client: TestClient) -> None:
+    _seed_all(client)
+    _upload(
+        client,
+        "quotes",
+        (
+            ",".join(QUOTE_COLUMNS) + "\nS1,2-8℃,0-10,苏州,上海,20\nS1,2-8℃,11-100,苏州,北京,90\n"
+        ).encode(),
+    )
+    assert client.post("/api/v1/datasets/validate").json() == []
+    for mode in ("scalar", "preview_3d", "shadow_3d", "enforce_3d"):
+        response = client.post(
+            "/api/v1/simulations", json={"parameters": {"suppliers": ["S1"], "mode": mode}}
+        )
+        assert response.status_code == 200, response.text
+        order = response.json()["orders"][1]
+        assert order["current_amount"] == "90.00"
+        assert order["proposals"][0]["segments"][0]["box_id"] == "B2"
+
+
+def test_usable_volume_retains_sub_centiliter_precision(client: TestClient) -> None:
+    _seed_all(client)
+    _upload(client, "geo", (",".join(GEO_COLUMNS) + "\nS1,B1,10,100,100,100.4,2-8℃\n").encode())
+    _upload(client, "pv", b"sap_code,length_mm,width_mm,height_mm\nSAP1,100,100,80.3\n")
+    client.post(
+        "/api/v1/orders/import",
+        files={"file": ("orders.csv", _order_csv([_order_row("P1", "01", "1")]), "text/csv")},
+    )
+    response = client.post("/api/v1/simulations", json={"parameters": {"suppliers": ["S1"]}})
+    assert response.status_code == 200, response.text
+    assert response.json()["orders"][0]["current_amount"] == "100.00"

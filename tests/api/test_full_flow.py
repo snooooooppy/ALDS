@@ -20,8 +20,7 @@ def _order_key(row: dict[str, object]) -> str:
 
 
 @pytest.fixture
-def seeded_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.delenv("ALDS_SKIP_SAMPLE_SEED", raising=False)
+def seeded_client(tmp_path: Path) -> TestClient:
     settings = Settings(
         host="127.0.0.1",
         port=18765,
@@ -37,13 +36,13 @@ def seeded_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient
 def test_full_execution_flow(seeded_client: TestClient) -> None:
     client = seeded_client
 
-    # 1. 数据准备：示例数据已就绪
+    # 1. 首次启动为空，载入示例后生成三张表
     datasets = client.get("/api/v1/datasets").json()
-    assert datasets["missing"] == []
+    assert set(datasets["missing"]) == {"quotes", "geo", "pv"}
     assert client.post("/api/v1/orders/sample").json()["imported"] == 64
 
     preview = client.get("/api/v1/datasets/quotes/preview").json()
-    supplier_index = preview["columns"].index("供应商编码")
+    supplier_index = preview["columns"].index("供应商")
     suppliers = sorted({row[supplier_index] for row in preview["rows"] if row[supplier_index]})
     parameters = {
         "suppliers": suppliers,

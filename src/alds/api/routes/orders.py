@@ -5,7 +5,7 @@ from __future__ import annotations
 from io import BytesIO
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Request, UploadFile
 from fastapi.responses import StreamingResponse
 
 from alds.adapters.spreadsheets.templates import build_template
@@ -17,7 +17,6 @@ from alds.api.schemas.orders import (
     OrderRowsUpdate,
 )
 from alds.application.orders import OrderSession
-from alds.application.samples import sample_orders
 from alds.domain import schema
 
 router = APIRouter()
@@ -40,11 +39,14 @@ def order_template() -> StreamingResponse:
 
 
 @router.post("/orders/sample", response_model=OrderImportResult)
-def load_sample_orders(
-    session: OrderSession = Depends(get_order_session),
-) -> OrderImportResult:
-    rows = session.replace(sample_orders())
+def load_sample_orders(request: Request) -> OrderImportResult:
+    rows = request.app.state.workspaces.switch(True)
     return OrderImportResult(orders=_to_models(rows), imported=len(rows), warnings=[])
+
+
+@router.delete("/orders/sample", response_model=OrderListResponse)
+def exit_sample(request: Request) -> OrderListResponse:
+    return OrderListResponse(rows=_to_models(request.app.state.workspaces.switch(False)))
 
 
 @router.post("/orders/import", response_model=OrderImportResult)

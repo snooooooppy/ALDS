@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from io import BytesIO
+from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends
@@ -22,6 +23,8 @@ from alds.api.schemas.simulations import (
     ValidationResult,
 )
 from alds.application.simulations import SimulationService
+from alds.domain.packing3d.layouts import preview_layouts
+from alds.shared.errors import AppError
 
 router = APIRouter()
 
@@ -121,3 +124,64 @@ def export_simulation(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"},
     )
+
+
+@router.post("/simulations/{simulation_id}/orders/{order_id}/packing-jobs", status_code=202)
+def start_job(
+    simulation_id: str,
+    order_id: str,
+    revision: int,
+    deep: bool = False,
+    service: SimulationService = Depends(get_simulation_service),
+) -> dict[str, str]:
+    return {"job_id": service.start_job(simulation_id, order_id, revision, deep)}
+
+
+@router.get("/packing-jobs/{job_id}")
+def job_status(
+    job_id: str, service: SimulationService = Depends(get_simulation_service)
+) -> dict[str, Any]:
+    j = service.jobs.get(job_id)
+    return {
+        k: j.get(k) for k in ("job_id", "revision", "status", "message", "progress", "elapsed_ms")
+    }
+
+
+@router.delete("/packing-jobs/{job_id}", status_code=204)
+def cancel_job(job_id: str, service: SimulationService = Depends(get_simulation_service)) -> None:
+    service.jobs.cancel(job_id)
+
+
+@router.get("/packing-jobs/{job_id}/plans")
+def job_plans(
+    job_id: str, service: SimulationService = Depends(get_simulation_service)
+) -> list[dict[str, Any]]:
+    plans = []
+    for plan in service.jobs.get(job_id)["plans"]:
+        bins = [{k: v for k, v in b.items() if k != "placements"} for b in plan["bins"]]
+        plans.append({**plan, "bins": bins})
+    return plans
+
+
+@router.get("/packing-jobs/{job_id}/plans/{plan_id}/bins/{bin_id}")
+def job_bin(
+    job_id: str,
+    plan_id: str,
+    bin_id: str,
+    service: SimulationService = Depends(get_simulation_service),
+) -> dict[str, Any]:
+    job = service.jobs.get(job_id)
+    for plan in job["plans"]:
+        if plan["plan_id"] == plan_id:
+            for b in plan["bins"]:
+                if b["bin_id"] == bin_id:
+                    return dict(
+                        **{
+                            **b,
+                            **preview_layouts(b, plan["supplier"], job["session"].context["rules"]),
+                        },
+                        revision=job["revision"],
+                        schema_version="1.0",
+                        engine="packingsolver.box 0.1.1429",
+                    )
+    raise AppError("BIN_NOT_FOUND", "箱体不存在", 404)

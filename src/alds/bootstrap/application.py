@@ -7,7 +7,6 @@ import sys
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from os import environ
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -17,15 +16,11 @@ from starlette.responses import Response
 from alds import __version__
 from alds.adapters.persistence.db import Database
 from alds.adapters.persistence.repositories import DatasetRepository, PreferencesRepository
-from alds.adapters.spreadsheets.catalog import DatasetCatalog
 from alds.api.exception_handlers import register_exception_handlers
 from alds.api.router import router as api_router
-from alds.application.datasets import DatasetService
-from alds.application.orders import OrderSession
 from alds.application.preferences import PreferencesService
-from alds.application.samples import SampleDataSeeder
-from alds.application.simulations import SimulationService, SimulationStore
 from alds.bootstrap.runtime_paths import resource_root
+from alds.bootstrap.workspace import Workspaces
 from alds.config.constants import API_PREFIX, APP_DISPLAY_NAME
 from alds.config.settings import Settings
 from alds.infrastructure.logging.setup import configure_logging
@@ -70,15 +65,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     database.initialize()
 
     dataset_repository = DatasetRepository(database.session_factory)
-    catalog = DatasetCatalog()
-    if environ.get("ALDS_SKIP_SAMPLE_SEED") != "1":
-        SampleDataSeeder(dataset_repository, catalog).seed_if_empty()
-    simulation_store = SimulationStore()
-    order_session = OrderSession()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         yield
+        _app.state.workspaces.close()
         database.close()
 
     packaged = bool(getattr(sys, "frozen", False))
@@ -92,14 +83,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = app_settings
     app.state.database = database
+    app.state.workspaces = Workspaces(dataset_repository)
     app.state.session_token = secrets.token_urlsafe(32)
-    app.state.dataset_service = DatasetService(
-        dataset_repository, catalog, on_change=simulation_store.expire_all
-    )
-    app.state.order_session = order_session
-    app.state.simulation_service = SimulationService(
-        simulation_store, dataset_repository, order_session
-    )
     app.state.preferences_service = PreferencesService(
         PreferencesRepository(database.session_factory)
     )
@@ -109,6 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
+        request.state.workspace = request.app.state.workspaces.current
         host_header = request.headers.get("host", "")
         host = host_header.split(":", 1)[0].lower()
         if host not in _ALLOWED_HOSTS:
@@ -140,7 +126,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
             "script-src 'self'; connect-src 'self'",
         )
-        if request.url.path.startswith(API_PREFIX):
+        if request.url.path.startswith(API_PREFIX) or response.headers.get(
+            "content-type", ""
+        ).startswith("text/html"):
             response.headers.setdefault("Cache-Control", "no-store")
         return response
 

@@ -1,0 +1,72 @@
+"""One reusable spawned process per application. Terminate on cancellation or timeout."""
+
+import hashlib
+import json
+import multiprocessing as mp
+from collections import OrderedDict
+from multiprocessing.connection import Connection
+from threading import Event, Lock
+from time import monotonic
+from typing import Any
+
+from alds.application.packing_service import failure, solve
+from alds.domain.packing3d.geometry import Row
+
+
+def _loop(pipe: Connection) -> None:
+    while True:
+        try:
+            req, seconds = pipe.recv()
+        except EOFError:
+            return
+        try:
+            result = solve(req, seconds)
+        except Exception as e:
+            result = failure("ENGINE_ERROR", str(e)[:250])
+        pipe.send(result)
+
+
+class Worker:
+    def __init__(self) -> None:
+        self.lock = Lock()
+        self.proc: Any = None
+        self.cache: OrderedDict[str, Row] = OrderedDict()
+
+    def close(self) -> None:
+        if self.proc:
+            self.proc.terminate()
+            self.proc.join(1)
+            self.pipe.close()
+            self.proc = None
+
+    def run(self, req: Row, seconds: float = 2, cancel: Event | None = None) -> Row:
+        key = hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest()
+        with self.lock:
+            if key in self.cache:
+                return self.cache[key]
+            if not self.proc:
+                ctx = mp.get_context("spawn")
+                self.pipe, child = ctx.Pipe()
+                self.proc = ctx.Process(target=_loop, args=(child,), daemon=True)
+                self.proc.start()
+                child.close()
+            end = monotonic() + seconds + 1
+            try:
+                self.pipe.send((req, seconds))
+                while not self.pipe.poll(0.05):
+                    if monotonic() > end or (cancel and cancel.is_set()):
+                        self.close()
+                        return failure("UNKNOWN", "已取消或超过计算时限")
+                result: Row = self.pipe.recv()
+            except (EOFError, OSError):
+                self.close()
+                return failure("ENGINE_ERROR", "计算进程异常退出")
+            if result["status"] == "FEASIBLE":
+                self.cache[key] = result
+                while (
+                    len(self.cache) > 64
+                    or sum(len(b["placements"]) for r in self.cache.values() for b in r["bins"])
+                    > 50000
+                ):
+                    self.cache.popitem(last=False)
+            return result

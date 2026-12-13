@@ -65,6 +65,10 @@ export function loadSampleOrders(): Promise<OrderImportResult> {
   return request<OrderImportResult>('/api/v1/orders/sample', { method: 'POST' });
 }
 
+export function exitSample(): Promise<OrderListResponse> {
+  return request<OrderListResponse>('/api/v1/orders/sample', { method: 'DELETE' });
+}
+
 export function orderTemplateUrl(): string {
   return '/api/v1/orders/template';
 }
@@ -86,6 +90,7 @@ export function savePreferences(hidden: string[]): Promise<PreferencesResponse> 
 
 export function createSimulation(parameters: SimulationParameters): Promise<SimulationResponse> {
   return request<SimulationResponse>('/api/v1/simulations', {
+    timeoutMs: 300000,
     method: 'POST',
     body: { parameters },
   });

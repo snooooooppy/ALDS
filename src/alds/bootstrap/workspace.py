@@ -1,0 +1,69 @@
+"""将订单、主数据和模拟结果作为一个整体切换，示例库只存在于内存。"""
+
+from threading import RLock
+
+from sqlalchemy import Engine, create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import QueuePool
+
+from alds.adapters.persistence.models import Base
+from alds.adapters.persistence.repositories import DatasetRepository
+from alds.adapters.spreadsheets.catalog import DatasetCatalog
+from alds.application.datasets import DatasetService
+from alds.application.orders import OrderSession
+from alds.application.samples import load_sample_datasets, sample_orders
+from alds.application.simulations import SimulationService, SimulationStore
+
+
+class Workspace:
+    def __init__(self, repository: DatasetRepository, engine: Engine | None = None):
+        self.engine = engine
+        store = SimulationStore()
+        catalog = DatasetCatalog()
+        self.orders = OrderSession(store.expire_all)
+        self.datasets = DatasetService(repository, catalog, on_change=store.expire_all)
+        if engine is not None:
+            load_sample_datasets(repository, catalog)
+            self.orders.replace(sample_orders())
+        self.simulations = SimulationService(store, repository, self.orders)
+
+    def close(self) -> None:
+        self.simulations.jobs.close()
+        self.simulations.worker.close()
+        if self.engine is not None:
+            self.engine.dispose()
+
+
+class Workspaces:
+    def __init__(self, repository: DatasetRepository):
+        self.original = Workspace(repository)
+        self.current = self.original
+        self._lock = RLock()
+
+    def switch(self, sample: bool) -> list[dict[str, str]]:
+        with self._lock:
+            target = self.original
+            if sample:
+                # One connection keeps the in-memory database shared across request threads.
+                engine = create_engine(
+                    "sqlite://",
+                    poolclass=QueuePool,
+                    pool_size=1,
+                    max_overflow=0,
+                    connect_args={"check_same_thread": False},
+                )
+                try:
+                    Base.metadata.create_all(engine)
+                    target = Workspace(DatasetRepository(sessionmaker(bind=engine)), engine)
+                except Exception:
+                    engine.dispose()
+                    raise
+            previous, self.current = self.current, target
+            if previous is not self.original:
+                previous.close()
+            return target.orders.rows()
+
+    def close(self) -> None:
+        if self.current is not self.original:
+            self.current.close()
+        self.original.close()

@@ -56,7 +56,8 @@ def _third_party_notices() -> str:
                 lines.append(f"- {name} {version}")
                 name = None
         lines.append("")
-    lines.append("许可证文本请以各依赖包内 LICENSE 文件为准。")
+    for path in sorted((SPEC.parent / "licenses").glob("*.txt")):
+        lines.extend([f"[{path.stem}]", path.read_text(encoding="utf-8")])
     return "\n".join(lines) + "\n"
 
 

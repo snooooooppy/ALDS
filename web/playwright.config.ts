@@ -1,13 +1,17 @@
 import { defineConfig } from '@playwright/test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
+const baseURL = 'http://127.0.0.1:18794';
 export default defineConfig({
   testDir: './e2e',
-  use: {
-    baseURL: 'http://127.0.0.1:5173',
-  },
+  use: { baseURL, launchOptions: { args: ['--enable-unsafe-swiftshader'] } },
   webServer: {
-    command: 'npm run dev -- --port 5173',
-    url: 'http://127.0.0.1:5173',
-    reuseExistingServer: true,
+    command:
+      'npm run build && uv run --project .. uvicorn alds.bootstrap.application:create_app --factory --port 18794',
+    env: { ALDS_DATA_DIR: mkdtempSync(join(tmpdir(), 'alds-e2e-')) },
+    url: baseURL + '/api/v1/health',
+    reuseExistingServer: false,
   },
 });

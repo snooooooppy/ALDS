@@ -728,7 +728,7 @@ def _plan_usable(plan, supplier_id, box_geo_index, issues):
             verified = False
             continue
         total += geo["usable_volume_l"] * n
-    return total.quantize(Q2, rounding=ROUND_HALF_UP), verified
+    return total, verified
 
 
 def choose_boxes_with_volume(

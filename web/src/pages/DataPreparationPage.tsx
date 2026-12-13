@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { request } from '@/services/httpClient';
 import { useNavigate } from 'react-router-dom';
 import { orderKey } from '@/config/orderColumns';
 import { DatasetCard } from '@/modules/datasets/DatasetCard';
@@ -9,6 +10,7 @@ import {
   getOrders,
   getPreferences,
   importOrders,
+  exitSample,
   loadSampleOrders,
   orderTemplateUrl,
   saveOrders,
@@ -28,19 +30,34 @@ export function DataPreparationPage() {
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [hidden, setHidden] = useState<string[]>([]);
   const [error, setError] = useState('');
+  const [checks, setChecks] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [orderDialogOpen, setOrderDialogOpen] = useState(false);
   const [columnDialogOpen, setColumnDialogOpen] = useState(false);
   const orderFileRef = useRef<HTMLInputElement>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const [datasetResponse, orderResponse, preferenceResponse] = await Promise.all([
         getDatasets(),
         getOrders(),
         getPreferences(),
       ]);
+      setChecks(null);
+      if (!datasetResponse.missing.length && orderResponse.rows.length) {
+        try {
+          setChecks(
+            await request<string[]>(
+              '/api/v1/datasets/validate?origin=' +
+                encodeURIComponent(useWorkbenchStore.getState().origin || '苏州'),
+              { method: 'POST' },
+            ),
+          );
+        } catch (e) {
+          setChecks([String(e)]);
+        }
+      }
       setDatasets(datasetResponse);
       setOrders(orderResponse.rows);
       setHidden(preferenceResponse.preferences.hidden_order_columns ?? []);
@@ -48,11 +65,11 @@ export function DataPreparationPage() {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     }
-  };
+  }, []);
 
   useEffect(() => {
     void load();
-  }, []);
+  }, [load]);
 
   const saveHidden = async (next: string[]) => {
     setHidden(next);
@@ -84,11 +101,17 @@ export function DataPreparationPage() {
     }
   };
 
-  const loadSample = async () => {
+  const loadSample = async (exit = false) => {
     setBusy(true);
     try {
-      const result = await loadSampleOrders();
-      showToast(`已载入 ${result.imported} 行示例订单与三家示例报价`, 'success');
+      const result = exit ? await exitSample() : await loadSampleOrders();
+      store.reset();
+      showToast(
+        'imported' in result
+          ? `已载入示例主数据和 ${result.imported} 行订单`
+          : '已恢复原主数据和订单',
+        'success',
+      );
       await load();
     } catch (caught) {
       showToast(caught instanceof Error ? caught.message : String(caught), 'error');
@@ -124,7 +147,11 @@ export function DataPreparationPage() {
       <header className="top">
         <div>
           <h1>数据准备</h1>
-          <p>当次订单置顶，配套数据上传后自动记忆。</p>
+          <p>
+            {datasets?.sample_mode
+              ? '示例模式 · 订单和主数据的修改仅在本次示例中有效。'
+              : '当次订单置顶，配套数据上传后自动记忆。'}
+          </p>
         </div>
         <div className="right">
           <span className="pill">
@@ -150,8 +177,7 @@ export function DataPreparationPage() {
             </h2>
             <p className="hint">
               模板与 35 列新表头一致（Backup 已拆成「Backup收货人 / Backup联系方式」两个独立列）。
-              35 列全部展示、全部可在网页编辑；历史 34
-              列合并表头上传时自动拆列，英文旧表头自动映射。
+              使用 35 列订单模板，备用收货人和联系方式分列填写。所有列均可在线编辑。
             </p>
             <div className="row">
               <input
@@ -191,12 +217,24 @@ export function DataPreparationPage() {
               >
                 载入示例
               </button>
+              {datasets?.sample_mode && (
+                <button
+                  type="button"
+                  className="btn sm"
+                  disabled={busy}
+                  onClick={() => void loadSample(true)}
+                >
+                  退出示例
+                </button>
+              )}
               <span className="muted">
                 {orders.length ? `已载入 ${orders.length} 行 / ${tickets} 票订单` : '尚未载入订单'}
               </span>
             </div>
             <p className="hint" style={{ margin: '10px 0 0' }}>
-              「载入示例」一次载入 <b>50 票订单（64 行）+ 三家示例报价</b>，可反复载入。
+              {datasets.sample_mode
+                ? '再次载入会重置示例。退出示例可恢复原主数据和订单。'
+                : '载入示例可试用 50 票订单和配套主数据，原数据会保留。'}
             </p>
             <div
               className={`drop${dragging ? ' over' : ''}`}
@@ -224,23 +262,57 @@ export function DataPreparationPage() {
           ) : null}
 
           <details className="adv" open>
-            <summary>配套数据（上传后自动记忆，整类替换）</summary>
+            <summary>
+              {datasets.sample_mode
+                ? '配套数据（示例模式，临时修改）'
+                : '配套数据（上传后自动记忆，整类替换）'}
+            </summary>
             <div className="body">
               <div className="notice">
-                只保留四类高频基础数据：供应商报价 12 列、箱型规格 8 列、产品体积主数据 10
-                列、适配矩阵 5 列。温区字典、城市映射、箱型白名单、体积档映射由系统内置维护。
-                容积折减系数统一在参数设置页填写。
+                每行填写一个标准温区。尺寸统一用毫米，计价容积按供应商报价填写，与折减后的装箱容量分开计算。
               </div>
               <div className="grid2">
-                {datasets.datasets.map((status) => (
-                  <DatasetCard
-                    key={status.kind}
-                    status={status}
-                    notify={showToast}
-                    onChanged={() => void load()}
-                  />
-                ))}
+                {datasets.datasets
+                  .filter((s) => s.required)
+                  .map((status) => (
+                    <DatasetCard
+                      key={status.kind}
+                      status={status}
+                      sampleMode={datasets.sample_mode}
+                      notify={showToast}
+                      onChanged={() => void load()}
+                    />
+                  ))}
               </div>
+              {checks && (
+                <details
+                  open={checks.length > 0}
+                  className={checks.length ? 'notice notice--warn' : 'notice'}
+                >
+                  <summary>
+                    {checks.length
+                      ? '订单匹配检查 · ' + checks.length + ' 项待核对'
+                      : '✓ 产品、温区及线路匹配通过'}
+                  </summary>
+                  {checks.map((issue, i) => (
+                    <div key={i}>{issue}</div>
+                  ))}
+                </details>
+              )}
+              <details className="adv">
+                <summary>高级规则 · 可选装箱数量限制</summary>
+                {datasets.datasets
+                  .filter((s) => s.kind === 'cap')
+                  .map((status) => (
+                    <DatasetCard
+                      key={status.kind}
+                      status={status}
+                      sampleMode={datasets.sample_mode}
+                      notify={showToast}
+                      onChanged={() => void load()}
+                    />
+                  ))}
+              </details>
             </div>
           </details>
 
@@ -252,7 +324,11 @@ export function DataPreparationPage() {
             >
               下一步：参数设置
             </button>
-            <span className="muted">订单不会写入上传目录；四类配套数据保存在本机。</span>
+            <span className="muted">
+              {datasets.sample_mode
+                ? '示例订单和主数据仅保存在内存中。'
+                : '订单不会写入上传目录，主数据保存在本机。'}
+            </span>
           </div>
         </>
       )}

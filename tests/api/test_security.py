@@ -70,4 +70,6 @@ def test_static_index_is_served(tmp_path: Path) -> None:
         response = client.get("/")
         assert response.status_code == 200
         assert 'id="root"' in response.text
+        assert response.headers["cache-control"] == "no-store"
+        assert client.get("/index.html").headers["cache-control"] == "no-store"
         assert client.get("/api/v1/not-found").status_code == 404

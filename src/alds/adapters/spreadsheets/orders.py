@@ -1,4 +1,4 @@
-"""订单上传：35/34 列表头兼容 → 内部英文字段。"""
+"""订单上传：35 列表头 → 内部英文字段。"""
 
 from __future__ import annotations
 
@@ -94,10 +94,6 @@ def parse_order_table(table: Table) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
     for index, values in enumerate(table.rows, start=2):
         raw = dict(zip(canonical, values, strict=True))
-        if schema.BACKUP_MERGED in raw:
-            split = schema.split_backup(raw.pop(schema.BACKUP_MERGED))
-            raw[schema.BACKUP_NAME_COL] = split.name
-            raw[schema.BACKUP_CONTACT_COL] = split.contact
         row = {ORDER_CN_TO_EN[column]: raw.get(column, "") for column in schema.ORDER_COLUMNS}
         _validate_row(row, index)
         rows.append(row)

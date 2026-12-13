@@ -1,20 +1,15 @@
-# 数据集与基础字典契约
+# 主数据契约
 
-## 数据类别
+## 当前模板
 
-| kind | 名称 | 必需 | 去重键 |
-|---|---|---|---|
-| `quotes` | 供应商报价 | 是 | supplier_id + 温区组 + 体积档 + 始发城市 + 目的城市 |
-| `geo` | 箱型规格 | 是 | supplier_id + box_id |
-| `pv` | 产品体积主数据 | 是 | sap_code |
-| `cap` | 产品&箱型适配矩阵 | 否 | supplier_id + box_id + sap_code |
-| `zones` | 业务温区字典 | 是 | zone_id |
-| `region` | 区域字典 | 是 | raw_city |
-| `allowed_boxes` | 温区允许箱型 | 是 | zone_id + box_id |
-| `volume_map` | 箱型体积档映射 | 是 | supplier_id + 温区组 + box_id |
-| `packing` | 订单品规明细 | 否 | order_id + line_no |
+| 类别 | 列（按模板顺序） | 唯一键 |
+|---|---|---|
+| quotes 供应商报价 | 供应商、适用温区、计价容积（L）、始发城市、目的城市、单价（元/箱） | 前五列，同行程区间不可重叠 |
+| geo 箱型规格 | 供应商、箱型、计价容积（L）、内长（mm）、内宽（mm）、内高（mm）、适用温区 | 供应商、箱型、适用温区 |
+| pv 产品尺寸 | 药物SAP编码、长度（mm）、宽度（mm）、高度（mm） | SAP |
+| cap 可选装箱数量限制 | 供应商、箱型、药物SAP编码、最大装箱数量 | 前三列 |
 
-前四类的列契约取自领域层 `alds.domain.schema`（12/8/10/5 列中文模板）；后五类见 [catalog.py](../../src/alds/adapters/spreadsheets/catalog.py)。
+新版字段与温区列表见 `src/alds/domain/master.py`。所有输入列必填。报价容积为闭区间，箱型计价容积为数值。每行只能选一个标准温区。产品及箱体尺寸单位统一为 mm。详见[三维装箱说明](../packing3d.md)。
 
 ## 导入规则
 

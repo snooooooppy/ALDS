@@ -13,7 +13,7 @@ from alds.application.simulations import SimulationService
 
 
 def get_dataset_service(request: Request) -> DatasetService:
-    return cast(DatasetService, request.app.state.dataset_service)
+    return cast(DatasetService, request.state.workspace.datasets)
 
 
 def get_preferences_service(request: Request) -> PreferencesService:
@@ -21,8 +21,8 @@ def get_preferences_service(request: Request) -> PreferencesService:
 
 
 def get_order_session(request: Request) -> OrderSession:
-    return cast(OrderSession, request.app.state.order_session)
+    return cast(OrderSession, request.state.workspace.orders)
 
 
 def get_simulation_service(request: Request) -> SimulationService:
-    return cast(SimulationService, request.app.state.simulation_service)
+    return cast(SimulationService, request.state.workspace.simulations)

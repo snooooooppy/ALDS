@@ -243,6 +243,30 @@
         "title": "BatchResult",
         "type": "object"
       },
+      "Body_edit_row_api_v1_datasets__kind__rows__index__patch": {
+        "properties": {
+          "before": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Before",
+            "type": "array"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "before",
+          "values"
+        ],
+        "title": "Body_edit_row_api_v1_datasets__kind__rows__index__patch",
+        "type": "object"
+      },
       "Body_import_dataset_api_v1_datasets__kind__import_post": {
         "properties": {
           "files": {
@@ -295,6 +319,68 @@
           "box_id"
         ],
         "title": "BoxOption",
+        "type": "object"
+      },
+      "BoxRule": {
+        "additionalProperties": false,
+        "properties": {
+          "box": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Box",
+            "type": "string"
+          },
+          "max_offset_mm": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Offset Mm"
+          },
+          "max_payload_g": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Payload G"
+          },
+          "reserved_height_mm": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Reserved Height Mm",
+            "type": "integer"
+          },
+          "supplier": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Supplier",
+            "type": "string"
+          },
+          "temperature": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Temperature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "supplier",
+          "box",
+          "temperature"
+        ],
+        "title": "BoxRule",
         "type": "object"
       },
       "CommitResult": {
@@ -409,12 +495,7 @@
           "quotes",
           "geo",
           "pv",
-          "cap",
-          "zones",
-          "region",
-          "allowed_boxes",
-          "volume_map",
-          "packing"
+          "cap"
         ],
         "title": "DatasetKind",
         "type": "string"
@@ -531,6 +612,11 @@
             },
             "title": "Missing",
             "type": "array"
+          },
+          "sample_mode": {
+            "default": false,
+            "title": "Sample Mode",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1241,6 +1327,27 @@
         "title": "OrderStatus",
         "type": "object"
       },
+      "PackingRules": {
+        "additionalProperties": false,
+        "properties": {
+          "boxes": {
+            "items": {
+              "$ref": "#/components/schemas/BoxRule"
+            },
+            "title": "Boxes",
+            "type": "array"
+          },
+          "products": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ProductRule"
+            },
+            "title": "Products",
+            "type": "object"
+          }
+        },
+        "title": "PackingRules",
+        "type": "object"
+      },
       "Preferences": {
         "additionalProperties": false,
         "properties": {
@@ -1268,6 +1375,71 @@
           "preferences"
         ],
         "title": "PreferencesResponse",
+        "type": "object"
+      },
+      "ProductRule": {
+        "additionalProperties": false,
+        "properties": {
+          "max_above_g": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Above G"
+          },
+          "max_layers": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Layers"
+          },
+          "rotations": {
+            "default": [
+              "XYZ"
+            ],
+            "items": {
+              "enum": [
+                "XYZ",
+                "YXZ",
+                "XZY",
+                "YZX",
+                "ZXY",
+                "ZYX"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Rotations",
+            "type": "array"
+          },
+          "weight_g": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Weight G"
+          }
+        },
+        "title": "ProductRule",
         "type": "object"
       },
       "SegmentAdjustment": {
@@ -1500,6 +1672,20 @@
             "title": "Default Origin City",
             "type": "string"
           },
+          "mode": {
+            "default": "preview_3d",
+            "enum": [
+              "scalar",
+              "preview_3d",
+              "shadow_3d",
+              "enforce_3d"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/PackingRules"
+          },
           "suppliers": {
             "items": {
               "maxLength": 128,
@@ -1541,6 +1727,20 @@
             "title": "Default Origin City",
             "type": "string"
           },
+          "mode": {
+            "default": "preview_3d",
+            "enum": [
+              "scalar",
+              "preview_3d",
+              "shadow_3d",
+              "enforce_3d"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/PackingRules"
+          },
           "suppliers": {
             "items": {
               "maxLength": 128,
@@ -1572,6 +1772,20 @@
             "minLength": 1,
             "title": "Default Origin City",
             "type": "string"
+          },
+          "mode": {
+            "default": "preview_3d",
+            "enum": [
+              "scalar",
+              "preview_3d",
+              "shadow_3d",
+              "enforce_3d"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/PackingRules"
           },
           "suppliers": {
             "items": {
@@ -1688,6 +1902,18 @@
             "default": false,
             "title": "Complete",
             "type": "boolean"
+          },
+          "packing_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Packing Status"
           },
           "reasons": {
             "items": {
@@ -1869,6 +2095,103 @@
         ]
       }
     },
+    "/api/v1/datasets/suppliers": {
+      "get": {
+        "operationId": "suppliers_api_v1_datasets_suppliers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response Suppliers Api V1 Datasets Suppliers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Suppliers",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/api/v1/datasets/temperatures": {
+      "get": {
+        "operationId": "temperatures_api_v1_datasets_temperatures_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response Temperatures Api V1 Datasets Temperatures Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Temperatures",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/api/v1/datasets/validate": {
+      "post": {
+        "operationId": "validate_api_v1_datasets_validate_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "default": "苏州",
+              "title": "Origin",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response Validate Api V1 Datasets Validate Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validate",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
     "/api/v1/datasets/{kind}": {
       "delete": {
         "operationId": "clear_dataset_api_v1_datasets__kind__delete",
@@ -1898,6 +2221,45 @@
           }
         },
         "summary": "Clear Dataset",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/api/v1/datasets/{kind}/export": {
+      "get": {
+        "operationId": "export_master_api_v1_datasets__kind__export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DatasetKind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Master",
         "tags": [
           "datasets"
         ]
@@ -1965,6 +2327,17 @@
             "schema": {
               "$ref": "#/components/schemas/DatasetKind"
             }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -1990,6 +2363,59 @@
           }
         },
         "summary": "Preview Dataset",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/api/v1/datasets/{kind}/rows/{index}": {
+      "patch": {
+        "operationId": "edit_row_api_v1_datasets__kind__rows__index__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DatasetKind"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "title": "Index",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_edit_row_api_v1_datasets__kind__rows__index__patch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Row",
         "tags": [
           "datasets"
         ]
@@ -2118,6 +2544,25 @@
       }
     },
     "/api/v1/orders/sample": {
+      "delete": {
+        "operationId": "exit_sample_api_v1_orders_sample_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Exit Sample",
+        "tags": [
+          "orders"
+        ]
+      },
       "post": {
         "operationId": "load_sample_orders_api_v1_orders_sample_post",
         "responses": {
@@ -2154,6 +2599,192 @@
         "summary": "Order Template",
         "tags": [
           "orders"
+        ]
+      }
+    },
+    "/api/v1/packing-jobs/{job_id}": {
+      "delete": {
+        "operationId": "cancel_job_api_v1_packing_jobs__job_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Job",
+        "tags": [
+          "simulations"
+        ]
+      },
+      "get": {
+        "operationId": "job_status_api_v1_packing_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Job Status Api V1 Packing Jobs  Job Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Job Status",
+        "tags": [
+          "simulations"
+        ]
+      }
+    },
+    "/api/v1/packing-jobs/{job_id}/plans": {
+      "get": {
+        "operationId": "job_plans_api_v1_packing_jobs__job_id__plans_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Job Plans Api V1 Packing Jobs  Job Id  Plans Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Job Plans",
+        "tags": [
+          "simulations"
+        ]
+      }
+    },
+    "/api/v1/packing-jobs/{job_id}/plans/{plan_id}/bins/{bin_id}": {
+      "get": {
+        "operationId": "job_bin_api_v1_packing_jobs__job_id__plans__plan_id__bins__bin_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "bin_id",
+            "required": true,
+            "schema": {
+              "title": "Bin Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Job Bin Api V1 Packing Jobs  Job Id  Plans  Plan Id  Bins  Bin Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Job Bin",
+        "tags": [
+          "simulations"
         ]
       }
     },
@@ -2540,6 +3171,80 @@
           }
         },
         "summary": "Save Adjustment",
+        "tags": [
+          "simulations"
+        ]
+      }
+    },
+    "/api/v1/simulations/{simulation_id}/orders/{order_id}/packing-jobs": {
+      "post": {
+        "operationId": "start_job_api_v1_simulations__simulation_id__orders__order_id__packing_jobs_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "simulation_id",
+            "required": true,
+            "schema": {
+              "title": "Simulation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "title": "Revision",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "deep",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Deep",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Start Job Api V1 Simulations  Simulation Id  Orders  Order Id  Packing Jobs Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Job",
         "tags": [
           "simulations"
         ]

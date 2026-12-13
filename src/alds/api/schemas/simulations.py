@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import Field
 
@@ -35,7 +36,32 @@ class OrderStatus(ApiModel):
     manual_released: bool = False
 
 
+class ProductRule(ApiModel):
+    rotations: list[Literal["XYZ", "YXZ", "XZY", "YZX", "ZXY", "ZYX"]] = Field(
+        default=["XYZ"], min_length=1
+    )
+    weight_g: int | None = Field(default=None, gt=0)
+    max_above_g: int | None = Field(default=None, ge=0)
+    max_layers: int | None = Field(default=None, gt=0)
+
+
+class BoxRule(ApiModel):
+    supplier: Identifier
+    box: Identifier
+    temperature: Identifier
+    max_payload_g: int | None = Field(default=None, gt=0)
+    reserved_height_mm: int = Field(default=0, ge=0)
+    max_offset_mm: int | None = Field(default=None, ge=0)
+
+
+class PackingRules(ApiModel):
+    products: dict[str, ProductRule] = Field(default_factory=dict)
+    boxes: list[BoxRule] = Field(default_factory=list)
+
+
 class SimulationParameters(ApiModel):
+    mode: Literal["scalar", "preview_3d", "shadow_3d", "enforce_3d"] = "preview_3d"
+    rules: PackingRules = Field(default_factory=PackingRules)
     suppliers: list[Identifier] = Field(min_length=1)
     default_origin_city: Identifier = "苏州"
     alpha: Decimal = Field(default=Decimal("0.80"), gt=0, le=1)
@@ -71,6 +97,7 @@ class OrderLineResult(ApiModel):
 
 
 class SupplierProposal(ApiModel):
+    packing_status: str | None = None
     supplier_id: Identifier
     supplier_name: str = ""
     complete: bool = False

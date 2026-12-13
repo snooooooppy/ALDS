@@ -1,0 +1,126 @@
+"""Ephemeral previews tied to the frozen session and the saved order revision."""
+
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event, Lock
+from time import monotonic
+from typing import Any
+from uuid import uuid4
+
+from alds.application.packing_service import alternatives, verify_proposal
+from alds.shared.errors import AppError
+
+Row = dict[str, Any]
+
+
+class PackingJobs:
+    def __init__(self) -> None:
+        self.queue = ThreadPoolExecutor(max_workers=1)
+        self.jobs: dict[str, Row] = {}
+        self.lock = Lock()
+
+    def submit(self, session: Any, oid: str, revision: int, deep: bool) -> str:
+        with session.lock, self.lock:
+            comparison = next(
+                (c for c in session.result["comparisons"] if c["order_id"] == oid), None
+            )
+            if not comparison:
+                raise AppError("ORDER_NOT_FOUND", "未找到订单", 404)
+            if session.parameters.mode == "scalar":
+                raise AppError("SCALAR", "请启用三维预览", 422)
+            if session.expired or session.revisions.get(oid, 0) != revision:
+                raise AppError("STALE_JOB", "订单已更新，请刷新", 409)
+            while len(self.jobs) >= 12:
+                key = next((k for k, j in self.jobs.items() if j["status"] != "RUNNING"), None)
+                if not key:
+                    raise AppError("BUSY", "预览任务已满", 429)
+                del self.jobs[key]
+            jid = uuid4().hex
+            job: Row = dict(
+                job_id=jid,
+                status="RUNNING",
+                cancel=Event(),
+                session=session,
+                oid=oid,
+                revision=revision,
+                plans=[],
+                progress=0,
+            )
+            self.jobs[jid] = job
+            self.queue.submit(self._compute, job, comparison, session.result, deep)
+            return jid
+
+    def _compute(self, job: Row, comparison: Row, result: Row, deep: bool) -> None:
+        session = job["session"]
+        units = [u for u in result["units"] if u["order_id"] == job["oid"]]
+        proposals = sorted(
+            comparison["proposals"],
+            key=lambda p: (p["supplier_id"] != comparison["selected_supplier"], not p["complete"]),
+        )
+        start = monotonic()
+        try:
+            for i, p in enumerate(proposals):
+                if job["cancel"].is_set():
+                    return
+                check = verify_proposal(session.context, units, p, 30 if deep else 2, job["cancel"])
+                job["plans"].append(
+                    dict(
+                        plan_id=str(i + 1),
+                        supplier=p["supplier_id"],
+                        selected=p["supplier_id"] == comparison["selected_supplier"],
+                        amount=p["total_amount"],
+                        **check,
+                    )
+                )
+                job["progress"] = int(100 * (i + 1) / len(proposals))
+            feasible = sum(bool(p["bins"]) for p in job["plans"])
+            for proposal in proposals:
+                if (
+                    feasible >= 3
+                    or job["cancel"].is_set()
+                    or not proposal.get("under_constraint", True)
+                ):
+                    break
+                for alt in alternatives(session.context, units, proposal, session.rate_index):
+                    if feasible >= 3 or job["cancel"].is_set() or monotonic() - start > 10:
+                        break
+                    check = verify_proposal(session.context, units, alt, 2, job["cancel"])
+                    if not check["bins"]:
+                        continue
+                    job["plans"].append(
+                        dict(
+                            plan_id=str(len(job["plans"]) + 1),
+                            supplier=alt["supplier_id"],
+                            selected=False,
+                            alternative=True,
+                            amount=alt["total_amount"],
+                            **check,
+                        )
+                    )
+                    feasible += 1
+            job["elapsed_ms"] = round(1000 * (monotonic() - start))
+            job["status"] = "DONE"
+        except Exception as exc:
+            job.update(status="ERROR", message=str(exc)[:180])
+
+    def get(self, jid: str) -> Row:
+        with self.lock:
+            job = self.jobs.get(jid)
+            if not job:
+                raise AppError("NOT_FOUND", "预览已释放，请重新计算", 404)
+            s = job["session"]
+            if s.expired or s.revisions.get(job["oid"], 0) != job["revision"]:
+                job["cancel"].set()
+                raise AppError("STALE_JOB", "方案已过期，请重新计算", 409)
+            return job
+
+    def cancel(self, jid: str) -> None:
+        with self.lock:
+            job = self.jobs.pop(jid, None)
+            if job:
+                job["cancel"].set()
+
+    def close(self) -> None:
+        for job in self.jobs.values():
+            job["cancel"].set()
+        self.queue.shutdown(wait=True, cancel_futures=True)
+        self.jobs.clear()

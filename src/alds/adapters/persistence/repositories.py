@@ -13,6 +13,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from alds.adapters.persistence.models import DatasetVersion, Preference
+from alds.domain.master import FIELDS
 
 
 @dataclass(frozen=True)
@@ -60,7 +61,12 @@ class DatasetRepository:
                 .order_by(DatasetVersion.version.desc())
                 .limit(1)
             )
-        return _to_snapshot(record) if record is not None else None
+        if record is None or kind not in FIELDS:
+            return None
+        # Historical snapshots remain available in backups, outside the active workspace.
+        if json.loads(record.columns_json) != list(FIELDS[kind]):
+            return None
+        return _to_snapshot(record)
 
     def latest_many(self, kinds: Sequence[str]) -> dict[str, DatasetSnapshot]:
         return {kind: snapshot for kind in kinds if (snapshot := self.latest(kind)) is not None}

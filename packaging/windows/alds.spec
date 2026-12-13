@@ -12,6 +12,8 @@ a = Analysis(
         (str(ROOT / "src" / "alds" / "resources"), "alds/resources"),
     ],
     hiddenimports=[
+        "packingsolver.box",
+        "packingsolver._packingsolver",
         "uvicorn.logging",
         "uvicorn.loops.auto",
         "uvicorn.protocols.http.auto",

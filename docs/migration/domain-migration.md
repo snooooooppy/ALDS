@@ -27,7 +27,7 @@
 
 `tests/domain/` 分三层锁定：
 
-1. **AST 等价**（`test_ported_equivalence.py`）：逐文件比较顶层函数、类与常量的 AST；除 import 外任何改动都会失败。
+1. **AST 等价**（`test_ported_equivalence.py`）：逐文件比较顶层函数、类与常量的 AST；当前应用对订单表头和有效容积比较有两处明确差异，其他定义仍与冻结原型保持一致。
 2. **逐输入对照**（`test_domain_parity.py`）：选箱/组合、温区、城市、订单键、Backup 拆列、α 校验、体积/几何索引新旧结果逐字段相等。
 3. **端到端等价**（`test_end_to_end_parity.py`）：把原型五个模块替换为指向 `alds.domain` 的 shim，重跑 `run_demo`、`run_volume_sim` 与 `workbench.selftest()`，比较批次快照 sha256、29 条主断言、Backup 7 条、demo 35 条、扩展性 5 条及 v6/v7 自证结果。
 

@@ -449,13 +449,7 @@ def order_key(row: dict) -> str:
 
 
 def normalize_order_header(header: list) -> tuple:
-    """新旧订单表头双兼容，返回 ``(mode, canon)``。
-
-    ``mode`` 为 ``exact35``（新 35 列）/ ``old34``（旧 34 列含合并列）/ ``alias35``
-    （英文别名映射后为 35 列）/ ``alias34``（英文别名映射后为旧 34 列）。
-    ``canon`` 与 header 等长，每项是 v5 中文列名或 ``BACKUP_MERGED``。
-    无法归一（缺列 / 多列）时抛中文错误，提示下载新模板。
-    """
+    """校验 35 列订单表头并解析别名。"""
     cols = [str(h).strip() for h in header]
     mapped = [ORDER_HEADER_ALIAS.get(c, c) for c in cols]
     # 大小写不敏感的二次兜底（仅对仍非中文列名者）
@@ -463,7 +457,7 @@ def normalize_order_header(header: list) -> tuple:
     cn_lower = {str(c).lower(): c for c in ORDER_COLUMNS}
     mapped2 = []
     for c in mapped:
-        if c in ORDER_COLUMNS or c == BACKUP_MERGED:
+        if c in ORDER_COLUMNS:
             mapped2.append(c)
             continue
         low = str(c).lower()
@@ -473,16 +467,13 @@ def normalize_order_header(header: list) -> tuple:
             mapped2.append(cn_lower[low])
         else:
             mapped2.append(c)
-    for cand, mode35, mode34 in ((mapped, "exact35", "old34"), (mapped2, "alias35", "alias34")):
+    for cand, mode35 in ((mapped, "exact35"), (mapped2, "alias35")):
         if len(cand) == 35 and set(cand) == set(ORDER_COLUMNS):
             return mode35, cand
-        if len(cand) == 34 and set(cand) == set(ORDER_COLUMNS_OLD34):
-            return mode34, cand
     missing = [c for c in ORDER_COLUMNS if c not in mapped2]
-    extra = [c for c in mapped2 if c not in ORDER_COLUMNS and c != BACKUP_MERGED]
+    extra = [c for c in mapped2 if c not in ORDER_COLUMNS]
     raise ValueError(
-        "订单模板须与附件 35 列表头一致；请下载新模板。"
-        f"缺列={missing[:5]}，多列={extra[:5]}（历史 34 列合并表头亦兼容）"
+        f"订单模板须与附件 35 列表头一致；请下载新模板。缺列={missing[:5]}，多列={extra[:5]}"
     )
 
 

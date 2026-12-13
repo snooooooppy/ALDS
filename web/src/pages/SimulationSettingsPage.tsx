@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
+import { request } from '@/services/httpClient';
 import { useNavigate } from 'react-router-dom';
 import {
   createSimulation,
   getDatasets,
   getOrders,
+  exitSample,
   loadSampleOrders,
-  previewDataset,
+  type SimulationParameters,
   type DatasetStatusResponse,
 } from '@/services/api';
 import { useWorkbenchStore } from '@/stores/workbenchStore';
@@ -23,12 +25,9 @@ export function SimulationSettingsPage() {
   const [origin, setOrigin] = useState(store.origin);
   const [alpha, setAlpha] = useState(store.alpha);
   const [error, setError] = useState('');
+  const [mode, setMode] = useState<SimulationParameters['mode']>('preview_3d');
+  const [rules, setRules] = useState('');
   const [busy, setBusy] = useState(false);
-
-  const loadOrders = async () => {
-    const orderResponse = await getOrders();
-    setOrderCount(orderResponse.rows.length);
-  };
 
   useEffect(() => {
     const load = async () => {
@@ -37,12 +36,7 @@ export function SimulationSettingsPage() {
         setDatasets(datasetResponse);
         setOrderCount(orderResponse.rows.length);
         if (datasetResponse.datasets.find((item) => item.kind === 'quotes')?.loaded) {
-          const preview = await previewDataset('quotes');
-          const index = preview.columns.indexOf('供应商编码');
-          const ids =
-            index >= 0
-              ? Array.from(new Set(preview.rows.map((row) => row[index]).filter(Boolean)))
-              : [];
+          const ids = await request<string[]>('/api/v1/datasets/suppliers');
           setSuppliers(ids);
           const remembered = store.suppliers.filter((supplier) => ids.includes(supplier));
           setSelected(remembered.length > 0 ? remembered : ids);
@@ -64,12 +58,27 @@ export function SimulationSettingsPage() {
     );
   };
 
-  const loadSample = async () => {
+  const loadSample = async (exit = false) => {
     setBusy(true);
     try {
-      const result = await loadSampleOrders();
-      await loadOrders();
-      showToast(`已载入 ${result.imported} 行示例订单与三家示例报价`, 'success');
+      const result = exit ? await exitSample() : await loadSampleOrders();
+      store.reset();
+      setOrderCount('orders' in result ? result.orders.length : result.rows.length);
+      setOrigin(useWorkbenchStore.getState().origin);
+      setAlpha(useWorkbenchStore.getState().alpha);
+      setMode('preview_3d');
+      setRules('');
+      setError('');
+      const ids = await request<string[]>('/api/v1/datasets/suppliers');
+      setSuppliers(ids);
+      setSelected(ids);
+      setDatasets(await getDatasets());
+      showToast(
+        'imported' in result
+          ? `已载入示例主数据和 ${result.imported} 行订单`
+          : '已恢复原主数据和订单',
+        'success',
+      );
     } catch (caught) {
       showToast(caught instanceof Error ? caught.message : String(caught), 'error');
     } finally {
@@ -92,6 +101,8 @@ export function SimulationSettingsPage() {
     try {
       const simulation = await createSimulation({
         suppliers: selected,
+        mode,
+        rules: rules.trim() ? JSON.parse(rules) : {},
         default_origin_city: origin.trim() || '苏州',
         alpha: alpha.trim(),
       });
@@ -203,8 +214,18 @@ export function SimulationSettingsPage() {
               >
                 载入示例
               </button>
+              {datasets?.sample_mode && (
+                <button
+                  type="button"
+                  className="btn sm"
+                  disabled={busy}
+                  onClick={() => void loadSample(true)}
+                >
+                  退出示例
+                </button>
+              )}
               <span className="muted">
-                已选 {selected.length}/{suppliers.length} 家
+                {datasets?.sample_mode && '示例模式 · '}已选 {selected.length}/{suppliers.length} 家
               </span>
             </div>
           </div>
@@ -237,42 +258,45 @@ export function SimulationSettingsPage() {
               </div>
             </div>
 
-            <details className="adv" style={{ marginTop: '16px' }}>
-              <summary>三量语义区分（三者不得互相代替）</summary>
-              <div className="body">
-                <table className="threecol">
-                  <thead>
-                    <tr>
-                      <th>量</th>
-                      <th>取值 / 位置</th>
-                      <th>参与的计算</th>
-                      <th>边界</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>箱型容积折减系数 α</td>
-                      <td>0&lt;α≤1，批级统一，默认 0.80，参数设置页</td>
-                      <td>有效容积、体积前置过滤、体积交叉校验、容量几何推导</td>
-                      <td>只进体积链路；不参与落档查价、不参与选箱排序</td>
-                    </tr>
-                    <tr>
-                      <td>数量装载率阈值</td>
-                      <td>后端固定 0.50，仅用于冻结快照留痕</td>
-                      <td>选箱排序中的冗余级，不改变选箱结果</td>
-                      <td>参数页不再暴露；与 α 语义不同，不得互相代替</td>
-                    </tr>
-                    <tr>
-                      <td>体积档上下限</td>
-                      <td>供应商报价的「档位下限（L）/ 档位上限（L）」</td>
-                      <td>按标称容积落档查询单价</td>
-                      <td>与有效容积、α 无关；禁止用有效容积或 α 结果落档</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </details>
-
+            <div className="field" style={{ marginTop: 16 }}>
+              <label htmlFor="mode">装箱计算方式</label>
+              <select
+                id="mode"
+                className="input"
+                value={mode}
+                onChange={(e) => setMode(e.target.value as SimulationParameters['mode'])}
+              >
+                <option value="preview_3d">三维预览 · 按需计算，不改变推荐</option>
+                <option value="shadow_3d">双引擎对照 · 全部方案自动检查</option>
+                <option value="enforce_3d">三维强校验 · 仅推荐通过校验的方案</option>
+                <option value="scalar">标量模式 · 容积与单品数量校验</option>
+              </select>
+              <p className="hint">
+                运费按箱型计价容积匹配报价闭区间。α
+                仅限制可装体积。三维计算默认保持产品原方向并要求完整底面支撑。
+              </p>
+            </div>
+            {mode !== 'scalar' && (
+              <details className="adv">
+                <summary>高级三维规则（可选）</summary>
+                <div className="body">
+                  <p>
+                    填写本批次的 JSON 规则，留空使用默认值。产品按 SAP
+                    配置允许方向、单重（克）、上方载荷（克）和最大层位。箱型可限制载重（克）、顶部预留高度和重心偏移（毫米）。
+                  </p>
+                  <textarea
+                    className="input"
+                    style={{ width: '100%', height: 145, fontFamily: 'monospace' }}
+                    aria-label="三维规则"
+                    value={rules}
+                    onChange={(e) => setRules(e.target.value)}
+                    placeholder={
+                      '{"products":{"SAP1":{"rotations":["XYZ","YXZ"],"weight_g":100,"max_above_g":500,"max_layers":3}},"boxes":[{"supplier":"生生物流","box":"28L","temperature":"2-8℃","max_payload_g":8000,"reserved_height_mm":20,"max_offset_mm":100}]}'
+                    }
+                  />
+                </div>
+              </details>
+            )}
             <div className="row" style={{ marginTop: '16px' }}>
               <button
                 type="button"

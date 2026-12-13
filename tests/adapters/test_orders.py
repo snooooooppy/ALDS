@@ -18,8 +18,8 @@ def _base_row(header: list[str], **values: str) -> dict[str, str]:
     return row
 
 
-def test_parse_old34_splits_merged_backup() -> None:
-    header = list(schema.ORDER_COLUMNS_OLD34)
+def test_parse_separate_backup_fields() -> None:
+    header = list(schema.ORDER_COLUMNS)
     row = _base_row(
         header,
         **{
@@ -32,7 +32,8 @@ def test_parse_old34_splits_merged_backup() -> None:
             "最小包装单位": "盒",
             "数量（不拆盒发货，单只产品请注意数量）": "5",
             "医院所在城市": "北京",
-            schema.BACKUP_MERGED: "张三-13800000000",
+            "Backup收货人": "张三",
+            "Backup联系方式": "13800000000",
         },
     )
 

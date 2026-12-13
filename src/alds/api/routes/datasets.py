@@ -1,14 +1,14 @@
-"""配套数据与基础字典接口。"""
+"""主数据接口。"""
 
 from __future__ import annotations
 
 from io import BytesIO
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 
-from alds.api.dependencies import get_dataset_service
+from alds.api.dependencies import get_dataset_service, get_order_session
 from alds.api.schemas.datasets import (
     DatasetKind,
     DatasetPreview,
@@ -17,16 +17,19 @@ from alds.api.schemas.datasets import (
     ImportResult,
 )
 from alds.application.datasets import DatasetService
+from alds.application.orders import OrderSession
 
 router = APIRouter()
 
 
 @router.get("/datasets", response_model=DatasetStatusResponse)
 def list_datasets(
+    request: Request,
     service: DatasetService = Depends(get_dataset_service),
 ) -> DatasetStatusResponse:
     statuses = service.statuses()
     return DatasetStatusResponse(
+        sample_mode=request.state.workspace is not request.app.state.workspaces.original,
         datasets=[
             DatasetStatus(
                 kind=status.kind,
@@ -41,6 +44,20 @@ def list_datasets(
         ],
         missing=[status.kind for status in statuses if status.required and not status.loaded],
     )
+
+
+@router.get("/datasets/suppliers")
+def suppliers(service: DatasetService = Depends(get_dataset_service)) -> list[str]:
+    return service.suppliers()
+
+
+@router.post("/datasets/validate")
+def validate(
+    orders: OrderSession = Depends(get_order_session),
+    service: DatasetService = Depends(get_dataset_service),
+    origin: str = "苏州",
+) -> list[str]:
+    return service.validate(orders.rows(), origin)
 
 
 @router.post("/datasets/{kind}/import", response_model=ImportResult)
@@ -62,9 +79,10 @@ async def import_dataset(
 @router.get("/datasets/{kind}/preview", response_model=DatasetPreview)
 def preview_dataset(
     kind: DatasetKind,
+    offset: int = Query(default=0, ge=0),
     service: DatasetService = Depends(get_dataset_service),
 ) -> DatasetPreview:
-    result = service.preview(kind)
+    result = service.preview(kind, offset)
     return DatasetPreview(
         kind=result.kind, columns=result.columns, rows=result.rows, total=result.total
     )
@@ -90,3 +108,32 @@ def download_template(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"},
     )
+
+
+@router.patch("/datasets/{kind}/rows/{index}", status_code=204)
+def edit_row(
+    kind: DatasetKind,
+    index: int,
+    before: list[str],
+    values: list[str],
+    service: DatasetService = Depends(get_dataset_service),
+) -> None:
+    service.edit(kind, index, before, values)
+
+
+@router.get("/datasets/{kind}/export")
+def export_master(
+    kind: DatasetKind, service: DatasetService = Depends(get_dataset_service)
+) -> Response:
+    return Response(
+        service.export(kind),
+        headers={"Content-Disposition": f"attachment; filename={kind.value}.xlsx"},
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+@router.get("/datasets/temperatures")
+def temperatures() -> list[str]:
+    from alds.domain.master import TEMPERATURES
+
+    return list(TEMPERATURES)

@@ -14,6 +14,7 @@ from alds.config.constants import (
     MAX_BATCH_BYTES,
     MAX_UPLOAD_BYTES,
 )
+from alds.domain import master
 from alds.shared.dataset_kinds import DatasetKind
 from alds.shared.errors import AppError
 
@@ -100,6 +101,7 @@ class DatasetService:
                 raise AppError("DATASET_READ_FAILED", f"{filename}：{exc}", 422) from exc
             combined.extend(self._canonical_rows(spec, table, filename))
 
+        master.validate(kind.value, combined)
         self._check_duplicates(spec, combined)
         source = "、".join(Path(filename).name for filename, _ in files)
         self._repository.save(kind.value, source, spec.columns, combined)
@@ -107,20 +109,52 @@ class DatasetService:
             self._on_change()
         return DatasetImportResult(kind=kind, imported=len(combined), replaced=True, warnings=[])
 
-    def preview(self, kind: DatasetKind) -> DatasetPreviewResult:
+    def preview(self, kind: DatasetKind, offset: int = 0) -> DatasetPreviewResult:
         spec = self._catalog.get(kind)
         snapshot = self._repository.latest(kind.value)
         if snapshot is None:
             raise AppError("DATASET_NOT_LOADED", f"{spec.label} 尚未导入", 404)
+        extra = kind.value in ("pv", "geo") and snapshot.columns == spec.columns
         return DatasetPreviewResult(
             kind=kind,
-            columns=[spec.labels.get(column, column) for column in snapshot.columns],
+            columns=[spec.labels.get(column, column) for column in snapshot.columns]
+            + (["几何容积（L，自动）"] if extra else []),
             rows=[
                 [row.get(column, "") for column in snapshot.columns]
-                for row in snapshot.rows[:PREVIEW_LIMIT]
+                + ([str(master.liters(row))] if extra else [])
+                for row in snapshot.rows[offset : offset + PREVIEW_LIMIT]
             ],
             total=len(snapshot.rows),
         )
+
+    def edit(self, kind: DatasetKind, index: int, before: list[str], values: list[str]) -> None:
+        spec = self._catalog.get(kind)
+        snap = self._repository.latest(kind.value)
+        if (
+            not snap
+            or kind.value not in master.FIELDS
+            or snap.columns != spec.columns
+            or not 0 <= index < len(snap.rows)
+        ):
+            raise AppError("INVALID_ROW", "数据行不存在或已变化", 422)
+        if len(values) != len(spec.columns) or any(len(v) > 256 for v in values):
+            raise AppError("INVALID_ROW", "列数或长度错误", 422)
+        if [snap.rows[index][k] for k in spec.columns] != before:
+            raise AppError("STALE_DATA", "数据已变化，请刷新", 409)
+        rows = list(snap.rows)
+        rows[index] = dict(zip(spec.columns, values, strict=True))
+        master.validate(kind.value, rows)
+        self._check_duplicates(spec, rows)
+        self._repository.save(kind.value, snap.source_file, spec.columns, rows)
+        if self._on_change:
+            self._on_change()
+
+    def export(self, kind: DatasetKind) -> bytes:
+        spec = self._catalog.get(kind)
+        snap = self._repository.latest(kind.value)
+        if not snap or snap.columns != spec.columns:
+            raise AppError("INVALID_MASTER", "请先导入主数据", 422)
+        return build_template(spec.label, spec.columns, dict(spec.labels), snap.rows)
 
     def clear(self, kind: DatasetKind) -> None:
         self._catalog.get(kind)
@@ -185,3 +219,15 @@ class DatasetService:
                     ],
                 )
             seen[key] = index
+
+    def suppliers(self) -> list[str]:
+        snapshot = self._repository.latest("quotes")
+        return sorted({r["supplier_id"] for r in snapshot.rows}) if snapshot else []
+
+    def validate(self, orders: list[dict[str, str]], origin: str) -> list[str]:
+        from alds.application.master_data import check_orders
+        from alds.application.simulation_engine import build_context
+
+        data = self._repository.latest_many(list(master.FIELDS))
+        ctx, _ = build_context(data, orders, origin, "0.80")
+        return check_orders(ctx)

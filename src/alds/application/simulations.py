@@ -10,6 +10,7 @@ from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 from alds.adapters.persistence.repositories import DatasetRepository
@@ -17,13 +18,19 @@ from alds.adapters.spreadsheets.workbooks import (
     build_appointment_workbook,
     build_result_workbook,
 )
+from alds.application.master_data import capacities
 from alds.application.orders import OrderSession
+from alds.application.packing_jobs import PackingJobs
+from alds.application.packing_service import verify_proposal
+from alds.application.packing_worker import Worker
 from alds.application.simulation_engine import build_context, order_id, run_scope
 from alds.domain import adjustments as ADP
 from alds.domain import costs as CC
 from alds.domain import engine as B
+from alds.domain import master
 from alds.domain import packing as V
 from alds.domain import schema as SCH
+from alds.domain.master import zone_input
 from alds.shared.errors import AppError
 
 SELECTABLE_SOURCE = "recommended_auto"
@@ -94,12 +101,16 @@ class SimulationParametersView:
     suppliers: list[str]
     default_origin_city: str
     alpha: str
+    mode: str
+    rules: dict[str, Any]
 
     def payload(self) -> dict[str, Any]:
         return {
             "suppliers": list(self.suppliers),
             "default_origin_city": self.default_origin_city,
             "alpha": self.alpha,
+            "mode": self.mode,
+            "rules": self.rules,
         }
 
 
@@ -127,11 +138,15 @@ class SimulationSession:
 class SimulationStore:
     def __init__(self, limit: int = 20) -> None:
         self._limit = limit
+        self.generation = 0
         self._items: OrderedDict[str, SimulationSession] = OrderedDict()
         self._lock = threading.RLock()
 
-    def add(self, session: SimulationSession) -> None:
+    def add(self, session: SimulationSession, expected: int | None = None) -> None:
         with self._lock:
+            if expected is not None and expected != self.generation:
+                raise AppError("SIMULATION_EXPIRED", "计算期间数据已更新，请重新模拟", 409)
+            self.generation += 1
             for other in self._items.values():
                 other.expired = True
             self._items[session.simulation_id] = session
@@ -147,6 +162,7 @@ class SimulationStore:
 
     def expire_all(self) -> None:
         with self._lock:
+            self.generation += 1
             for session in self._items.values():
                 session.expired = True
 
@@ -158,23 +174,48 @@ class SimulationService:
         datasets: DatasetRepository,
         orders: OrderSession,
     ) -> None:
+        self.worker = Worker()
+        self.jobs = PackingJobs()
         self._store = store
         self._datasets = datasets
         self._orders = orders
 
+    def start_job(self, sid: str, oid: str, revision: int, deep: bool) -> str:
+        return self.jobs.submit(self._store.get(sid), oid, revision, deep)
+
     def create(
         self, parameters: dict[str, Any], order_rows: list[dict[str, str]] | None = None
     ) -> dict[str, Any]:
+        generation = self._store.generation
         rows = order_rows if order_rows is not None else self._orders.rows()
         if not rows:
             raise AppError("ORDERS_EMPTY", "请先导入订单", 409)
 
         origin = str(parameters.get("default_origin_city") or "苏州").strip() or "苏州"
         alpha = str(parameters.get("alpha") or SCH.DEFAULT_ALPHA)
-        datasets = self._datasets.latest_many(
-            ["quotes", "geo", "pv", "cap", "zones", "region", "allowed_boxes", "volume_map"]
-        )
+        datasets = self._datasets.latest_many(list(master.FIELDS))
         ctx, cfg = build_context(datasets, rows, origin, alpha)
+        mode = parameters.get("mode", "preview_3d")
+        rules = parameters.get("rules", {})
+        from dataclasses import replace
+
+        cfg = replace(cfg, volume_sim_mode=mode)
+        ctx.update(cfg=cfg, worker=self.worker, mode=mode, rules=rules)
+        units: dict[str, set[str]] = {}
+        for line in ctx["line_rows"]:
+            if line["unit"]:
+                units.setdefault(line["sap_code"], set()).add(line["unit"])
+        if any(len(u) > 1 for u in units.values()):
+            raise AppError("UNIT_CONFLICT", "同一 SAP 的订单包装单位不一致，无法匹配尺寸", 422)
+        for sap in rules.get("products", {}):
+            if sap not in ctx["products"]:
+                raise AppError("RULE", "约束中的 SAP 不存在：" + sap, 422)
+        keys = set()
+        for r in rules.get("boxes", []):
+            k = (r["supplier"], r["box"], r["temperature"])
+            if k in keys or k[:2] not in ctx["geo_by_zone"].get(k[2], {}):
+                raise AppError("RULE", "箱型约束重复或无对应规格", 422)
+            keys.add(k)
         all_suppliers = list(ctx["suppliers"])
         if not all_suppliers:
             raise AppError("NO_SUPPLIERS", "当前没有可用报价，请先导入供应商报价", 409)
@@ -231,7 +272,11 @@ class SimulationService:
             simulation_id=uuid.uuid4().hex,
             created_at=_now(),
             parameters=SimulationParametersView(
-                suppliers=selected, default_origin_city=origin, alpha=ctx["alpha"]
+                suppliers=selected,
+                default_origin_city=origin,
+                alpha=ctx["alpha"],
+                mode=mode,
+                rules=rules,
             ),
             raw_orders=[dict(row) for row in rows],
             order_ids=order_ids,
@@ -241,7 +286,7 @@ class SimulationService:
             cfg=cfg,
             names=names,
         )
-        self._store.add(session)
+        self._store.add(session, generation)
         return self._view(session)
 
     def get(self, simulation_id: str) -> dict[str, Any]:
@@ -261,6 +306,7 @@ class SimulationService:
             self._check_revision(session, oid, expected_revision)
             work = copy.deepcopy(session.result)
             rec = self._apply(session, work, oid, segments, supplier_id)
+            self._verify_changes(session, work, oid)
             session.pending.add(oid)
             return self._adjustment_view(session, work, oid, rec, expected_revision + 1)
 
@@ -278,6 +324,7 @@ class SimulationService:
             self._check_revision(session, oid, expected_revision)
             work = copy.deepcopy(session.result)
             rec = self._apply(session, work, oid, segments, supplier_id)
+            self._verify_changes(session, work, oid)
             session.result = work
             session.revisions[oid] = expected_revision + 1
             session.pending.discard(oid)
@@ -368,6 +415,7 @@ class SimulationService:
                     "message": "红级阻断：" + str(item.get("detail") or item.get("reason") or ""),
                 }
             )
+        indexed = {unit["unit_id"]: unit for unit in session.result["units"]}
         for comparison in session.result.get("comparisons") or []:
             selected = next(
                 (
@@ -377,7 +425,25 @@ class SimulationService:
                 ),
                 None,
             )
+            if selected:
+                try:
+                    self._check_capacity(session.context, indexed, selected)
+                except AppError as exc:
+                    blockers.append(
+                        dict(code=exc.code, order_id=comparison["order_id"], message=exc.message)
+                    )
             manual = (selected or {}).get("manual_quote") or {}
+            if (
+                session.parameters.mode == "enforce_3d"
+                and (selected or {}).get("packing_status") != "FEASIBLE"
+            ):
+                blockers.append(
+                    dict(
+                        code="PACKING_INVALID",
+                        order_id=comparison["order_id"],
+                        message="三维校验未通过",
+                    )
+                )
             if not (selected and selected.get("complete")) and not manual.get("released"):
                 blockers.append(
                     {
@@ -442,6 +508,49 @@ class SimulationService:
                 409,
                 [{"row": None, "field": "expected_revision", "value": expected}],
             )
+
+    @staticmethod
+    def _check_capacity(
+        ctx: dict[str, Any], indexed: dict[str, dict[str, Any]], proposal: dict[str, Any]
+    ) -> None:
+        sid = proposal["supplier_id"]
+        for line in proposal["lines"]:
+            unit = indexed.get(line["unit_id"])
+            if unit is None:
+                raise AppError("UNIT_UNKNOWN", "未找到对应发运单元", 422)
+            geo = ctx["geo_by_zone"][unit["zone_id"]]
+            codes = {item["sap_code"] for item in unit["lines"]}
+            caps = capacities(ctx, unit, sid, geo) if len(codes) == 1 else {}
+            usable = Decimal(0)
+            capacity = 0
+            for box in line["boxes"]:
+                bid, count = box["box_id"], int(box["n"])
+                if (sid, bid) not in geo:
+                    raise AppError("BOX_UNKNOWN", "当前供应商或温区无此箱型", 422)
+                usable += geo[sid, bid]["usable_volume_l"] * count
+                capacity += count * caps.get(bid, 0)
+            if Decimal(unit["total_volume_l"]) > usable or (
+                len(codes) == 1 and unit["qty"] > capacity
+            ):
+                raise AppError(
+                    "CAPACITY_EXCEEDED", "所选箱型和箱数不足，请检查有效容积与数量上限", 422
+                )
+
+    def _verify_changes(self, session: SimulationSession, work: dict[str, Any], oid: str) -> None:
+        mode = session.parameters.mode
+        comparison = next(c for c in work["comparisons"] if c["order_id"] == oid)
+        units = [u for u in work["units"] if u["order_id"] == oid]
+        for p in comparison["proposals"]:
+            p.pop("packing_status", None)
+            if p["supplier_id"] != comparison["selected_supplier"]:
+                continue
+            self._check_capacity(session.context, {u["unit_id"]: u for u in units}, p)
+            if mode == "scalar":
+                return
+            check = verify_proposal(session.context, units, p)
+            p["packing_status"] = check["status"]
+            if mode == "enforce_3d" and check["status"] != "FEASIBLE":
+                raise AppError(check["status"], check["message"], 422)
 
     def _apply(
         self,
@@ -686,7 +795,7 @@ class SimulationService:
             tokens = B.split_zone_raw(str(raw.get("zone_raw") or ""))
             zone_id = ""
             if tokens:
-                hit = B.norm_zone_token(tokens[0], registry)
+                hit = B.norm_zone_token(zone_input(tokens[0]), registry)
                 zone_id = str(hit[0]) if hit else ""
             zone_ids.append(zone_id)
             entries.append(
@@ -799,6 +908,7 @@ class SimulationService:
         editable = bool(proposal.get("complete")) or bool(manual.get("released"))
         return {
             "supplier_id": str(proposal.get("supplier_id") or ""),
+            "packing_status": proposal.get("packing_status"),
             "supplier_name": session.names.get(str(proposal.get("supplier_id") or ""), ""),
             "complete": bool(proposal.get("complete")),
             "under_constraint": bool(proposal.get("under_constraint", True)),

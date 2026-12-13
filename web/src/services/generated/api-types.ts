@@ -16,6 +16,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/datasets/suppliers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Suppliers */
+        get: operations["suppliers_api_v1_datasets_suppliers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/datasets/temperatures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Temperatures */
+        get: operations["temperatures_api_v1_datasets_temperatures_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/datasets/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Validate */
+        post: operations["validate_api_v1_datasets_validate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/datasets/{kind}": {
         parameters: {
             query?: never;
@@ -28,6 +79,23 @@ export interface paths {
         post?: never;
         /** Clear Dataset */
         delete: operations["clear_dataset_api_v1_datasets__kind__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/datasets/{kind}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Master */
+        get: operations["export_master_api_v1_datasets__kind__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -65,6 +133,23 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/datasets/{kind}/rows/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Row */
+        patch: operations["edit_row_api_v1_datasets__kind__rows__index__patch"];
         trace?: never;
     };
     "/api/v1/health": {
@@ -130,7 +215,8 @@ export interface paths {
         put?: never;
         /** Load Sample Orders */
         post: operations["load_sample_orders_api_v1_orders_sample_post"];
-        delete?: never;
+        /** Exit Sample */
+        delete: operations["exit_sample_api_v1_orders_sample_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -145,6 +231,58 @@ export interface paths {
         };
         /** Order Template */
         get: operations["order_template_api_v1_orders_template_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/packing-jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Job Status */
+        get: operations["job_status_api_v1_packing_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        /** Cancel Job */
+        delete: operations["cancel_job_api_v1_packing_jobs__job_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/packing-jobs/{job_id}/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Job Plans */
+        get: operations["job_plans_api_v1_packing_jobs__job_id__plans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/packing-jobs/{job_id}/plans/{plan_id}/bins/{bin_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Job Bin */
+        get: operations["job_bin_api_v1_packing_jobs__job_id__plans__plan_id__bins__bin_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -307,6 +445,23 @@ export interface paths {
         patch: operations["save_adjustment_api_v1_simulations__simulation_id__orders__order_id__patch"];
         trace?: never;
     };
+    "/api/v1/simulations/{simulation_id}/orders/{order_id}/packing-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Job */
+        post: operations["start_job_api_v1_simulations__simulation_id__orders__order_id__packing_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/simulations/{simulation_id}/orders/{order_id}/preview": {
         parameters: {
             query?: never;
@@ -449,6 +604,13 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** Body_edit_row_api_v1_datasets__kind__rows__index__patch */
+        Body_edit_row_api_v1_datasets__kind__rows__index__patch: {
+            /** Before */
+            before: string[];
+            /** Values */
+            values: string[];
+        };
         /** Body_import_dataset_api_v1_datasets__kind__import_post */
         Body_import_dataset_api_v1_datasets__kind__import_post: {
             /** Files */
@@ -471,6 +633,30 @@ export interface components {
              * @default
              */
             label: string;
+        };
+        /** BoxRule */
+        BoxRule: {
+            /** Box */
+            box: string;
+            /**
+             * Max Offset Mm
+             * @default null
+             */
+            max_offset_mm: number | null;
+            /**
+             * Max Payload G
+             * @default null
+             */
+            max_payload_g: number | null;
+            /**
+             * Reserved Height Mm
+             * @default 0
+             */
+            reserved_height_mm: number;
+            /** Supplier */
+            supplier: string;
+            /** Temperature */
+            temperature: string;
         };
         /** CommitResult */
         CommitResult: {
@@ -515,7 +701,7 @@ export interface components {
          * DatasetKind
          * @enum {string}
          */
-        DatasetKind: "quotes" | "geo" | "pv" | "cap" | "zones" | "region" | "allowed_boxes" | "volume_map" | "packing";
+        DatasetKind: "quotes" | "geo" | "pv" | "cap";
         /** DatasetPreview */
         DatasetPreview: {
             /** Columns */
@@ -563,6 +749,11 @@ export interface components {
             datasets: components["schemas"]["DatasetStatus"][];
             /** Missing */
             missing: components["schemas"]["DatasetKind"][];
+            /**
+             * Sample Mode
+             * @default false
+             */
+            sample_mode: boolean;
         };
         /** ErrorDetail */
         ErrorDetail: {
@@ -933,6 +1124,15 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** PackingRules */
+        PackingRules: {
+            /** Boxes */
+            boxes?: components["schemas"]["BoxRule"][];
+            /** Products */
+            products?: {
+                [key: string]: components["schemas"]["ProductRule"];
+            };
+        };
         /** Preferences */
         Preferences: {
             /** Hidden Order Columns */
@@ -941,6 +1141,31 @@ export interface components {
         /** PreferencesResponse */
         PreferencesResponse: {
             preferences: components["schemas"]["Preferences"];
+        };
+        /** ProductRule */
+        ProductRule: {
+            /**
+             * Max Above G
+             * @default null
+             */
+            max_above_g: number | null;
+            /**
+             * Max Layers
+             * @default null
+             */
+            max_layers: number | null;
+            /**
+             * Rotations
+             * @default [
+             *       "XYZ"
+             *     ]
+             */
+            rotations: ("XYZ" | "YXZ" | "XZY" | "YZX" | "ZXY" | "ZYX")[];
+            /**
+             * Weight G
+             * @default null
+             */
+            weight_g: number | null;
         };
         /** SegmentAdjustment */
         SegmentAdjustment: {
@@ -1038,6 +1263,13 @@ export interface components {
              * @default 苏州
              */
             default_origin_city: string;
+            /**
+             * Mode
+             * @default preview_3d
+             * @enum {string}
+             */
+            mode: "scalar" | "preview_3d" | "shadow_3d" | "enforce_3d";
+            rules?: components["schemas"]["PackingRules"];
             /** Suppliers */
             suppliers: string[];
         };
@@ -1053,6 +1285,13 @@ export interface components {
              * @default 苏州
              */
             default_origin_city: string;
+            /**
+             * Mode
+             * @default preview_3d
+             * @enum {string}
+             */
+            mode: "scalar" | "preview_3d" | "shadow_3d" | "enforce_3d";
+            rules?: components["schemas"]["PackingRules"];
             /** Suppliers */
             suppliers: string[];
         };
@@ -1068,6 +1307,13 @@ export interface components {
              * @default 苏州
              */
             default_origin_city: string;
+            /**
+             * Mode
+             * @default preview_3d
+             * @enum {string}
+             */
+            mode: "scalar" | "preview_3d" | "shadow_3d" | "enforce_3d";
+            rules?: components["schemas"]["PackingRules"];
             /** Suppliers */
             suppliers: string[];
         };
@@ -1118,6 +1364,11 @@ export interface components {
              * @default false
              */
             complete: boolean;
+            /**
+             * Packing Status
+             * @default null
+             */
+            packing_status: string | null;
             /** Reasons */
             reasons?: string[];
             /** Segments */
@@ -1203,6 +1454,77 @@ export interface operations {
             };
         };
     };
+    suppliers_api_v1_datasets_suppliers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+        };
+    };
+    temperatures_api_v1_datasets_temperatures_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+        };
+    };
+    validate_api_v1_datasets_validate_post: {
+        parameters: {
+            query?: {
+                origin?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     clear_dataset_api_v1_datasets__kind__delete: {
         parameters: {
             query?: never;
@@ -1220,6 +1542,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_master_api_v1_datasets__kind__export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["schemas"]["DatasetKind"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
             };
             /** @description Validation Error */
             422: {
@@ -1269,7 +1622,9 @@ export interface operations {
     };
     preview_dataset_api_v1_datasets__kind__preview_get: {
         parameters: {
-            query?: never;
+            query?: {
+                offset?: number;
+            };
             header?: never;
             path: {
                 kind: components["schemas"]["DatasetKind"];
@@ -1286,6 +1641,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DatasetPreview"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_row_api_v1_datasets__kind__rows__index__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["schemas"]["DatasetKind"];
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Body_edit_row_api_v1_datasets__kind__rows__index__patch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -1424,6 +1813,26 @@ export interface operations {
             };
         };
     };
+    exit_sample_api_v1_orders_sample_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderListResponse"];
+                };
+            };
+        };
+    };
     order_template_api_v1_orders_template_get: {
         parameters: {
             query?: never;
@@ -1440,6 +1849,136 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    job_status_api_v1_packing_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_job_api_v1_packing_jobs__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_plans_api_v1_packing_jobs__job_id__plans_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_bin_api_v1_packing_jobs__job_id__plans__plan_id__bins__bin_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                plan_id: string;
+                bin_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1722,6 +2261,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdjustmentResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_job_api_v1_simulations__simulation_id__orders__order_id__packing_jobs_post: {
+        parameters: {
+            query: {
+                revision: number;
+                deep?: boolean;
+            };
+            header?: never;
+            path: {
+                simulation_id: string;
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
                 };
             };
             /** @description Validation Error */

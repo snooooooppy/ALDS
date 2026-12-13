@@ -10,11 +10,6 @@ from alds.bootstrap.application import create_app
 from alds.config.settings import Settings
 
 
-@pytest.fixture(autouse=True)
-def _skip_sample_seed(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ALDS_SKIP_SAMPLE_SEED", "1")
-
-
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     monkeypatch.setenv("ALDS_DATA_DIR", str(tmp_path / "state"))

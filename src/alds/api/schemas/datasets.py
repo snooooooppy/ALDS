@@ -1,4 +1,4 @@
-"""配套数据与基础字典契约。"""
+"""主数据契约。"""
 
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ class DatasetStatus(ApiModel):
 
 
 class DatasetStatusResponse(ApiModel):
+    sample_mode: bool = False
     datasets: list[DatasetStatus]
     missing: list[DatasetKind]
 

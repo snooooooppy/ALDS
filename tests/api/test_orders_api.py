@@ -33,13 +33,16 @@ def test_import_35_columns_and_update(client: TestClient) -> None:
     assert listed[0]["qty"] == changed[0]["qty"]
 
 
-def test_import_old_34_columns_splits_backup(client: TestClient) -> None:
-    response = _upload(client, "orders_34.csv", (FIXTURES / "orders_34.csv").read_bytes())
-
-    assert response.status_code == 200, response.text
-    row = response.json()["orders"][0]
-    assert row["backup_receiver"] == "张三"
-    assert row["backup_contact"] == "13800000000"
+def test_reject_merged_backup(client: TestClient) -> None:
+    text = (FIXTURES / "orders_35.csv").read_text(encoding="utf-8-sig")
+    rows = list(csv.reader(io.StringIO(text)))
+    for row in rows:
+        row[19:21] = ["backup收货人及电话" if row is rows[0] else "张三-13800000000"]
+    buffer = io.StringIO()
+    csv.writer(buffer).writerows(rows)
+    response = _upload(client, "merged.csv", buffer.getvalue().encode())
+    assert response.status_code == 422
+    assert response.json()["code"] == "ORDER_HEADERS_MISMATCH"
 
 
 def test_import_rejects_fractional_quantity(client: TestClient) -> None:

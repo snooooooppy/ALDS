@@ -10,14 +10,15 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from alds.adapters.persistence.repositories import DatasetSnapshot
-from alds.domain import adjustments as ADP
+from alds.application import master_data
+from alds.application import packing_service as packing
 from alds.domain import engine as B
+from alds.domain import master
 from alds.domain import packing as V
 from alds.domain import schema as SCH
 from alds.shared.errors import AppError
 
 Q2 = Decimal("0.01")
-REQUIRED_KINDS = ("quotes", "geo", "pv", "zones", "region", "allowed_boxes", "volume_map")
 
 
 def order_id(row: dict[str, Any]) -> str:
@@ -64,7 +65,7 @@ def build_context(
     origin: str,
     alpha: str,
 ) -> tuple[dict[str, Any], V.VolumeRuleConfig]:
-    missing = [kind for kind in REQUIRED_KINDS if kind not in datasets]
+    missing = [kind for kind in master.CORE if kind not in datasets]
     if missing:
         raise AppError(
             "DATASETS_MISSING",
@@ -84,62 +85,18 @@ def build_context(
         load_threshold_T=SCH.FIXED_T,
     )
 
-    region_dict = {row["raw_city"]: row["standard_city"] for row in _rows(datasets, "region")}
-    zone_registry = B.build_zone_registry(_rows(datasets, "zones"))
-    pv_rows = _rows(datasets, "pv")
-    geo_rows = ADP.inject_alpha(_rows(datasets, "geo"), alpha_value)
-    line_rows = orders_to_lines(order_rows)
-    cap_rows = _rows(datasets, "cap")
-
-    allowed_by_zone: dict[str, set[str]] = {}
-    for row in _rows(datasets, "allowed_boxes"):
-        allowed_by_zone.setdefault(row["zone_id"], set()).add(row["box_id"])
-    volume_map = {
-        (row["supplier_id"], row["price_zone_group_id"], row["box_id"]): row["volume_band_id"]
-        for row in _rows(datasets, "volume_map")
-    }
-    rates = _rows(datasets, "quotes")
-    suppliers = sorted({row["supplier_id"] for row in rates})
-
-    geo_index = V.build_box_geo_index(geo_rows, [])
-    pv_index = V.build_product_volume_index(pv_rows, [])
-    projection = ADP.project_cap_rows(
-        cap5=cap_rows,
-        line_rows=line_rows,
-        geo_idx=geo_index,
-        alpha=alpha_value,
-        suppliers=suppliers,
-        pv_idx=pv_index,
-        allowed_by_zone=allowed_by_zone,
-    )
-
-    for row in order_rows:
-        city = str(row.get("hospital_city", "") or "").strip()
-        if city.endswith("市") and len(city) > 2:
-            region_dict.setdefault(city, city[:-1])
-
-    ctx: dict[str, Any] = {
-        "cfg": cfg,
-        "region_dict": region_dict,
-        "zone_registry": zone_registry,
-        "pv_rows": pv_rows,
-        "geo_rows": geo_rows,
-        "line_rows": line_rows,
-        "cap_rows": projection.cap_rows,
-        "allowed_by_zone": allowed_by_zone,
-        "volume_map": volume_map,
-        "rates": rates,
-        "suppliers": suppliers,
-        "geo_index": geo_index,
-        "capacity_source_map": {
-            f"{project_id}|{box_id}": source
-            for (project_id, box_id), source in projection.source_map.items()
-        },
-        "capacity_notes": list(projection.notes),
-        "alpha": alpha_value,
-        "default_origin": origin,
-        "raw_orders": order_rows,
-    }
+    if len({datasets[k].source_file == "内置示例" for k in master.CORE}) > 1:
+        raise AppError("MIXED_SAMPLE", "请完整导入三类正式主数据，不能与示例混用", 409)
+    cfg = replace(cfg, default_origin_city=master.city(origin), engine_version="alds-3d-1")
+    data = {k: _rows(datasets, k) for k in datasets}
+    if (
+        "cap" in datasets
+        and datasets["cap"].source_file == "内置示例"
+        and datasets["quotes"].source_file != "内置示例"
+    ):
+        data.pop("cap")
+    ctx = master_data.prepare(data, orders_to_lines(order_rows), cfg, alpha_value)
+    ctx["raw_orders"] = order_rows
     return ctx, cfg
 
 
@@ -163,11 +120,26 @@ def run_scope(
             )
         mode, suppliers = "multi", sorted(set(suppliers_override))
 
-    pv = V.build_product_volume_index(ctx["pv_rows"], issues)
-    geo = V.build_box_geo_index(ctx["geo_rows"], issues)
+    pv = {}
+    for code, row in ctx["products"].items():
+        pv[code] = {
+            "sap_code": code,
+            "v": master.liters(row),
+            "unit": "",
+            "drug_name": "",
+            "volume_source": "calc",
+            "override_reason": "",
+        }
     units, excluded = V.build_ship_units_v2(
         ctx["line_rows"], pv, cfg, ctx["region_dict"], issues, ctx["zone_registry"]
     )
+    raw = {row["line_no"]: row for row in ctx["line_rows"]}
+    for unit in units:
+        unit["total_volume_l"] = sum(i["volume_l_per_unit"] * i["qty"] for i in unit["lines"])
+        for item in unit["lines"]:
+            item["volume_l"] = item["volume_l_per_unit"] * item["qty"]
+            row = raw[item["line_no"]]
+            item.update(drug_name=row["drug_name"] or item["sap_code"], unit=row["unit"])
     rate_index = B.build_rate_index(ctx["rates"], [], issues)
 
     by_order: dict[str, list[dict[str, Any]]] = {}
@@ -183,16 +155,23 @@ def run_scope(
             complete = True
             reasons: list[str] = []
             for unit in order_units:
-                caps = V.capacities_for(
-                    unit, supplier_id, ctx["cap_rows"], ctx["allowed_by_zone"], geo
-                )
+                geo = master_data.priced_boxes(ctx, unit, supplier_id, rate_index)
+                if not geo:
+                    complete = False
+                    reasons.append(f"{unit['unit_id']}:NO_ROUTE_PRICE")
+                    continue
+                caps = master_data.capacities(ctx, unit, supplier_id, geo)
                 crosscheck.extend(V.capacity_volume_crosscheck(unit, caps, supplier_id, geo, cfg))
-                plan = V.choose_boxes_with_volume(
-                    unit, caps, supplier_id, geo, cfg, issues, rejects
-                )
+                reason = "VOLUME_INFEASIBLE"
+                if ctx.get("mode") == "enforce_3d":
+                    plan, reason = packing.select_verified(ctx, unit, supplier_id, caps, geo)
+                else:
+                    plan = V.choose_boxes_with_volume(
+                        unit, caps, supplier_id, geo, cfg, issues, rejects
+                    )
                 if plan is None:
                     complete = False
-                    reasons.append(f"{unit['unit_id']}:VOLUME_INFEASIBLE")
+                    reasons.append(f"{unit['unit_id']}:{reason}")
                     continue
                 line = B.price_unit(
                     unit, plan, supplier_id, ctx["volume_map"], rate_index, cfg, issues
@@ -240,6 +219,14 @@ def run_scope(
                     "lines": lines,
                 }
             )
+        if ctx.get("mode") in ("enforce_3d", "shadow_3d"):
+            for p in proposals:
+                verified = packing.verify_proposal(ctx, order_units, p)
+                p["packing_status"] = verified["status"]
+                if ctx["mode"] == "enforce_3d" and verified["status"] != "FEASIBLE":
+                    p["complete"] = False
+                    p["total_amount"] = None
+                    p["incomplete_reasons"].append(verified["message"])
         eligible = [proposal for proposal in proposals if proposal["complete"]]
         recommended = (
             min(
@@ -274,6 +261,11 @@ def run_scope(
         "volume_map": {str(key): value for key, value in ctx["volume_map"].items()},
         "rates": ctx["rates"],
         "scope": scope,
+        "mode": ctx.get("mode"),
+        "rules": ctx.get("rules"),
+    }
+    geo = {
+        (s, f"{t}|{b}"): g for t, boxes in ctx["geo_by_zone"].items() for (s, b), g in boxes.items()
     }
     snapshot = V.freeze_snapshot_v2(cfg, inputs, rate_index, issues, pv, geo)
     return {

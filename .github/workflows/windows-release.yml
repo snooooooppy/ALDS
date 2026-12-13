@@ -23,6 +23,7 @@ jobs:
       - run: cd web && npm run test
       - run: uv run pytest
       - run: uv run python packaging/windows/build.py --skip-web-build
+      - run: uv run python packaging/windows/smoke.py build/windows/ALDS/ALDS.exe
       - uses: actions/upload-artifact@v4
         with:
           name: ALDS-windows-x64
