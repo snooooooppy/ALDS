@@ -13,6 +13,7 @@ dependencies = [
     "openpyxl>=3.1.5",
     "python-multipart>=0.0.9",
     "packingsolver==0.1.1429",
+    "xlrd>=2.0.1",
 ]
 
 [project.optional-dependencies]
@@ -22,6 +23,7 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.10",
     "types-openpyxl>=3.1",
+    "types-xlrd>=2.0",
 ]
 packaging = [
     "pyinstaller>=6.10",

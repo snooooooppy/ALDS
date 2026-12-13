@@ -70,6 +70,7 @@ class SimulationParameters(ApiModel):
 
 
 class BoxOption(ApiModel):
+    capacity: int | None = None
     box_id: Identifier
     label: str = ""
 
@@ -111,6 +112,9 @@ class SupplierProposal(ApiModel):
 
 
 class OrderResult(ApiModel):
+    hospital_name: str = ""
+    hospital_city: str = ""
+    center_id: str = ""
     draft_id: Identifier | None = None
     order_id: Identifier
     revision: int = Field(default=0, ge=0)
@@ -254,3 +258,25 @@ class ValidationResult(ApiModel):
     valid: bool
     expired: bool
     blockers: list[ValidationBlocker]
+
+
+class ShipmentSelection(ApiModel):
+    revisions: dict[str, int]
+
+
+class Reservation(ApiModel):
+    supplier: str
+    box: str
+    count: int
+
+
+class ShipmentSummary(ApiModel):
+    simulation_id: str
+    origin: str
+    destination: str
+    order_ids: list[str]
+    boxes: list[Reservation]
+    cost: CostSummary
+    saving: str
+    comparable_count: int
+    committed_at: str | None

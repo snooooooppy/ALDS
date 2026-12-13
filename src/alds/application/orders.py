@@ -16,6 +16,9 @@ from alds.shared.errors import AppError
 
 class OrderSession:
     def __init__(self, on_change: Callable[[], None] | None = None) -> None:
+        self.filename = ""
+        self.revision = 0
+        self.warnings: list[str] = []
         self._on_change = on_change
         self._rows: list[dict[str, str]] = []
         self._lock = threading.RLock()
@@ -46,13 +49,27 @@ class OrderSession:
                     422,
                     details,
                 ) from exc
-        return self.replace(rows)
+        with self._lock:
+            saved = self.replace(rows)
+            self.filename = filename
+            self.warnings = list(warnings or [])
+            return saved
 
-    def replace(self, rows: Iterable[dict[str, str]]) -> list[dict[str, str]]:
+    def snapshot(self) -> tuple[list[dict[str, str]], str, int, list[str]]:
+        with self._lock:
+            return self.rows(), self.filename, self.revision, list(self.warnings)
+
+    def replace(
+        self, rows: Iterable[dict[str, str]], revision: int | None = None
+    ) -> list[dict[str, str]]:
         materialized = [dict(row) for row in rows]
         if not materialized:
             raise AppError("ORDERS_EMPTY", "订单不能为空", 422)
         with self._lock:
+            if revision is not None and revision != self.revision:
+                raise AppError("ORDERS_CHANGED", "订单已被替换，请刷新后重新核对", 409)
+            self.revision += 1
+            self.warnings = []
             self._rows = materialized
             if self._on_change:
                 self._on_change()

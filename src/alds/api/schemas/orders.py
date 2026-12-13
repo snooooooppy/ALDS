@@ -22,10 +22,14 @@ class OrderImportResult(ApiModel):
 
 
 class OrderRowsUpdate(ApiModel):
+    revision: int | None = None
     rows: list[OrderRow] = Field(min_length=1)
 
 
 class OrderListResponse(ApiModel):
+    filename: str = ""
+    revision: int = 0
+    warnings: list[str] = Field(default_factory=list)
     rows: list[OrderRow]
 
 

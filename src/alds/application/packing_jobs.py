@@ -8,7 +8,6 @@ from uuid import uuid4
 
 from alds.application.packing_service import alternatives, verify_proposal
 from alds.config.constants import PACKING_JOB_LIMIT, PACKING_SEARCH_SECONDS
-from alds.domain.packing3d.layouts import preview_layouts
 from alds.shared.errors import AppError
 
 Row = dict[str, Any]
@@ -50,6 +49,7 @@ class PackingJobs:
                 revision=revision,
                 plans=[],
                 progress=0,
+                deep=deep,
             )
             self.jobs[jid] = job
             self.queue.submit(self._compute, job, comparison, session.result, deep)
@@ -150,11 +150,29 @@ class PackingJobs:
                 continue
             for box in plan["bins"]:
                 if box["bin_id"] == bin_id:
+                    ctx = job["session"].context
+                    request = dict(
+                        preview_bin=box,
+                        supplier=plan["supplier"],
+                        rules=ctx["rules"],
+                        revision=job["revision"],
+                        deep=job["deep"],
+                        order_id=job["oid"],
+                    )
+                    result = ctx["worker"].run(request, 30 if job["deep"] else 2, job["cancel"])
+                    self.get(jid)
                     return {
                         **box,
-                        **preview_layouts(box, plan["supplier"], job["session"].context["rules"]),
+                        **result.get(
+                            "detail",
+                            dict(
+                                recommended_mode="original",
+                                layouts={},
+                                layout_warning=result.get("message", "优化未完成"),
+                            ),
+                        ),
                         "revision": job["revision"],
-                        "schema_version": "1.0",
+                        "schema_version": "1.1",
                     }
         raise AppError("BIN_NOT_FOUND", "箱体不存在", 404)
 

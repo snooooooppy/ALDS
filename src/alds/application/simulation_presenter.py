@@ -122,6 +122,10 @@ def _order_payload(comparison: dict[str, Any], session: SimulationSession) -> di
         "revision": session.revisions.get(oid, 0),
         "draft_id": session.pending.get(oid),
         "plan_no": str(first.get("plan_id") or ""),
+        **{
+            key: str(first.get(key) or "")
+            for key in ("hospital_name", "hospital_city", "center_id")
+        },
         "applicant": str(first.get("submitter") or ""),
         "rows": _order_rows_payload(session, oid),
         "status": _status(comparison, selected),

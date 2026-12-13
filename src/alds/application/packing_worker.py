@@ -4,14 +4,17 @@ import hashlib
 import json
 import multiprocessing as mp
 from collections import OrderedDict
+from functools import partial
 from multiprocessing.connection import Connection
 from threading import Event, Lock
 from time import monotonic
 from typing import Any
 
+from alds.adapters.solvers.packingsolver_adapter import pack
 from alds.application.packing_service import failure, solve
 from alds.config.constants import PACKING_CACHE_ENTRIES, PACKING_CACHE_PLACEMENTS
 from alds.domain.packing3d.geometry import Row
+from alds.domain.packing3d.layouts import preview_layouts
 
 
 def _loop(pipe: Connection) -> None:
@@ -21,7 +24,19 @@ def _loop(pipe: Connection) -> None:
         except EOFError:
             return
         try:
-            result = solve(req, seconds)
+            if "preview_bin" in req:
+                detail = preview_layouts(
+                    req["preview_bin"],
+                    req["supplier"],
+                    req["rules"],
+                    seconds,
+                    partial(pack, low=True),
+                )
+                result = dict(
+                    status="FEASIBLE", bins=list(detail["layouts"].values()), detail=detail
+                )
+            else:
+                result = solve(req, seconds)
         except Exception as e:
             result = failure("ENGINE_ERROR", str(e)[:250])
         pipe.send(result)

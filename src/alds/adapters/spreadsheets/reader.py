@@ -119,6 +119,35 @@ def _read_xlsx(data: bytes) -> Table:
 
 def read_table(data: bytes, filename: str) -> Table:
     suffix = Path(filename).suffix.lower()
+    if suffix == ".xls":
+        import xlrd
+
+        try:
+            book = xlrd.open_workbook(file_contents=data, on_demand=True)
+            try:
+                sheet = book.sheet_by_index(0)
+                headers = _check_headers([_cell_text(v) for v in sheet.row_values(0)])
+                if sheet.nrows > MAX_DATA_ROWS + 1:
+                    raise TableReadError("数据行数超过上限")
+                rows = []
+                for i in range(1, sheet.nrows):
+                    row = tuple(
+                        _cell_text(
+                            xlrd.xldate_as_datetime(float(c.value), book.datemode)
+                            if c.ctype == xlrd.XL_CELL_DATE
+                            else c.value
+                        )
+                        for c in sheet.row(i)
+                    )
+                    if any(row):
+                        rows.append(row)
+                if not rows:
+                    raise TableReadError("文件没有数据行")
+                return Table(headers, tuple(rows))
+            finally:
+                book.release_resources()
+        except Exception as exc:
+            raise TableReadError(f"无法读取 XLS：{exc}") from exc
     if suffix == ".csv":
         return _read_csv(data)
     if suffix in {".xlsx", ".xlsm"}:

@@ -142,8 +142,11 @@ export function orderTemplateUrl(): string {
   return API_PREFIX + '/orders/template';
 }
 
-export function saveOrders(rows: OrderRow[]): Promise<OrderListResponse> {
-  return request<OrderListResponse>(API_PREFIX + '/orders', { method: 'PUT', body: { rows } });
+export function saveOrders(rows: OrderRow[], revision?: number): Promise<OrderListResponse> {
+  return request<OrderListResponse>(API_PREFIX + '/orders', {
+    method: 'PUT',
+    body: { rows, revision },
+  });
 }
 
 export function getPreferences(): Promise<PreferencesResponse> {
@@ -282,6 +285,26 @@ export const packingApi = {
   cancel: (id: string) => request<void>(jobs + id, { method: 'DELETE' }),
   status: (id: string) => request<Schemas['PackingJobStatus']>(jobs + id),
   plans: (id: string) => request<PackingPlan[]>(jobs + id + '/plans'),
-  bin: (id: string, plan: string, bin: string) =>
-    request<PackingBin>(jobs + id + '/plans/' + plan + '/bins/' + bin),
+  bin: (id: string, plan: string, bin: string, signal?: AbortSignal) =>
+    request<PackingBin>(jobs + id + '/plans/' + plan + '/bins/' + bin, {
+      signal,
+      timeoutMs: 40000,
+    }),
 };
+
+export type Shipment = Schemas['ShipmentSummary'];
+export function shipment(sid: string, orders: OrderResult[], confirm = false) {
+  return request<Shipment>(API_PREFIX + '/simulations/' + sid + '/shipment?confirm=' + confirm, {
+    method: 'POST',
+    body: { revisions: Object.fromEntries(orders.map((o) => [o.order_id, o.revision])) },
+    timeoutMs: LONG_TIMEOUT_MS,
+  });
+}
+export const reports = () => request<Shipment[]>(API_PREFIX + '/reports');
+export const reportUrl = (sid: string, kind: 'appointment' | 'simulation') =>
+  API_PREFIX + '/reports/' + sid + '/' + kind;
+export const recalculate = (sid: string, o: OrderResult) =>
+  request<AdjustmentResult>(orderPath(sid, o.order_id) + '/recalculate?revision=' + o.revision, {
+    method: 'POST',
+    timeoutMs: SIMULATION_TIMEOUT_MS,
+  });

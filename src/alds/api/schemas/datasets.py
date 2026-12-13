@@ -29,6 +29,9 @@ class DatasetStatus(ApiModel):
 
 
 class DatasetStatusResponse(ApiModel):
+    origins: list[str] = []
+    box_count: int = 0
+    sap_count: int = 0
     workspace_id: str
     temperatures: list[str]
     sample_mode: bool = False

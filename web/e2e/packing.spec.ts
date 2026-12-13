@@ -1,19 +1,23 @@
 import { expect, test } from '@playwright/test';
 test('loads a verified layout, animates it and switches supplier', async ({ page }) => {
+  const originalSuppliers: string[] = await (
+    await page.request.get('/api/v1/datasets/suppliers')
+  ).json();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
   await page.getByRole('button', { name: '载入示例' }).click();
   await expect(page.getByText('示例数据').first()).toBeVisible();
   await expect(page.getByText('已载入 64 行 / 50 票订单')).toBeVisible();
-  await page.getByRole('button', { name: /下一步.*参数设置/ }).click();
   await page.getByRole('button', { name: '退出示例' }).click();
-  await expect(page.getByText('已选 0/0 家')).toBeVisible();
+  await expect(page.getByRole('button', { name: '退出示例' })).toHaveCount(0);
+  await expect(page.getByText(`已选 ${originalSuppliers.length} 家`)).toBeVisible();
   await page.getByRole('button', { name: '载入示例' }).click();
-  await expect(page.getByText('已选 3/3 家', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
+  await page.locator('.advanced > summary').click();
   await expect(page.locator('#mode')).toHaveValue('enforce_3d');
   await expect(page.locator('#strategy')).toHaveValue('boxes');
-  await page.getByRole('button', { name: '运行分配模拟' }).click();
+  await page.getByRole('button', { name: /开始执行测算/ }).click();
   // Simulate a new build removing all previously referenced assets.
   await page.route('**/assets/*', (route) => route.fulfill({ status: 404 }));
   await page.getByRole('button', { name: '3D 预览' }).first().click({ timeout: 20000 });
@@ -30,67 +34,58 @@ test('loads a verified layout, animates it and switches supplier', async ({ page
   await expect(dialog.locator('main')).toHaveAttribute('aria-busy', 'false');
   await dialog.getByRole('button', { name: '关闭' }).click();
   await page
-    .locator('.obhead')
-    .filter({ hasText: '订单 P135' })
+    .locator('.result-table tbody')
+    .filter({ hasText: 'P135' })
     .getByRole('button', { name: '3D 预览' })
     .click();
-  const balanced = dialog.getByRole('button', { name: '居中均衡' });
-  await expect(balanced).toHaveAttribute('aria-pressed', 'true');
-  await expect(dialog.getByText('6 / 8 件')).toBeVisible();
+  const modes = dialog.getByRole('group', { name: '摆放方式' });
+  const toggle = modes.getByRole('button');
+  await expect(toggle).toHaveCount(1);
+  await expect(toggle).toHaveAccessibleName('摆放方式 1');
+  await expect(dialog.getByText('8 / 8 件').first()).toBeVisible();
+  await toggle.click();
+  await expect(toggle).toHaveAccessibleName('摆放方式 2');
   await expect(dialog.getByText('130 mm', { exact: true })).toBeVisible();
-  await expect(dialog.getByText('0.0 mm', { exact: true })).toBeVisible();
-  await dialog.getByRole('button', { name: '原始布局' }).click();
-  await expect(dialog.getByRole('button', { name: '原始布局' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  const floor = dialog.getByRole('button', { name: '优先铺底' });
-  await floor.click();
-  await expect(floor).toHaveAttribute('aria-pressed', 'true');
-  await expect(dialog.getByText('6 / 8 件')).toBeVisible();
-  await dialog.getByRole('button', { name: '空箱' }).click();
-  await balanced.click();
-  await expect(dialog.getByLabel('装箱步骤')).toHaveValue('8');
+  await dialog.getByLabel('播放方式').selectOption('layers');
+  const steps = dialog.getByLabel('装箱步骤');
+  await expect(steps).toHaveAttribute('max', '2');
+  await dialog.getByRole('button', { name: '下一步' }).click();
+  await expect(steps).toHaveValue('1');
+  await dialog.getByRole('button', { name: '播放', exact: true }).click();
+  await expect(steps).toHaveValue('2');
+  await dialog.getByLabel('分层', { exact: true }).selectOption('65');
+  await expect(dialog.getByLabel('分层', { exact: true })).toHaveValue('65');
+  await dialog.getByLabel('播放方式').selectOption('items');
+  await toggle.click();
+  await expect(steps).toHaveValue('8');
+  await expect(dialog.getByText(/智能推荐|居中均衡|分层整齐|紧凑低堆|原始布局/)).toHaveCount(0);
   await dialog.getByRole('button', { name: '关闭' }).click();
-  // Exercise both identical layouts and responses containing only original placements.
-  for (const missing of [false, true]) {
-    const pattern = '**/plans/*/bins/*';
-    await page.route(pattern, async (route) => {
-      const response = await route.fetch();
-      const json = await response.json();
-      if (missing) delete json.layouts;
-      else json.layouts = {};
-      await route.fulfill({ response, json });
-    });
-    await page
-      .locator('.obhead')
-      .filter({ hasText: '订单 P135' })
-      .getByRole('button', { name: '3D 预览' })
-      .click();
-    await expect(floor).toBeEnabled();
-    await expect(balanced).toBeEnabled();
-    await floor.click();
-    await expect(floor).toHaveAttribute('aria-pressed', 'true');
-    await balanced.click();
-    await expect(balanced).toHaveAttribute('aria-pressed', 'true');
-    if (missing) {
-      await expect(dialog.getByText('6 / 8 件')).toBeVisible();
-      await expect(dialog.getByText('0.0 mm', { exact: true })).toBeVisible();
-      await floor.click();
-      await expect(dialog.getByText('0.0 mm', { exact: true })).toHaveCount(0);
-      await dialog.getByRole('button', { name: '原始布局' }).click();
-      await expect(dialog.getByText('6 / 8 件')).toBeVisible();
-      await expect(dialog.getByText('130 mm', { exact: true })).toBeVisible();
-      await expect(dialog.getByRole('button', { name: '原始布局' })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
-    } else {
-      await expect(dialog.getByRole('status')).toContainText('当前摆放与原始布局相同');
-    }
-    await dialog.getByRole('button', { name: '关闭' }).click();
-    await page.unroute(pattern);
-  }
+
+  // P134 splits into two temperatures. Both cartons stay in the same scene.
+  await page
+    .locator('.result-table tbody')
+    .filter({ hasText: 'P134' })
+    .getByRole('button', { name: '3D 预览' })
+    .click();
+  await dialog.getByRole('button', { name: /箱组 2/ }).click();
+  await expect(dialog.locator('.pv-hud')).toBeVisible();
+  await dialog.getByRole('button', { name: '全部箱组' }).click();
+  const boxes = dialog.locator('.pv-label, .pv-flat g');
+  await expect(boxes).toHaveCount(2);
+  await expect(dialog.locator('canvas,.pv-flat svg')).toHaveCount(1);
+  await expect(steps).toHaveAttribute('max', '5');
+  await dialog.getByRole('button', { name: /第 2 箱/ }).click();
+  await expect(dialog.locator('.pv-detail-title')).toContainText('第 2 箱');
+  await expect(boxes).toHaveCount(2);
+  await toggle.click();
+  await expect(toggle).toHaveAccessibleName('摆放方式 2');
+  await expect(boxes).toHaveCount(2);
+  await dialog.getByRole('button', { name: '空箱' }).click();
+  await expect(dialog.locator('.pv-detail-title')).toContainText('第 1 箱');
+  await dialog.getByRole('button', { name: '最终布局' }).click();
+  await expect(dialog.locator('.pv-detail-title')).toContainText('第 2 箱');
+  await expect(steps).toHaveValue('5');
+  await dialog.getByRole('button', { name: '关闭' }).click();
   expect(errors).toEqual([]);
 });
 
@@ -100,8 +95,8 @@ test('preserves fields across column changes and saves the exact draft after rel
   await page.goto('/');
   await page.getByRole('button', { name: '载入示例' }).click();
   await expect(page.getByText('已载入 64 行 / 50 票订单')).toBeVisible();
-  await page.getByRole('button', { name: '在线查看 / 编辑' }).click();
-  const dialog = page.getByRole('dialog', { name: /待分析订单/ });
+  await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
+  const dialog = page.locator('.portal-page');
   const inputs = dialog.locator('tbody tr').first().locator('input');
   await inputs.nth(0).fill('test author');
   await expect(inputs.nth(1)).toHaveValue('P101');
@@ -111,20 +106,20 @@ test('preserves fields across column changes and saves the exact draft after rel
   await columns.getByRole('button', { name: '应用并记住' }).click();
   await expect(inputs.first()).toHaveValue('P101');
   await dialog.getByRole('button', { name: '保存订单' }).click();
-  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('订单已保存', { exact: true })).toBeVisible();
   const rows = await (await page.request.get('/api/v1/orders')).json();
   expect(rows.rows[0]).toMatchObject({ plan_id: 'P101', submitter: 'test author' });
-  await page.getByRole('button', { name: /下一步.*参数设置/ }).click();
-  await expect(page.getByText('已选 3/3 家', { exact: false })).toBeVisible();
+  await page.locator('.advanced > summary').click();
   await page.selectOption('#mode', 'scalar');
   await page.selectOption('#strategy', 'balanced');
   await expect(page.getByText(/整票分数越低越优/)).toBeVisible();
-  await page.getByRole('button', { name: '运行分配模拟' }).click();
-  await expect(page.locator('header .pill').filter({ hasText: '综合最优' })).toBeVisible();
+  await page.getByRole('button', { name: /开始执行测算/ }).click();
+  await expect(page.locator('header p').filter({ hasText: '综合最优' })).toBeVisible();
   const block = page.locator('#order-block-0');
   const supplier = block.locator('select').first();
   await expect(supplier).toHaveValue('中集冷云');
-  await block.locator('.obhead input').check();
+  await page.getByRole('button', { name: '批量调整' }).click();
+  await block.getByLabel(/^批量 /).check();
   await page.locator('#batchBar select').first().selectOption('华冷医药物流');
   await page
     .locator('#batchBar')
@@ -139,7 +134,8 @@ test('preserves fields across column changes and saves the exact draft after rel
   await expect(supplier).toHaveValue('中集冷云');
   await page.reload();
   await expect(supplier).toHaveValue('中集冷云');
-  await block.locator('.obhead input').check();
+  await page.getByRole('button', { name: '批量调整' }).click();
+  await block.getByLabel(/^批量 /).check();
   await page.locator('#batchBar select').first().selectOption('华冷医药物流');
   await page
     .locator('#batchBar')
@@ -216,4 +212,46 @@ test('imports handwritten supplier temperatures and refreshes the master list', 
   await quotes.getByRole('button', { name: '在线查看' }).click();
   await expect(page.getByRole('cell', { name: '-25至-15℃', exact: true })).toBeVisible();
   await expect(page.getByRole('cell', { name: '101-130', exact: true })).toBeVisible();
+});
+
+test('allows all order columns to be edited and locks the selected shipment only', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '载入示例' }).click();
+  await expect(page.getByText('已载入 64 行 / 50 票订单')).toBeVisible();
+  await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
+  await page.getByRole('button', { name: '列设置' }).click();
+  await page.getByRole('button', { name: '全显' }).click();
+  await page.getByRole('button', { name: '应用并记住' }).click();
+  const fields = page.locator('.review-table tbody tr').first().locator('input');
+  await expect(fields).toHaveCount(35);
+  for (const field of await fields.all()) await expect(field).toBeEditable();
+  await fields.first().fill('核对测试');
+  await fields.last().fill('00100');
+  await page.getByLabel('第 1 行数量', { exact: true }).fill('0');
+  await page.getByRole('button', { name: /开始执行测算/ }).click();
+  await expect(page.getByRole('alert')).toContainText('正整数');
+  await fields.nth(7).fill('10');
+  await page.getByText('← 修改始发地/供应商').click();
+  await page.getByRole('link', { name: /订单明细核对/ }).click();
+  await expect(fields.first()).toHaveValue('核对测试');
+  await expect(fields.last()).toHaveValue('00100');
+  await page.getByRole('button', { name: /开始执行测算/ }).click();
+  await page.getByLabel(/^发运 P101/).uncheck();
+  await expect(page.locator('.metrics')).toContainText('已勾选 49 / 50');
+  await page.getByRole('button', { name: /确认方案并导出/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('49 票');
+  for (const name of ['下载模拟结果 Excel', '下载预约单 Excel']) {
+    const download = page.waitForEvent('download');
+    await dialog.getByText(name).click();
+    expect(await (await download).failure()).toBeNull();
+  }
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await expect(page.locator('.metrics')).toContainText('已勾选 49 / 50');
+  await expect(page.getByLabel(/^发运 P101/)).toBeDisabled();
+  await page.locator('.dispatch-brand').click();
+  await expect(page.locator('.dispatch-batch')).toContainText('49 票');
 });

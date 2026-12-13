@@ -91,6 +91,13 @@ def test_temperature_price_geometry_and_revision(client: TestClient) -> None:
     for b in bins:
         detail = client.get(url + "/plans/1/bins/" + b["bin_id"]).json()
         assert len(detail["placements"]) == 1
+        assert detail["schema_version"] == "1.1"
+        assert {"layered", "compact", "balanced"} <= detail["layouts"].keys()
+        assert detail["recommended_mode"] in detail["layouts"]
+        for layout in detail["layouts"].values():
+            assert layout["metrics"]["layers"][0]["count"] == 1
+            assert layout["placements"][0]["rotation"] in ("XYZ", "YXZ")
+        assert client.get(url + "/plans/1/bins/" + b["bin_id"]).json() == detail
         if b["temperature"] == "15-25℃":
             assert detail["placements"][0]["rotation"] == "YXZ"
     assert (

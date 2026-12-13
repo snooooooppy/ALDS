@@ -72,7 +72,7 @@ def test_preview_floor_and_balance_preserve_original() -> None:
         ],
     )
     before = deepcopy(data)
-    result = preview_layouts(data, "S", {})
+    result = preview_layouts(data, "S", {"products": {"A": {"rotations": ["XYZ"]}}})
     assert data == before
     assert result["metrics"]["height_mm"] == 260
     centered = result["layouts"]["balanced"]
@@ -89,7 +89,7 @@ def test_preview_floor_and_balance_preserve_original() -> None:
         seen.add(row["instance_id"])
     assert len(seen) == 9
     data["inner_size_mm"] = [383] * 3
-    result = preview_layouts(data, "S", {})
+    result = preview_layouts(data, "S", {"products": {"A": {"rotations": ["XYZ"]}}})
     assert result["layouts"]["balanced"]["metrics"]["floor_count"] == 8
 
 
@@ -154,3 +154,87 @@ def test_center_repeated_items_before_rejecting_offset(monkeypatch: pytest.Monke
     assert box["placements"][0]["position_mm"] == [30, 40, 0]
     req["bins"][0]["size"] = (10001, 10000, 10000)
     assert solve(req)["status"] == "VALIDATION_FAILED"
+
+
+def test_mixed_layers_100_items_retain_ids_and_full_support() -> None:
+    """Regression for the 410 mm cold-chain carton, using only sizes and counts."""
+    from alds.domain.packing3d.layers import ROTATIONS
+    from alds.domain.packing3d.layouts import preview_layouts
+
+    sizes = [(5300, 3800, 7600), (11000, 5200, 8500)]
+    box = (41000,) * 3
+    specs = [
+        dict(size=size, qty=qty, sap_code=str(i), line=i, rotations=["XYZ"])
+        for i, (size, qty) in enumerate(zip(sizes, [80, 20], strict=True))
+    ]
+    data = solve(
+        dict(
+            bins=[dict(box_type="B", size=box, limits={}, rule={})],
+            items=specs,
+            alpha="1",
+            temperature="T",
+        )
+    )["bins"][0]
+    result = preview_layouts(data, "S", {})
+    assert result["metrics"]["height_mm"] == 304
+    assert result == preview_layouts(data, "S", {})
+    chosen = result["layouts"][result["recommended_mode"]]["metrics"]
+    assert chosen["layer_count"] <= 3 and chosen["uneven_heights"] == 0
+    assert chosen["floor_ratio"] > 0.9
+    assert chosen["height_mm"] <= 224 and chosen["offset_mm"] < 0.01
+    assert chosen["compactness"] > 0.99
+    assert all(layer["regions"] == 1 for layer in chosen["layers"])
+    assert result["layouts"]["compact"]["metrics"]["height_mm"] <= 180
+    for layout in result["layouts"].values():
+        rows = layout["placements"]
+        assert {r["instance_id"] for r in rows} == {r["instance_id"] for r in data["placements"]}
+        validated = [
+            dict(
+                type=int(r["sap_code"]),
+                rotation=r["rotation"],
+                pos=tuple(round(v * 100) for v in r["position_mm"]),
+            )
+            for r in rows
+        ]
+        assert not validate(box, [dict(s, rotations=ROTATIONS) for s in specs], validated)
+        for step, (r, p) in enumerate(zip(rows, validated, strict=True), 1):
+            assert r["step"] == step
+            assert r["supported_by"] == (
+                [rows[k]["instance_id"] for k in p["supports"]] or ["FLOOR"]
+            )
+
+
+def test_large_grid_and_prohibited_stacking() -> None:
+    from alds.domain.packing3d.layouts import preview_layouts
+
+    data: Row = dict(
+        box_type="B",
+        temperature="T",
+        inner_size_mm=[400, 400, 30],
+        metrics={},
+        placements=[
+            dict(
+                instance_id=str(i),
+                sap_code="A",
+                position_mm=[i % 40 * 10, i // 40 * 10, 0],
+                oriented_size_mm=[10, 10, 10],
+                rotation="XYZ",
+                supported_by=["FLOOR"],
+            )
+            for i in range(1100)
+        ],
+    )
+    result = preview_layouts(
+        data, "S", {"products": {"A": {"max_layers": 1, "weight_g": 1, "max_above_g": 0}}}
+    )
+    assert result["recommended_mode"] != "original"
+    assert all(v["metrics"]["floor_count"] == 1100 for v in result["layouts"].values())
+    assert preview_layouts(data, "S", {}, seconds=0)["recommended_mode"] == "original"
+
+
+def test_maximum_weight_above_checks_entire_support_chain() -> None:
+    from alds.domain.packing3d.layouts import _load_ok
+
+    rows = [dict(type=0, supports=[]), dict(type=1, supports=[0]), dict(type=2, supports=[1])]
+    assert not _load_ok(rows, [{"max_above_g": 19}, {}, {}], [10, 10, 10])
+    assert _load_ok(rows, [{"max_above_g": 20}, {}, {}], [10, 10, 10])

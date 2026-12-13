@@ -4,7 +4,6 @@ import { WorkbenchLayout } from '@/app/layouts/WorkbenchLayout';
 import { DataPreparationPage } from '@/pages/DataPreparationPage';
 import { SimulationResultsPage } from '@/pages/SimulationResultsPage';
 import { SimulationSettingsPage } from '@/pages/SimulationSettingsPage';
-import { ValidationExportPage } from '@/pages/ValidationExportPage';
 
 export const router = createBrowserRouter([
   {
@@ -14,9 +13,10 @@ export const router = createBrowserRouter([
       { index: true, element: <Navigate to="/data-preparation" replace /> },
       { path: 'master-data', element: <MasterDataPage /> },
       { path: 'data-preparation', element: <DataPreparationPage /> },
-      { path: 'simulation-settings', element: <SimulationSettingsPage /> },
+      { path: 'order-verification', element: <SimulationSettingsPage /> },
+      { path: 'simulation-settings', element: <Navigate to="/order-verification" replace /> },
       { path: 'simulation-results', element: <SimulationResultsPage /> },
-      { path: 'validation-export', element: <ValidationExportPage /> },
+      { path: 'validation-export', element: <Navigate to="/simulation-results" replace /> },
       { path: '*', element: <Navigate to="/data-preparation" replace /> },
     ],
   },

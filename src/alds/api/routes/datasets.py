@@ -28,7 +28,11 @@ def list_datasets(
     service: DatasetService = Depends(get_dataset_service),
 ) -> DatasetStatusResponse:
     statuses = service.statuses()
+    catalog = service.dispatch_catalog()
     return DatasetStatusResponse(
+        origins=catalog["quotes"],
+        box_count=len(catalog["geo"]),
+        sap_count=len(catalog["pv"]),
         workspace_id=request.state.workspace.workspace_id,
         temperatures=service.temperatures(),
         sample_mode=request.state.workspace is not request.app.state.workspaces.original,

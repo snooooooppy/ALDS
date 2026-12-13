@@ -233,6 +233,14 @@ def build_result_workbook(
     )
 
     summary_rows = CC.summary_rows(cost_summary)
+    if "saving" in cost_summary:
+        summary_rows.append(
+            [
+                "较最高价方案节省差额",
+                cost_summary["saving"],
+                f"可比价 {cost_summary['comparable_count']} 票",
+            ]
+        )
     if any((o["current"] is None) != (o["best"] is None) for o in cost_summary.get("orders", [])):
         summary_rows[4][1:] = ["不可比", "当前方案与报价基准覆盖的订单不同，不能直接比较差额"]
     elif cost_summary.get("manual_released"):

@@ -5,7 +5,9 @@ from math import gcd, prod
 from alds.domain.packing3d.geometry import Row, Size
 
 
-def pack(size: Size, items: list[Row], seconds: float) -> tuple[str, list[Row]]:
+def pack(
+    size: Size, items: list[Row], seconds: float, *, low: bool = False
+) -> tuple[str, list[Row]]:
     import packingsolver.box as ps  # type: ignore[import-untyped]
 
     # Reduce the integer grid without rounding so common mm inputs stay small.
@@ -14,7 +16,7 @@ def pack(size: Size, items: list[Row], seconds: float) -> tuple[str, list[Row]]:
     if prod(grid) > 2**63 - 1:
         return "INVALID_INPUT", []
     builder = ps.InstanceBuilder()
-    builder.set_objective(ps.Objective.BinPacking)
+    builder.set_objective(ps.Objective.OpenDimensionZ if low else ps.Objective.BinPacking)
     builder.add_bin_type(*grid, copies=1)
     weighted = all(i.get("weight_g") for i in items)
     if weighted:

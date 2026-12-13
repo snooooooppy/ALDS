@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ORDER_COLUMNS } from '@/config/orderColumns';
+import { defaultHidden } from './review';
 import { Modal } from '@/shared/components/Modal';
 
 type ColumnSettingsDialogProps = {
@@ -25,7 +26,7 @@ export function ColumnSettingsDialog({ hidden, onClose, onSave }: ColumnSettings
 
   return (
     <Modal
-      title="列显隐设置（默认全显）"
+      title="列显隐设置"
       onClose={onClose}
       footer={
         <button type="button" className="btn primary" onClick={() => onSave(Array.from(current))}>
@@ -38,12 +39,8 @@ export function ColumnSettingsDialog({ hidden, onClose, onSave }: ColumnSettings
         <button type="button" className="btn sm" onClick={() => setCurrent(new Set())}>
           全显
         </button>
-        <button
-          type="button"
-          className="btn sm"
-          onClick={() => setCurrent(new Set(ORDER_COLUMNS.map((column) => column.key)))}
-        >
-          全隐
+        <button type="button" className="btn sm" onClick={() => setCurrent(new Set(defaultHidden))}>
+          核心字段
         </button>
         <span className="muted">共 {ORDER_COLUMNS.length} 列</span>
       </div>

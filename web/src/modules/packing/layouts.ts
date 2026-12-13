@@ -1,38 +1,49 @@
-import type { Bin, Item } from './Scene';
+import type { Bin } from './Scene';
 
-export const modes = { balanced: '居中均衡', floor: '优先铺底', original: '原始布局' };
-export type Mode = keyof typeof modes;
+export type Mode = 'compact' | 'original';
+export const modes = { compact: '摆放方式 1', original: '摆放方式 2' };
 
-export function selectLayout(bin: Bin, mode: Mode) {
-  const large = bin.placements.length > 1000;
-  if (!bin.layouts || large)
-    return {
-      bin,
-      mode: 'original' as const,
-      notice: large
-        ? '单箱超过 1000 件，仅显示原始布局。'
-        : '当前箱有额外约束，服务未返回可验证的备选布局。',
-    };
-  // The server omits redundant coordinates. Centering starts from the best floor layout.
-  const variant =
-    mode === 'original'
-      ? undefined
-      : (bin.layouts[mode] ?? (mode === 'balanced' ? bin.layouts.floor : undefined));
-  const displayed = variant
-    ? { ...bin, placements: variant.placements, metrics: { ...bin.metrics, ...variant.metrics } }
-    : { ...bin };
-  const sameAs = (other: Item[]) =>
-    displayed.placements.every(
-      (item, i) =>
-        item.instance_id === other[i].instance_id &&
-        item.rotation === other[i].rotation &&
-        item.position_mm.every((v, d) => v === other[i].position_mm[d]),
-    );
-  const note =
-    mode !== 'original' && sameAs(bin.placements)
-      ? '当前摆放与原始布局相同。'
-      : mode === 'balanced' && bin.layouts.floor && sameAs(bin.layouts.floor.placements)
-        ? '当前摆放与优先铺底相同。'
+export function selectLayout(source: Bin[], preference: Mode) {
+  const missing = source.filter((b) => !b.layouts?.compact || b.layout_warning);
+  const canToggle = missing.length < source.length;
+  const mode = canToggle ? preference : 'original';
+  const bins = source.map((b) => {
+    const v = b.layouts?.compact;
+    return v && !b.layout_warning && mode === 'compact'
+      ? { ...b, placements: v.placements, metrics: { ...b.metrics, ...v.metrics } }
+      : b;
+  });
+  const same = source.every((b) =>
+    b.layouts?.compact?.placements.every((p, i) => {
+      const orig = b.placements[i];
+      return (
+        orig?.instance_id === p.instance_id &&
+        orig.rotation === p.rotation &&
+        orig.position_mm.every((v, d) => v === p.position_mm[d])
+      );
+    }),
+  );
+  const notice = !canToggle
+    ? '未取得方式 1 的有效布局，当前显示方式 2。'
+    : missing.length && mode === 'compact'
+      ? '第 ' + missing.map((b) => source.indexOf(b) + 1).join('、') + ' 箱暂用方式 2。'
+      : same
+        ? '两种方式的摆放结果相同。'
         : '';
-  return { bin: displayed, mode, notice: note };
+  return { bins, mode, notice, canToggle };
+}
+
+// Each bin retains its own coordinates, step numbers and support graph.
+export function timeline(bins: Bin[]) {
+  const starts: number[] = [];
+  const stops = [0];
+  const items = bins.flatMap((bin, box) => {
+    const start = stops[stops.length - 1];
+    starts.push(start);
+    return bin.placements.map((item, i) => {
+      if (item.position_mm[2] !== bin.placements[i + 1]?.position_mm[2]) stops.push(start + i + 1);
+      return { ...item, box };
+    });
+  });
+  return { starts, stops, items };
 }

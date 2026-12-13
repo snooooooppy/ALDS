@@ -27,7 +27,18 @@ class PackingPlacement(TypedDict):
     supported_by: list[str]
 
 
+class LayerSummary(TypedDict):
+    z_mm: float
+    count: int
+    coverage: float
+    regions: int
+
+
 class LayoutMetrics(TypedDict, total=False):
+    layers: list[LayerSummary]
+    layer_count: int
+    compactness: float
+    uneven_heights: int
     floor_count: int
     floor_ratio: float
     height_mm: float
@@ -45,6 +56,7 @@ class PackingMetrics(LayoutMetrics):
 
 
 class PackingLayout(TypedDict):
+    layout_source: NotRequired[str]
     placements: list[PackingPlacement]
     metrics: LayoutMetrics
 
@@ -62,6 +74,9 @@ class PackingBinSummary(TypedDict):
 
 
 class PackingBinDetail(PackingBinSummary):
+    recommended_mode: NotRequired[str]
+    layout_source: NotRequired[str]
+    layout_warning: NotRequired[str]
     placements: list[PackingPlacement]
     layouts: NotRequired[dict[str, PackingLayout]]
     revision: int

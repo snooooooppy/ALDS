@@ -164,7 +164,7 @@ export function DatasetCard({
   };
 
   return (
-    <div className="dcard">
+    <div className="dcard" id={status.kind}>
       <h3>
         {status.label} <span className={`badge${isSample ? ' blue' : ''}`}>{badge}</span>
       </h3>

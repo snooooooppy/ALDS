@@ -39,7 +39,9 @@ describe('DataPreparationPage', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole('heading', { name: '数据准备' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: '新建发运装箱与比价决策' }),
+    ).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText('加载中…')).not.toBeInTheDocument());
   });
 });

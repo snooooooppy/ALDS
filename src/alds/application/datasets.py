@@ -319,6 +319,15 @@ class DatasetService:
                 )
             seen[key] = index
 
+    def dispatch_catalog(self) -> dict[str, list[str]]:
+        data = self._repository.latest_many(["quotes", "geo", "pv"])
+        return {
+            kind: sorted({row[key] for row in data[kind].rows if row.get(key)})
+            if kind in data
+            else []
+            for kind, key in (("quotes", "origin_city"), ("geo", "box_id"), ("pv", "sap_code"))
+        }
+
     def suppliers(self) -> list[str]:
         snapshot = self._repository.latest("quotes")
         return sorted({r["supplier_id"] for r in snapshot.rows}) if snapshot else []

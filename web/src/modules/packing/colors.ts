@@ -1,15 +1,20 @@
 const palette = [
-  '#247bad',
+  '#15bee8',
   '#d48239',
   '#28a48f',
-  '#7967bb',
+  '#a78bfa',
   '#bf537a',
-  '#657f39',
-  '#4487da',
-  '#9c694a',
+  '#a3cf4e',
+  '#38bdf8',
+  '#f59e0b',
 ];
-export function tint(s: string) {
-  return palette[
-    Array.from(s).reduce((h, c) => (31 * h + c.charCodeAt(0)) >>> 0, 0) % palette.length
-  ];
+// Assign one stable color per SAP across all groups, even when hashes would collide.
+export function materialColors(codes: string[]) {
+  const ordered = [...new Set(codes)];
+  return new Map(
+    ordered.map((code, i) => [
+      code,
+      palette[i] ?? 'hsl(' + Math.round((i * 137.508) % 360) + ',76%,57%)',
+    ]),
+  );
 }

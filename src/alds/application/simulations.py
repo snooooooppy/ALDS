@@ -12,6 +12,7 @@ from alds.adapters.spreadsheets.workbooks import (
     build_result_workbook,
 )
 from alds.application import simulation_presenter as presenter
+from alds.application.dispatch import ReportArchive, shipment, totals
 from alds.application.master_data import order_gaps
 from alds.application.orders import OrderSession
 from alds.application.packing_jobs import PackingJobs
@@ -69,6 +70,7 @@ class SimulationService:
         datasets: DatasetRepository,
         orders: OrderSession,
     ) -> None:
+        self.archive = ReportArchive()
         self.worker = Worker()
         self.jobs = PackingJobs()
         self._store = store
@@ -373,6 +375,54 @@ class SimulationService:
             "cost_summary": presenter.cost(session.result, session.order_ids),
         }
 
+    def shipment_summary(
+        self, sid: str, revisions: dict[str, int], confirm: bool
+    ) -> dict[str, Any]:
+        session = self._store.get(sid)
+        with session.lock:
+            if session.shipment_ids is not None:
+                for report in self.archive.recent():
+                    if report["simulation_id"] == sid:
+                        return report
+                raise AppError("REPORT_MISSING", "报表已过期", 404)
+            self._ensure_active(session)
+            batch = shipment(session, revisions)
+            summary = totals(batch)
+            if confirm:
+                summary["committed_at"] = _now()
+                self.archive.confirm(session, batch, summary)
+                session.shipment_ids = batch.order_ids
+                session.committed = True
+                session.committed_at = summary["committed_at"]
+            return summary
+
+    def recalculate(self, sid: str, oid: str, revision: int) -> dict[str, Any]:
+        session = self._store.get(sid)
+        with session.lock:
+            self._ensure_active(session)
+            self._check_revision(session, oid, revision, None)
+            if oid not in session.rows_by_order:
+                raise AppError("ORDER_UNKNOWN", "订单不存在", 404)
+            from copy import copy
+
+            isolated = copy(self)
+            isolated._store = SimulationStore()
+            view = isolated.create(session.parameters.payload(), session.rows_by_order[oid])
+            fresh = isolated._store.get(view["simulation_id"])
+            if not fresh.result["comparisons"] or not view["orders"][0]["status"]["complete"]:
+                raise AppError("NO_PLAN", "未找到可用方案", 422)
+            work = order_workspace(session.result, oid)
+            SavedOrder.capture(fresh.result, oid).restore(work)
+            for key in ("rejects", "excluded"):
+                work[key] = [
+                    r for r in work.get(key, []) if r.get("order_id") != oid
+                ] + fresh.result.get(key, [])
+            self._ensure_active(session)
+            session.result = work
+            session.revisions[oid] = revision + 1
+            session.saved_at[oid] = _now()
+            return presenter.adjustment_view(session, work, oid, None, revision + 1)
+
     def validate(self, simulation_id: str) -> dict[str, Any]:
         session = self._store.get(simulation_id)
         with session.lock:
@@ -397,8 +447,13 @@ class SimulationService:
 
     def export(self, simulation_id: str, kind: str) -> tuple[str, bytes]:
         session = self._store.get(simulation_id)
-        self._ensure_active(session)
         with session.lock:
+            if session.shipment_ids is not None:
+                return (
+                    "预约单.xlsx" if kind == "appointment" else "模拟结果.xlsx",
+                    self.archive.download(simulation_id, kind),
+                )
+            self._ensure_active(session)
             if not session.committed:
                 raise AppError("SIMULATION_NOT_COMMITTED", "请先提交方案后再导出", 409)
             validation = validate_session(session)
@@ -420,6 +475,8 @@ class SimulationService:
             return f"模拟结果_{session.simulation_id[:8]}.xlsx", data
 
     def _ensure_active(self, session: SimulationSession) -> None:
+        if session.shipment_ids is not None:
+            raise AppError("LOCKED", "方案已锁定，请重新测算", 409)
         if session.expired:
             raise AppError("SIMULATION_EXPIRED", "参数或数据已变化，请重新模拟", 409)
 

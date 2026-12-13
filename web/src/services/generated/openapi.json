@@ -417,6 +417,18 @@
             "title": "Box Id",
             "type": "string"
           },
+          "capacity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Capacity"
+          },
           "label": {
             "default": "",
             "title": "Label",
@@ -731,6 +743,11 @@
       "DatasetStatusResponse": {
         "additionalProperties": false,
         "properties": {
+          "box_count": {
+            "default": 0,
+            "title": "Box Count",
+            "type": "integer"
+          },
           "datasets": {
             "items": {
               "$ref": "#/components/schemas/DatasetStatus"
@@ -745,10 +762,23 @@
             "title": "Missing",
             "type": "array"
           },
+          "origins": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Origins",
+            "type": "array"
+          },
           "sample_mode": {
             "default": false,
             "title": "Sample Mode",
             "type": "boolean"
+          },
+          "sap_count": {
+            "default": 0,
+            "title": "Sap Count",
+            "type": "integer"
           },
           "temperatures": {
             "items": {
@@ -943,6 +973,34 @@
         "title": "ImportResult",
         "type": "object"
       },
+      "LayerSummary": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "coverage": {
+            "title": "Coverage",
+            "type": "number"
+          },
+          "regions": {
+            "title": "Regions",
+            "type": "integer"
+          },
+          "z_mm": {
+            "title": "Z Mm",
+            "type": "number"
+          }
+        },
+        "required": [
+          "z_mm",
+          "count",
+          "coverage",
+          "regions"
+        ],
+        "title": "LayerSummary",
+        "type": "object"
+      },
       "LayoutMetrics": {
         "properties": {
           "center_height_mm": {
@@ -966,6 +1024,10 @@
             "title": "Center Of Gravity Mm",
             "type": "array"
           },
+          "compactness": {
+            "title": "Compactness",
+            "type": "number"
+          },
           "floor_count": {
             "title": "Floor Count",
             "type": "integer"
@@ -978,9 +1040,24 @@
             "title": "Height Mm",
             "type": "number"
           },
+          "layer_count": {
+            "title": "Layer Count",
+            "type": "integer"
+          },
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/LayerSummary"
+            },
+            "title": "Layers",
+            "type": "array"
+          },
           "offset_mm": {
             "title": "Offset Mm",
             "type": "number"
+          },
+          "uneven_heights": {
+            "title": "Uneven Heights",
+            "type": "integer"
           }
         },
         "title": "LayoutMetrics",
@@ -1171,11 +1248,28 @@
       "OrderListResponse": {
         "additionalProperties": false,
         "properties": {
+          "filename": {
+            "default": "",
+            "title": "Filename",
+            "type": "string"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/OrderRow"
             },
             "title": "Rows",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
             "type": "array"
           }
         },
@@ -1219,6 +1313,11 @@
             "title": "Applicant",
             "type": "string"
           },
+          "center_id": {
+            "default": "",
+            "title": "Center Id",
+            "type": "string"
+          },
           "current_amount": {
             "anyOf": [
               {
@@ -1245,6 +1344,16 @@
             ],
             "default": null,
             "title": "Draft Id"
+          },
+          "hospital_city": {
+            "default": "",
+            "title": "Hospital City",
+            "type": "string"
+          },
+          "hospital_name": {
+            "default": "",
+            "title": "Hospital Name",
+            "type": "string"
           },
           "order_id": {
             "maxLength": 128,
@@ -1515,6 +1624,18 @@
       "OrderRowsUpdate": {
         "additionalProperties": false,
         "properties": {
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Revision"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/OrderRow"
@@ -1600,6 +1721,14 @@
             "title": "Inner Size Mm",
             "type": "array"
           },
+          "layout_source": {
+            "title": "Layout Source",
+            "type": "string"
+          },
+          "layout_warning": {
+            "title": "Layout Warning",
+            "type": "string"
+          },
           "layouts": {
             "additionalProperties": {
               "$ref": "#/components/schemas/PackingLayout"
@@ -1616,6 +1745,10 @@
             },
             "title": "Placements",
             "type": "array"
+          },
+          "recommended_mode": {
+            "title": "Recommended Mode",
+            "type": "string"
           },
           "revision": {
             "title": "Revision",
@@ -1810,6 +1943,10 @@
       },
       "PackingLayout": {
         "properties": {
+          "layout_source": {
+            "title": "Layout Source",
+            "type": "string"
+          },
           "metrics": {
             "$ref": "#/components/schemas/LayoutMetrics"
           },
@@ -1851,6 +1988,10 @@
             "title": "Center Of Gravity Mm",
             "type": "array"
           },
+          "compactness": {
+            "title": "Compactness",
+            "type": "number"
+          },
           "effective_utilization": {
             "title": "Effective Utilization",
             "type": "number"
@@ -1871,6 +2012,17 @@
             "title": "Height Mm",
             "type": "number"
           },
+          "layer_count": {
+            "title": "Layer Count",
+            "type": "integer"
+          },
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/LayerSummary"
+            },
+            "title": "Layers",
+            "type": "array"
+          },
           "offset_mm": {
             "title": "Offset Mm",
             "type": "number"
@@ -1885,6 +2037,10 @@
           },
           "packed_weight_g": {
             "title": "Packed Weight G",
+            "type": "integer"
+          },
+          "uneven_heights": {
+            "title": "Uneven Heights",
             "type": "integer"
           }
         },
@@ -2140,6 +2296,30 @@
         "title": "ProductRule",
         "type": "object"
       },
+      "Reservation": {
+        "additionalProperties": false,
+        "properties": {
+          "box": {
+            "title": "Box",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "supplier": {
+            "title": "Supplier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "supplier",
+          "box",
+          "count"
+        ],
+        "title": "Reservation",
+        "type": "object"
+      },
       "SegmentAdjustment": {
         "additionalProperties": false,
         "properties": {
@@ -2335,6 +2515,89 @@
           "token"
         ],
         "title": "SessionResponse",
+        "type": "object"
+      },
+      "ShipmentSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "revisions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Revisions",
+            "type": "object"
+          }
+        },
+        "required": [
+          "revisions"
+        ],
+        "title": "ShipmentSelection",
+        "type": "object"
+      },
+      "ShipmentSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "boxes": {
+            "items": {
+              "$ref": "#/components/schemas/Reservation"
+            },
+            "title": "Boxes",
+            "type": "array"
+          },
+          "committed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Committed At"
+          },
+          "comparable_count": {
+            "title": "Comparable Count",
+            "type": "integer"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/CostSummary"
+          },
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          },
+          "order_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Order Ids",
+            "type": "array"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "saving": {
+            "title": "Saving",
+            "type": "string"
+          },
+          "simulation_id": {
+            "title": "Simulation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "simulation_id",
+          "origin",
+          "destination",
+          "order_ids",
+          "boxes",
+          "cost",
+          "saving",
+          "comparable_count",
+          "committed_at"
+        ],
+        "title": "ShipmentSummary",
         "type": "object"
       },
       "ShutdownResponse": {
@@ -3724,6 +3987,79 @@
         ]
       }
     },
+    "/api/v1/reports": {
+      "get": {
+        "operationId": "recent_reports_api_v1_reports_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ShipmentSummary"
+                  },
+                  "title": "Response Recent Reports Api V1 Reports Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Recent Reports",
+        "tags": [
+          "simulations"
+        ]
+      }
+    },
+    "/api/v1/reports/{simulation_id}/{kind}": {
+      "get": {
+        "operationId": "download_report_api_v1_reports__simulation_id___kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "simulation_id",
+            "required": true,
+            "schema": {
+              "title": "Simulation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ExportKind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Report",
+        "tags": [
+          "simulations"
+        ]
+      }
+    },
     "/api/v1/session": {
       "get": {
         "operationId": "get_session_api_v1_session_get",
@@ -4239,6 +4575,128 @@
           }
         },
         "summary": "Preview Adjustment",
+        "tags": [
+          "simulations"
+        ]
+      }
+    },
+    "/api/v1/simulations/{simulation_id}/orders/{order_id}/recalculate": {
+      "post": {
+        "operationId": "recalculate_api_v1_simulations__simulation_id__orders__order_id__recalculate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "simulation_id",
+            "required": true,
+            "schema": {
+              "title": "Simulation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "title": "Revision",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recalculate",
+        "tags": [
+          "simulations"
+        ]
+      }
+    },
+    "/api/v1/simulations/{simulation_id}/shipment": {
+      "post": {
+        "operationId": "shipment_summary_api_v1_simulations__simulation_id__shipment_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "simulation_id",
+            "required": true,
+            "schema": {
+              "title": "Simulation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confirm",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Confirm",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShipmentSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShipmentSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Shipment Summary",
         "tags": [
           "simulations"
         ]

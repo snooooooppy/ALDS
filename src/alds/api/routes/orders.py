@@ -52,7 +52,8 @@ def load_sample_orders(request: Request) -> OrderImportResult:
 
 @router.delete("/orders/sample", response_model=OrderListResponse)
 def exit_sample(request: Request) -> OrderListResponse:
-    return OrderListResponse(rows=_to_models(request.app.state.workspaces.switch(False)))
+    request.app.state.workspaces.switch(False)
+    return list_orders(request.app.state.workspaces.original.orders)
 
 
 @router.post("/orders/import", response_model=OrderImportResult)
@@ -67,7 +68,10 @@ async def import_orders(
 
 @router.get("/orders", response_model=OrderListResponse)
 def list_orders(session: OrderSession = Depends(get_order_session)) -> OrderListResponse:
-    return OrderListResponse(rows=_to_models(session.rows()))
+    rows, filename, revision, warnings = session.snapshot()
+    return OrderListResponse(
+        rows=_to_models(rows), filename=filename, revision=revision, warnings=warnings
+    )
 
 
 @router.put("/orders", response_model=OrderListResponse)
@@ -76,4 +80,5 @@ def update_orders(
     session: OrderSession = Depends(get_order_session),
 ) -> OrderListResponse:
     rows = [{key: str(value) for key, value in row.model_dump().items()} for row in payload.rows]
-    return OrderListResponse(rows=_to_models(session.replace(rows)))
+    session.replace(rows, payload.revision)
+    return list_orders(session)

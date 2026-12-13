@@ -328,6 +328,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recent Reports */
+        get: operations["recent_reports_api_v1_reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{simulation_id}/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Report */
+        get: operations["download_report_api_v1_reports__simulation_id___kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -509,6 +543,40 @@ export interface paths {
         put?: never;
         /** Preview Adjustment */
         post: operations["preview_adjustment_api_v1_simulations__simulation_id__orders__order_id__preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/simulations/{simulation_id}/orders/{order_id}/recalculate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recalculate */
+        post: operations["recalculate_api_v1_simulations__simulation_id__orders__order_id__recalculate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/simulations/{simulation_id}/shipment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Shipment Summary */
+        post: operations["shipment_summary_api_v1_simulations__simulation_id__shipment_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -698,6 +766,11 @@ export interface components {
             /** Box Id */
             box_id: string;
             /**
+             * Capacity
+             * @default null
+             */
+            capacity: number | null;
+            /**
              * Label
              * @default
              */
@@ -822,15 +895,30 @@ export interface components {
         };
         /** DatasetStatusResponse */
         DatasetStatusResponse: {
+            /**
+             * Box Count
+             * @default 0
+             */
+            box_count: number;
             /** Datasets */
             datasets: components["schemas"]["DatasetStatus"][];
             /** Missing */
             missing: components["schemas"]["DatasetKind"][];
             /**
+             * Origins
+             * @default []
+             */
+            origins: string[];
+            /**
              * Sample Mode
              * @default false
              */
             sample_mode: boolean;
+            /**
+             * Sap Count
+             * @default 0
+             */
+            sap_count: number;
             /** Temperatures */
             temperatures: string[];
             /** Workspace Id */
@@ -908,6 +996,17 @@ export interface components {
             /** Warnings */
             warnings?: string[];
         };
+        /** LayerSummary */
+        LayerSummary: {
+            /** Count */
+            count: number;
+            /** Coverage */
+            coverage: number;
+            /** Regions */
+            regions: number;
+            /** Z Mm */
+            z_mm: number;
+        };
         /** LayoutMetrics */
         LayoutMetrics: {
             /** Center Height Mm */
@@ -918,14 +1017,22 @@ export interface components {
                 number,
                 number
             ];
+            /** Compactness */
+            compactness?: number;
             /** Floor Count */
             floor_count?: number;
             /** Floor Ratio */
             floor_ratio?: number;
             /** Height Mm */
             height_mm?: number;
+            /** Layer Count */
+            layer_count?: number;
+            /** Layers */
+            layers?: components["schemas"]["LayerSummary"][];
             /** Offset Mm */
             offset_mm?: number;
+            /** Uneven Heights */
+            uneven_heights?: number;
         };
         /** OrderCost */
         OrderCost: {
@@ -1010,8 +1117,20 @@ export interface components {
         };
         /** OrderListResponse */
         OrderListResponse: {
+            /**
+             * Filename
+             * @default
+             */
+            filename: string;
+            /**
+             * Revision
+             * @default 0
+             */
+            revision: number;
             /** Rows */
             rows: components["schemas"]["OrderRow"][];
+            /** Warnings */
+            warnings?: string[];
         };
         /**
          * OrderPatch
@@ -1031,6 +1150,11 @@ export interface components {
              */
             applicant: string;
             /**
+             * Center Id
+             * @default
+             */
+            center_id: string;
+            /**
              * Current Amount
              * @default null
              */
@@ -1040,6 +1164,16 @@ export interface components {
              * @default null
              */
             draft_id: string | null;
+            /**
+             * Hospital City
+             * @default
+             */
+            hospital_city: string;
+            /**
+             * Hospital Name
+             * @default
+             */
+            hospital_name: string;
             /** Order Id */
             order_id: string;
             /**
@@ -1218,6 +1352,11 @@ export interface components {
         };
         /** OrderRowsUpdate */
         OrderRowsUpdate: {
+            /**
+             * Revision
+             * @default null
+             */
+            revision: number | null;
             /** Rows */
             rows: components["schemas"]["OrderRow"][];
         };
@@ -1258,6 +1397,10 @@ export interface components {
                 number,
                 number
             ];
+            /** Layout Source */
+            layout_source?: string;
+            /** Layout Warning */
+            layout_warning?: string;
             /** Layouts */
             layouts?: {
                 [key: string]: components["schemas"]["PackingLayout"];
@@ -1265,6 +1408,8 @@ export interface components {
             metrics: components["schemas"]["PackingMetrics"];
             /** Placements */
             placements: components["schemas"]["PackingPlacement"][];
+            /** Recommended Mode */
+            recommended_mode?: string;
             /** Revision */
             revision: number;
             /** Schema Version */
@@ -1327,6 +1472,8 @@ export interface components {
         };
         /** PackingLayout */
         PackingLayout: {
+            /** Layout Source */
+            layout_source?: string;
             metrics: components["schemas"]["LayoutMetrics"];
             /** Placements */
             placements: components["schemas"]["PackingPlacement"][];
@@ -1341,6 +1488,8 @@ export interface components {
                 number,
                 number
             ];
+            /** Compactness */
+            compactness?: number;
             /** Effective Utilization */
             effective_utilization: number;
             /** Floor Count */
@@ -1351,6 +1500,10 @@ export interface components {
             geometric_utilization: number;
             /** Height Mm */
             height_mm?: number;
+            /** Layer Count */
+            layer_count?: number;
+            /** Layers */
+            layers?: components["schemas"]["LayerSummary"][];
             /** Offset Mm */
             offset_mm?: number;
             /** Packed Count */
@@ -1359,6 +1512,8 @@ export interface components {
             packed_volume_l: number;
             /** Packed Weight G */
             packed_weight_g?: number;
+            /** Uneven Heights */
+            uneven_heights?: number;
         };
         /** PackingPlacement */
         PackingPlacement: {
@@ -1447,6 +1602,15 @@ export interface components {
              */
             weight_g: number | null;
         };
+        /** Reservation */
+        Reservation: {
+            /** Box */
+            box: string;
+            /** Count */
+            count: number;
+            /** Supplier */
+            supplier: string;
+        };
         /** SegmentAdjustment */
         SegmentAdjustment: {
             /**
@@ -1530,6 +1694,33 @@ export interface components {
         SessionResponse: {
             /** Token */
             token: string;
+        };
+        /** ShipmentSelection */
+        ShipmentSelection: {
+            /** Revisions */
+            revisions: {
+                [key: string]: number;
+            };
+        };
+        /** ShipmentSummary */
+        ShipmentSummary: {
+            /** Boxes */
+            boxes: components["schemas"]["Reservation"][];
+            /** Committed At */
+            committed_at: string | null;
+            /** Comparable Count */
+            comparable_count: number;
+            cost: components["schemas"]["CostSummary"];
+            /** Destination */
+            destination: string;
+            /** Order Ids */
+            order_ids: string[];
+            /** Origin */
+            origin: string;
+            /** Saving */
+            saving: string;
+            /** Simulation Id */
+            simulation_id: string;
         };
         /** ShutdownResponse */
         ShutdownResponse: {
@@ -2437,6 +2628,58 @@ export interface operations {
             };
         };
     };
+    recent_reports_api_v1_reports_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShipmentSummary"][];
+                };
+            };
+        };
+    };
+    download_report_api_v1_reports__simulation_id___kind__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                simulation_id: string;
+                kind: components["schemas"]["ExportKind"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_session_api_v1_session_get: {
         parameters: {
             query?: never;
@@ -2769,6 +3012,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdjustmentResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recalculate_api_v1_simulations__simulation_id__orders__order_id__recalculate_post: {
+        parameters: {
+            query: {
+                revision: number;
+            };
+            header?: never;
+            path: {
+                simulation_id: string;
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdjustmentResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    shipment_summary_api_v1_simulations__simulation_id__shipment_post: {
+        parameters: {
+            query?: {
+                confirm?: boolean;
+            };
+            header?: never;
+            path: {
+                simulation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShipmentSelection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShipmentSummary"];
                 };
             };
             /** @description Validation Error */

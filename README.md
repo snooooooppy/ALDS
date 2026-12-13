@@ -4,6 +4,8 @@
 
 > 仓库内全部为模拟测试数据，不代表任何真实报价、订单或供应商价格。
 
+查看 [ALDS 产品功能总览](docs/product-guide.md)，或下载 [PDF 版](docs/ALDS-product-guide.pdf)。
+
 ## 目录
 
 | 路径 | 说明 |

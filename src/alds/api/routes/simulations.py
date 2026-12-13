@@ -25,6 +25,8 @@ from alds.api.schemas.simulations import (
     BatchResult,
     CommitResult,
     DiscardRequest,
+    ShipmentSelection,
+    ShipmentSummary,
     SimulationRequest,
     SimulationResponse,
     ValidationResult,
@@ -39,7 +41,13 @@ def create_simulation(
     payload: SimulationRequest,
     service: SimulationService = Depends(get_simulation_service),
 ) -> SimulationResponse:
-    view = service.create(payload.parameters.model_dump())
+    parameters = payload.parameters.model_dump()
+    # Preserve the difference between an explicit direction lock and a weight-only rule.
+    # The billable solver still defaults to XYZ, while previews try all axes.
+    for sap, product in payload.parameters.rules.products.items():
+        if "rotations" not in product.model_fields_set:
+            parameters["rules"]["products"][sap].pop("rotations", None)
+    view = service.create(parameters)
     return SimulationResponse.model_validate(view)
 
 
@@ -189,3 +197,46 @@ def job_bin(
     service: SimulationService = Depends(get_simulation_service),
 ) -> dict[str, Any]:
     return service.jobs.bin_detail(job_id, plan_id, bin_id)
+
+
+@router.post("/simulations/{simulation_id}/shipment")
+def shipment_summary(
+    simulation_id: str,
+    payload: ShipmentSelection,
+    confirm: bool = False,
+    service: SimulationService = Depends(get_simulation_service),
+) -> ShipmentSummary:
+    return ShipmentSummary.model_validate(
+        service.shipment_summary(simulation_id, payload.revisions, confirm)
+    )
+
+
+@router.post("/simulations/{simulation_id}/orders/{order_id}/recalculate")
+def recalculate(
+    simulation_id: str,
+    order_id: str,
+    revision: int,
+    service: SimulationService = Depends(get_simulation_service),
+) -> AdjustmentResult:
+    return AdjustmentResult.model_validate(service.recalculate(simulation_id, order_id, revision))
+
+
+@router.get("/reports")
+def recent_reports(
+    service: SimulationService = Depends(get_simulation_service),
+) -> list[ShipmentSummary]:
+    return [ShipmentSummary.model_validate(item) for item in service.archive.recent()]
+
+
+@router.get("/reports/{simulation_id}/{kind}")
+def download_report(
+    simulation_id: str,
+    kind: ExportKind,
+    service: SimulationService = Depends(get_simulation_service),
+) -> StreamingResponse:
+    filename = "供应商发运预约单.xlsx" if kind.value == "appointment" else "模拟与比价结果.xlsx"
+    return StreamingResponse(
+        BytesIO(service.archive.download(simulation_id, kind.value)),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"},
+    )

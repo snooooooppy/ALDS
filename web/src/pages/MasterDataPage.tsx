@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { DatasetCard } from '@/modules/datasets/DatasetCard';
 import { getDatasets, updateTemperatures, type DatasetStatusResponse } from '@/services/api';
 import { ErrorState, LoadingState } from '@/shared/components/AsyncState';
@@ -129,6 +129,10 @@ export function MasterDataPage() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (data && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'center' });
+  }, [data, hash]);
   if (error) return <ErrorState message={error} onRetry={() => void refresh()} />;
   if (!data) return <LoadingState />;
   return (

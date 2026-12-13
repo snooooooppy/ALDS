@@ -100,6 +100,7 @@ class SimulationSession:
     originals: dict[str, SavedOrder] = field(default_factory=dict)
     pending: dict[str, str] = field(default_factory=dict)
     saved_at: dict[str, str] = field(default_factory=dict)
+    shipment_ids: list[str] | None = None
     committed: bool = False
     committed_at: str | None = None
     expired: bool = False

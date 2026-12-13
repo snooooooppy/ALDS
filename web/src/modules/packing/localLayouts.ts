@@ -82,7 +82,13 @@ function center(items: Item[]) {
 }
 
 export function withPreviewLayouts(bin: Bin, rules: SimulationParameters['rules']): Bin {
-  if (bin.layouts || !bin.placements.length || bin.placements.length > 1000) return bin;
+  if (
+    bin.recommended_mode !== undefined ||
+    bin.layouts ||
+    !bin.placements.length ||
+    bin.placements.length > 1000
+  )
+    return bin;
   // An original placement alone cannot certify a new arrangement under custom constraints.
   if (
     rules?.boxes?.length ||
