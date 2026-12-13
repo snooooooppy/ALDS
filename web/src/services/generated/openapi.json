@@ -121,6 +121,17 @@
             "title": "Message",
             "type": "string"
           },
+          "order": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "order_id": {
             "maxLength": 128,
             "minLength": 1,
@@ -263,6 +274,27 @@
           "file"
         ],
         "title": "Body_import_orders_api_v1_orders_import_post",
+        "type": "object"
+      },
+      "BoxOption": {
+        "additionalProperties": false,
+        "properties": {
+          "box_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Box Id",
+            "type": "string"
+          },
+          "label": {
+            "default": "",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "box_id"
+        ],
+        "title": "BoxOption",
         "type": "object"
       },
       "CommitResult": {
@@ -785,6 +817,54 @@
         "title": "OrderImportResult",
         "type": "object"
       },
+      "OrderLineResult": {
+        "additionalProperties": false,
+        "properties": {
+          "drug_name": {
+            "title": "Drug Name",
+            "type": "string"
+          },
+          "qty": {
+            "title": "Qty",
+            "type": "string"
+          },
+          "row_span": {
+            "minimum": 1,
+            "title": "Row Span",
+            "type": "integer"
+          },
+          "row_start": {
+            "minimum": 1,
+            "title": "Row Start",
+            "type": "integer"
+          },
+          "sap_code": {
+            "title": "Sap Code",
+            "type": "string"
+          },
+          "unit_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Unit Id",
+            "type": "string"
+          },
+          "zone_label": {
+            "title": "Zone Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row_start",
+          "row_span",
+          "unit_id",
+          "sap_code",
+          "drug_name",
+          "zone_label",
+          "qty"
+        ],
+        "title": "OrderLineResult",
+        "type": "object"
+      },
       "OrderListResponse": {
         "additionalProperties": false,
         "properties": {
@@ -831,6 +911,11 @@
       "OrderResult": {
         "additionalProperties": false,
         "properties": {
+          "applicant": {
+            "default": "",
+            "title": "Applicant",
+            "type": "string"
+          },
           "current_amount": {
             "anyOf": [
               {
@@ -850,6 +935,11 @@
             "title": "Order Id",
             "type": "string"
           },
+          "plan_no": {
+            "default": "",
+            "title": "Plan No",
+            "type": "string"
+          },
           "proposals": {
             "items": {
               "$ref": "#/components/schemas/SupplierProposal"
@@ -862,6 +952,13 @@
             "minimum": 0,
             "title": "Revision",
             "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/OrderLineResult"
+            },
+            "title": "Rows",
+            "type": "array"
           },
           "selected_supplier_id": {
             "anyOf": [
@@ -887,6 +984,7 @@
         },
         "required": [
           "order_id",
+          "rows",
           "status",
           "proposals"
         ],
@@ -1262,6 +1360,13 @@
             "default": null,
             "title": "Box Id"
           },
+          "box_options": {
+            "items": {
+              "$ref": "#/components/schemas/BoxOption"
+            },
+            "title": "Box Options",
+            "type": "array"
+          },
           "capacity_source": {
             "anyOf": [
               {
@@ -1272,6 +1377,11 @@
               }
             ],
             "default": null
+          },
+          "editable": {
+            "default": false,
+            "title": "Editable",
+            "type": "boolean"
           },
           "note": {
             "anyOf": [

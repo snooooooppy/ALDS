@@ -90,6 +90,11 @@ def test_full_execution_flow(seeded_client: TestClient) -> None:
         if proposal["supplier_id"] == target["selected_supplier_id"]
     )
     segment = selected["segments"][0]
+    assert target["rows"]
+    assert target["plan_no"]
+    assert segment["box_options"]
+    assert segment["editable"] is True
+    assert segment["unit_price"]
     path = f"/api/v1/simulations/{simulation_id}/orders/{quote(target['order_id'], safe='')}"
     body = {
         "segments": [

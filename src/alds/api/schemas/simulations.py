@@ -41,6 +41,11 @@ class SimulationParameters(ApiModel):
     alpha: Decimal = Field(default=Decimal("0.80"), gt=0, le=1)
 
 
+class BoxOption(ApiModel):
+    box_id: Identifier
+    label: str = ""
+
+
 class SegmentResult(ApiModel):
     unit_id: Identifier
     zone_id: Identifier | None = None
@@ -51,6 +56,18 @@ class SegmentResult(ApiModel):
     amount: Money | None = None
     capacity_source: StatusSource | None = None
     note: str | None = None
+    box_options: list[BoxOption] = Field(default_factory=list)
+    editable: bool = False
+
+
+class OrderLineResult(ApiModel):
+    row_start: int = Field(ge=1)
+    row_span: int = Field(ge=1)
+    unit_id: Identifier
+    sap_code: str
+    drug_name: str
+    zone_label: str
+    qty: str
 
 
 class SupplierProposal(ApiModel):
@@ -66,6 +83,9 @@ class SupplierProposal(ApiModel):
 class OrderResult(ApiModel):
     order_id: Identifier
     revision: int = Field(default=0, ge=0)
+    plan_no: str = ""
+    applicant: str = ""
+    rows: list[OrderLineResult]
     status: OrderStatus
     selected_supplier_id: Identifier | None = None
     selection_source: SelectionSource = SelectionSource.RECOMMENDED_AUTO
@@ -172,6 +192,7 @@ class BatchItemResult(ApiModel):
     status: BatchItemStatus
     revision: int = Field(ge=0)
     message: str = ""
+    order: OrderResult | None = None
 
 
 class BatchResult(ApiModel):

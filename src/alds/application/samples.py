@@ -9,6 +9,7 @@ from alds.adapters.spreadsheets.catalog import DatasetCatalog
 from alds.adapters.spreadsheets.orders import parse_order_table
 from alds.adapters.spreadsheets.reader import read_table
 from alds.shared.dataset_kinds import DatasetKind
+from alds.shared.errors import AppError
 
 SAMPLE_SOURCE = "内置示例"
 SAMPLE_FILES: dict[DatasetKind, str] = {
@@ -51,5 +52,11 @@ class SampleDataSeeder:
 
 def sample_orders() -> list[dict[str, str]]:
     path = samples_dir() / "orders_50.csv"
+    if not path.is_file():
+        raise AppError(
+            "SAMPLE_DATA_MISSING",
+            "内置示例订单缺失，请重新安装或更新应用后重试",
+            500,
+        )
     table = read_table(path.read_bytes(), path.name)
     return parse_order_table(table)

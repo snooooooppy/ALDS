@@ -197,6 +197,9 @@ def run_scope(
                 line = B.price_unit(
                     unit, plan, supplier_id, ctx["volume_map"], rate_index, cfg, issues
                 )
+                line["box_options"] = [
+                    {"box_id": box_id, "label": box_id} for box_id in sorted(caps)
+                ]
                 line["total_volume_l"] = str(unit["total_volume_l"])
                 line["v_max"] = str(unit["v_max"])
                 line["volume_utilization"] = (

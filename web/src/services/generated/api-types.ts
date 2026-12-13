@@ -409,6 +409,8 @@ export interface components {
              * @default
              */
             message: string;
+            /** @default null */
+            order: components["schemas"]["OrderResult"] | null;
             /** Order Id */
             order_id: string;
             /** Revision */
@@ -459,6 +461,16 @@ export interface components {
              * Format: binary
              */
             file: string;
+        };
+        /** BoxOption */
+        BoxOption: {
+            /** Box Id */
+            box_id: string;
+            /**
+             * Label
+             * @default
+             */
+            label: string;
         };
         /** CommitResult */
         CommitResult: {
@@ -679,6 +691,23 @@ export interface components {
             /** Warnings */
             warnings?: string[];
         };
+        /** OrderLineResult */
+        OrderLineResult: {
+            /** Drug Name */
+            drug_name: string;
+            /** Qty */
+            qty: string;
+            /** Row Span */
+            row_span: number;
+            /** Row Start */
+            row_start: number;
+            /** Sap Code */
+            sap_code: string;
+            /** Unit Id */
+            unit_id: string;
+            /** Zone Label */
+            zone_label: string;
+        };
         /** OrderListResponse */
         OrderListResponse: {
             /** Rows */
@@ -697,12 +726,22 @@ export interface components {
         /** OrderResult */
         OrderResult: {
             /**
+             * Applicant
+             * @default
+             */
+            applicant: string;
+            /**
              * Current Amount
              * @default null
              */
             current_amount: string | null;
             /** Order Id */
             order_id: string;
+            /**
+             * Plan No
+             * @default
+             */
+            plan_no: string;
             /** Proposals */
             proposals: components["schemas"]["SupplierProposal"][];
             /**
@@ -710,6 +749,8 @@ export interface components {
              * @default 0
              */
             revision: number;
+            /** Rows */
+            rows: components["schemas"]["OrderLineResult"][];
             /**
              * Selected Supplier Id
              * @default null
@@ -938,8 +979,15 @@ export interface components {
              * @default null
              */
             box_id: string | null;
+            /** Box Options */
+            box_options?: components["schemas"]["BoxOption"][];
             /** @default null */
             capacity_source: components["schemas"]["StatusSource"] | null;
+            /**
+             * Editable
+             * @default false
+             */
+            editable: boolean;
             /**
              * Note
              * @default null

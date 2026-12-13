@@ -116,4 +116,36 @@ describe('request', () => {
     const init = call?.[1];
     expect(init?.headers).toMatchObject({ 'X-ALDS-Token': 'token-1' });
   });
+
+  it('refreshes the session token once after a backend restart', async () => {
+    let sampleCalls = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/session')) {
+        return jsonResponse({ token: 'fresh-token' });
+      }
+      if (url.includes('/orders/sample')) {
+        sampleCalls += 1;
+        if (sampleCalls === 1) {
+          return jsonResponse(
+            {
+              code: 'INVALID_SESSION_TOKEN',
+              message: '会话令牌无效',
+              details: [],
+              request_id: '',
+            },
+            403,
+          );
+        }
+        return jsonResponse({ imported: 64 });
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(request('/api/v1/orders/sample', { method: 'POST' })).resolves.toEqual({
+      imported: 64,
+    });
+    expect(sampleCalls).toBe(2);
+  });
 });

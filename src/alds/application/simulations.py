@@ -303,14 +303,20 @@ class SimulationService:
             expected = int(item.get("expected_revision") or 0)
             try:
                 if mode == "save":
-                    self.save(simulation_id, oid, segments, expected, supplier_id)
+                    view = self.save(simulation_id, oid, segments, expected, supplier_id)
                     status = "saved"
                 else:
-                    self.preview(simulation_id, oid, segments, expected, supplier_id)
+                    view = self.preview(simulation_id, oid, segments, expected, supplier_id)
                     status = "applied"
                 succeeded += 1
                 results.append(
-                    {"order_id": oid, "status": status, "revision": expected + 1, "message": ""}
+                    {
+                        "order_id": oid,
+                        "status": status,
+                        "revision": expected + 1,
+                        "message": "",
+                        "order": view.get("order"),
+                    }
                 )
             except AppError as exc:
                 if exc.code in {"REVISION_CONFLICT", "SIMULATION_EXPIRED"}:
@@ -471,7 +477,7 @@ class SimulationService:
         try:
             if use_manual:
                 specs = self._manual_specs(selected or {}, segments, manual)
-                return ADP.reprice_manual_order(
+                rec = ADP.reprice_manual_order(
                     work,
                     oid,
                     specs,
@@ -483,6 +489,8 @@ class SimulationService:
                     missing_fields=manual.get("missing_fields") or [],
                     order_fields=manual.get("order_fields") or {},
                 )
+                self._carry_box_options(session, work, oid)
+                return rec
             payload = [
                 {
                     "unit_id": str(segment.get("unit_id") or ""),
@@ -499,6 +507,7 @@ class SimulationService:
                 session.context["volume_map"],
                 session.cfg,
             )
+            self._carry_box_options(session, work, oid)
             _sync_universe(work, oid)
             return rec
         except ADP.RecalcRejected as exc:
@@ -619,6 +628,103 @@ class SimulationService:
             "cost_summary": self._cost(work, session.order_ids),
         }
 
+    def _carry_box_options(
+        self,
+        session: SimulationSession,
+        work: dict[str, Any],
+        oid: str,
+        supplier_id: str | None = None,
+    ) -> None:
+        work_comparison = next(
+            (item for item in work.get("comparisons") or [] if item.get("order_id") == oid), None
+        )
+        original_comparison = next(
+            (
+                item
+                for item in session.result.get("comparisons") or []
+                if item.get("order_id") == oid
+            ),
+            None,
+        )
+        if work_comparison is None or original_comparison is None:
+            return
+        selected_id = supplier_id or work_comparison.get("selected_supplier")
+        work_proposal = next(
+            (
+                item
+                for item in work_comparison.get("proposals") or []
+                if item.get("supplier_id") == selected_id
+            ),
+            None,
+        )
+        original_proposal = next(
+            (
+                item
+                for item in original_comparison.get("proposals") or []
+                if item.get("supplier_id") == selected_id
+            ),
+            None,
+        )
+        if work_proposal is None or original_proposal is None:
+            return
+        original_lines = {
+            str(line.get("unit_id") or ""): line for line in original_proposal.get("lines") or []
+        }
+        for line in work_proposal.get("lines") or []:
+            if line.get("box_options"):
+                continue
+            original = original_lines.get(str(line.get("unit_id") or ""))
+            if original and original.get("box_options"):
+                line["box_options"] = original["box_options"]
+
+    def _order_rows_payload(self, session: SimulationSession, oid: str) -> list[dict[str, Any]]:
+        registry = session.context.get("zone_registry")
+        raw_rows = [row for row in session.raw_orders if order_id(row) == oid]
+        entries: list[dict[str, Any]] = []
+        zone_ids: list[str] = []
+        for index, raw in enumerate(raw_rows):
+            tokens = B.split_zone_raw(str(raw.get("zone_raw") or ""))
+            zone_id = ""
+            if tokens:
+                hit = B.norm_zone_token(tokens[0], registry)
+                zone_id = str(hit[0]) if hit else ""
+            zone_ids.append(zone_id)
+            entries.append(
+                {
+                    "index": index,
+                    "zone_id": zone_id,
+                    "zone_label": SCH.ZONE_CN.get(zone_id, str(raw.get("zone_raw") or "")),
+                    "sap_code": str(raw.get("drug_sap") or ""),
+                    "drug_name": str(raw.get("drug_name") or ""),
+                    "qty": str(raw.get("qty") or ""),
+                }
+            )
+        distinct = {zone for zone in zone_ids if zone}
+        multi_zone = len(distinct) > 1
+        for entry in entries:
+            entry["unit_id"] = (
+                f"{oid}#{entry['zone_id']}" if multi_zone and entry["zone_id"] else oid
+            )
+        entries.sort(key=lambda item: (item["unit_id"], item["index"]))
+        spans: dict[str, int] = {}
+        starts: dict[str, int] = {}
+        for position, entry in enumerate(entries, start=1):
+            unit = entry["unit_id"]
+            spans[unit] = spans.get(unit, 0) + 1
+            starts.setdefault(unit, position)
+        return [
+            {
+                "row_start": starts[entry["unit_id"]],
+                "row_span": spans[entry["unit_id"]],
+                "unit_id": entry["unit_id"],
+                "sap_code": entry["sap_code"],
+                "drug_name": entry["drug_name"],
+                "zone_label": entry["zone_label"],
+                "qty": entry["qty"],
+            }
+            for entry in entries
+        ]
+
     def _order_payload(
         self, comparison: dict[str, Any], session: SimulationSession
     ) -> dict[str, Any]:
@@ -635,9 +741,15 @@ class SimulationService:
             ),
             None,
         )
+        oid = str(comparison.get("order_id") or "")
+        raw_rows = [row for row in session.raw_orders if order_id(row) == oid]
+        first = raw_rows[0] if raw_rows else {}
         return {
-            "order_id": str(comparison.get("order_id") or ""),
-            "revision": session.revisions.get(str(comparison.get("order_id") or ""), 0),
+            "order_id": oid,
+            "revision": session.revisions.get(oid, 0),
+            "plan_no": str(first.get("plan_id") or ""),
+            "applicant": str(first.get("submitter") or ""),
+            "rows": self._order_rows_payload(session, oid),
             "status": self._status(comparison, selected),
             "selected_supplier_id": selected_id,
             "selection_source": comparison.get("selection_source") or SELECTABLE_SOURCE,
@@ -683,6 +795,8 @@ class SimulationService:
             reasons = [
                 str(item).rsplit(":", 1)[-1] for item in proposal.get("incomplete_reasons") or []
             ]
+        manual = proposal.get("manual_quote") or {}
+        editable = bool(proposal.get("complete")) or bool(manual.get("released"))
         return {
             "supplier_id": str(proposal.get("supplier_id") or ""),
             "supplier_name": session.names.get(str(proposal.get("supplier_id") or ""), ""),
@@ -690,24 +804,37 @@ class SimulationService:
             "under_constraint": bool(proposal.get("under_constraint", True)),
             "total_amount": _money(proposal.get("total_amount")),
             "reasons": reasons,
-            "segments": [self._segment_payload(line) for line in proposal.get("lines") or []],
+            "segments": [
+                self._segment_payload(line, editable) for line in proposal.get("lines") or []
+            ],
         }
 
-    def _segment_payload(self, line: dict[str, Any]) -> dict[str, Any]:
+    def _segment_payload(self, line: dict[str, Any], editable: bool) -> dict[str, Any]:
         boxes = line.get("boxes") or []
         box_id = ",".join(str(box.get("box_id") or "") for box in boxes) or None
         zone_id = line.get("zone_id") or None
         zone_key = str(zone_id) if zone_id else ""
+        options = line.get("box_options") or [
+            {"box_id": str(box.get("box_id") or ""), "label": str(box.get("box_id") or "")}
+            for box in boxes
+            if box.get("box_id")
+        ]
+        parts = line.get("parts") or []
+        unit_price = line.get("unit_price")
+        if unit_price in (None, "") and len(parts) == 1:
+            unit_price = parts[0].get("unit_price")
         return {
             "unit_id": str(line.get("unit_id") or ""),
             "zone_id": zone_id,
             "zone_label": SCH.ZONE_CN.get(zone_key, zone_key),
             "box_id": box_id,
             "box_count": int(line.get("n_boxes") or 0),
-            "unit_price": _money(line.get("unit_price")),
+            "unit_price": _money(unit_price),
             "amount": _money(line.get("amount")),
             "capacity_source": None,
             "note": line.get("amount_status") or None,
+            "box_options": options,
+            "editable": bool(editable and box_id and "," not in str(box_id)),
         }
 
     def _cost(self, result: dict[str, Any], order_ids: list[str]) -> dict[str, Any]:

@@ -43,6 +43,14 @@ async function readErrorPayload(response: Response) {
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return execute<T>(path, options, true);
+}
+
+async function execute<T>(
+  path: string,
+  options: RequestOptions,
+  allowTokenRetry: boolean,
+): Promise<T> {
   const { method = 'GET', body, signal, timeoutMs = DEFAULT_TIMEOUT_MS, headers = {} } = options;
 
   const controller = new AbortController();
@@ -76,6 +84,16 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
     if (!response.ok) {
       const payload = await readErrorPayload(response);
+      if (
+        payload &&
+        payload.code === 'INVALID_SESSION_TOKEN' &&
+        allowTokenRetry &&
+        !signal?.aborted
+      ) {
+        // 后端重启会生成新令牌；清掉缓存后重试一次。
+        sessionToken = null;
+        return execute<T>(path, options, false);
+      }
       if (payload) {
         throw new ApiError({
           code: payload.code,

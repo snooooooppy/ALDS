@@ -131,10 +131,12 @@ export function batchOperation(
   simulationId: string,
   mode: BatchMode,
   items: BatchItem[],
+  signal?: AbortSignal,
 ): Promise<BatchResult> {
   return request<BatchResult>(`/api/v1/simulations/${simulationId}/batch`, {
     method: 'POST',
     body: { mode, items },
+    signal,
   });
 }
 

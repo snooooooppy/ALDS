@@ -14,6 +14,7 @@ type Row = {
   boxId: string;
   boxCount: number;
   unitPrice: string;
+  boxOptions: { box_id: string; label: string }[];
 };
 
 type AdjustmentDialogProps = {
@@ -38,7 +39,8 @@ export function AdjustmentDialog({
       zoneLabel: segment.zone_label || segment.zone_id || '—',
       boxId: segment.box_id ?? '',
       boxCount: segment.box_count,
-      unitPrice: '',
+      unitPrice: order.status.manual_released ? (segment.unit_price ?? '') : '',
+      boxOptions: segment.box_options ?? [],
     })),
   );
   const [preview, setPreview] = useState<AdjustmentResult | null>(null);
@@ -110,17 +112,41 @@ export function AdjustmentDialog({
               <tr key={row.unitId}>
                 <td>{row.zoneLabel}</td>
                 <td>
-                  <input
-                    className="input"
-                    value={row.boxId}
-                    onChange={(event) =>
-                      setRows((current) =>
-                        current.map((item, itemIndex) =>
-                          itemIndex === index ? { ...item, boxId: event.target.value } : item,
-                        ),
-                      )
-                    }
-                  />
+                  {row.boxOptions.length > 0 ? (
+                    <select
+                      className="input"
+                      value={row.boxId}
+                      onChange={(event) =>
+                        setRows((current) =>
+                          current.map((item, itemIndex) =>
+                            itemIndex === index ? { ...item, boxId: event.target.value } : item,
+                          ),
+                        )
+                      }
+                    >
+                      {!row.boxOptions.some((option) => option.box_id === row.boxId) &&
+                      row.boxId ? (
+                        <option value={row.boxId}>{row.boxId}</option>
+                      ) : null}
+                      {row.boxOptions.map((option) => (
+                        <option key={option.box_id} value={option.box_id}>
+                          {option.label || option.box_id}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      className="input"
+                      value={row.boxId}
+                      onChange={(event) =>
+                        setRows((current) =>
+                          current.map((item, itemIndex) =>
+                            itemIndex === index ? { ...item, boxId: event.target.value } : item,
+                          ),
+                        )
+                      }
+                    />
+                  )}
                 </td>
                 <td>
                   <input
