@@ -1,0 +1,99 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from './apiError';
+import { request } from './httpClient';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe('request', () => {
+  it('returns parsed JSON', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ status: 'ok' })));
+
+    await expect(request<{ status: string }>('/api/v1/health')).resolves.toEqual({ status: 'ok' });
+  });
+
+  it('maps a structured error payload to ApiError', async () => {
+    const payload = {
+      code: 'INVALID_ORDER_QUANTITY',
+      message: '订单数量必须为正整数',
+      details: [{ row: 12, field: 'quantity', value: '1.5' }],
+      request_id: 'req-1',
+    };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(payload, 422)));
+
+    await expect(request('/api/v1/orders')).rejects.toMatchObject({
+      code: 'INVALID_ORDER_QUANTITY',
+      status: 422,
+      requestId: 'req-1',
+      message: '订单数量必须为正整数',
+    });
+  });
+
+  it('falls back to an HTTP error when the body is not a contract payload', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('oops', { status: 500 })));
+
+    await expect(request('/api/v1/orders')).rejects.toMatchObject({
+      code: 'HTTP_ERROR',
+      status: 500,
+    });
+  });
+
+  it('classifies timeout', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError')),
+            );
+          }),
+      ),
+    );
+
+    const pending = request('/api/v1/slow', { timeoutMs: 1000 });
+    const rejection = pending.catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(1000);
+
+    const error = await rejection;
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ code: 'TIMEOUT' });
+  });
+
+  it('classifies external cancellation', async () => {
+    const controller = new AbortController();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError')),
+            );
+          }),
+      ),
+    );
+
+    const pending = request('/api/v1/slow', { signal: controller.signal });
+    const rejection = pending.catch((error: unknown) => error);
+    controller.abort();
+
+    expect(await rejection).toMatchObject({ code: 'CANCELED' });
+  });
+
+  it('classifies network failure', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('failed to fetch')));
+
+    await expect(request('/api/v1/health')).rejects.toMatchObject({ code: 'NETWORK' });
+  });
+});

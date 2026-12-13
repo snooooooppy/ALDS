@@ -5,10 +5,11 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from alds import __version__
+from alds.api.schemas.common import HealthResponse
 
 router = APIRouter()
 
 
-@router.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok", "version": __version__}
+@router.get("/health", response_model=HealthResponse)
+def health() -> HealthResponse:
+    return HealthResponse(status="ok", version=__version__)

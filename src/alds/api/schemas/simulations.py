@@ -1,0 +1,131 @@
+"""模拟、人工调整与成本汇总契约。"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from enum import StrEnum
+
+from pydantic import Field
+
+from alds.api.schemas.common import ApiModel, Identifier, Money
+
+
+class StatusKind(StrEnum):
+    OK = "ok"
+    WARN = "warn"
+    BAD = "bad"
+    BLUE = "blue"
+    DEFAULT = "default"
+
+
+class SelectionSource(StrEnum):
+    RECOMMENDED_AUTO = "recommended_auto"
+    MANUAL = "manual"
+
+
+class StatusSource(StrEnum):
+    MATRIX = "matrix"
+    GEOMETRY = "geometry"
+
+
+class OrderStatus(ApiModel):
+    text: str
+    kind: StatusKind = StatusKind.DEFAULT
+    complete: bool = False
+    manual_released: bool = False
+
+
+class SimulationParameters(ApiModel):
+    suppliers: list[Identifier] = Field(min_length=1)
+    default_origin_city: Identifier = "苏州"
+    alpha: Decimal = Field(default=Decimal("0.80"), gt=0, le=1)
+
+
+class SegmentResult(ApiModel):
+    unit_id: Identifier
+    zone_id: Identifier | None = None
+    zone_label: str = ""
+    box_id: str | None = None
+    box_count: int = Field(default=0, ge=0)
+    unit_price: Money | None = None
+    amount: Money | None = None
+    capacity_source: StatusSource | None = None
+    note: str | None = None
+
+
+class SupplierProposal(ApiModel):
+    supplier_id: Identifier
+    supplier_name: str = ""
+    complete: bool = False
+    under_constraint: bool = True
+    total_amount: Money | None = None
+    reasons: list[str] = Field(default_factory=list)
+    segments: list[SegmentResult] = Field(default_factory=list)
+
+
+class OrderResult(ApiModel):
+    order_id: Identifier
+    status: OrderStatus
+    selected_supplier_id: Identifier | None = None
+    selection_source: SelectionSource = SelectionSource.RECOMMENDED_AUTO
+    proposals: list[SupplierProposal] = Field(default_factory=list)
+    current_amount: Money | None = None
+
+
+class OrderCost(ApiModel):
+    order_id: Identifier
+    best: Money | None = None
+    worst: Money | None = None
+    current: Money | None = None
+    included: bool = False
+    reason: str = ""
+    selected_complete: bool = False
+    n_complete: int = Field(default=0, ge=0)
+    capped: bool = False
+    manual: bool = False
+
+
+class CostSummary(ApiModel):
+    best: Money
+    current: Money
+    worst: Money
+    gap: Money
+    covered: int = Field(ge=0)
+    total: int = Field(ge=0)
+    no_plan: int = Field(ge=0)
+    blocked: int = Field(ge=0)
+    incomplete_selected: int = Field(ge=0)
+    comparable: bool
+    orders: list[OrderCost] = Field(default_factory=list)
+    manual_released: int = Field(default=0, ge=0)
+
+
+class SimulationRequest(ApiModel):
+    parameters: SimulationParameters
+
+
+class SimulationResponse(ApiModel):
+    simulation_id: Identifier
+    created_at: str
+    parameters: SimulationParameters
+    orders: list[OrderResult] = Field(default_factory=list)
+    cost_summary: CostSummary
+
+
+class SegmentAdjustment(ApiModel):
+    unit_id: Identifier
+    box_id: Identifier | None = None
+    box_count: int | None = Field(default=None, ge=0)
+    unit_price: Money | None = None
+
+
+class AdjustmentRequest(ApiModel):
+    segments: list[SegmentAdjustment] = Field(min_length=1)
+    expected_revision: int = Field(ge=0)
+    reason: str = ""
+
+
+class AdjustmentResult(ApiModel):
+    order: OrderResult
+    revision: int = Field(ge=0)
+    changed: bool

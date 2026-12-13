@@ -1,0 +1,1238 @@
+{
+  "components": {
+    "schemas": {
+      "AdjustmentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "minimum": 0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentAdjustment"
+            },
+            "minItems": 1,
+            "title": "Segments",
+            "type": "array"
+          }
+        },
+        "required": [
+          "segments",
+          "expected_revision"
+        ],
+        "title": "AdjustmentRequest",
+        "type": "object"
+      },
+      "AdjustmentResult": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "order": {
+            "$ref": "#/components/schemas/OrderResult"
+          },
+          "revision": {
+            "minimum": 0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "order",
+          "revision",
+          "changed"
+        ],
+        "title": "AdjustmentResult",
+        "type": "object"
+      },
+      "CostSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "best": {
+            "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+            "title": "Best",
+            "type": "string"
+          },
+          "blocked": {
+            "minimum": 0,
+            "title": "Blocked",
+            "type": "integer"
+          },
+          "comparable": {
+            "title": "Comparable",
+            "type": "boolean"
+          },
+          "covered": {
+            "minimum": 0,
+            "title": "Covered",
+            "type": "integer"
+          },
+          "current": {
+            "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+            "title": "Current",
+            "type": "string"
+          },
+          "gap": {
+            "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+            "title": "Gap",
+            "type": "string"
+          },
+          "incomplete_selected": {
+            "minimum": 0,
+            "title": "Incomplete Selected",
+            "type": "integer"
+          },
+          "manual_released": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Manual Released",
+            "type": "integer"
+          },
+          "no_plan": {
+            "minimum": 0,
+            "title": "No Plan",
+            "type": "integer"
+          },
+          "orders": {
+            "items": {
+              "$ref": "#/components/schemas/OrderCost"
+            },
+            "title": "Orders",
+            "type": "array"
+          },
+          "total": {
+            "minimum": 0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "worst": {
+            "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+            "title": "Worst",
+            "type": "string"
+          }
+        },
+        "required": [
+          "best",
+          "current",
+          "worst",
+          "gap",
+          "covered",
+          "total",
+          "no_plan",
+          "blocked",
+          "incomplete_selected",
+          "comparable"
+        ],
+        "title": "CostSummary",
+        "type": "object"
+      },
+      "DatasetKind": {
+        "enum": [
+          "quotes",
+          "geo",
+          "pv",
+          "cap",
+          "zones",
+          "region",
+          "allowed_boxes",
+          "volume_map",
+          "packing"
+        ],
+        "title": "DatasetKind",
+        "type": "string"
+      },
+      "DatasetPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DatasetKind"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total": {
+            "minimum": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "columns",
+          "rows",
+          "total"
+        ],
+        "title": "DatasetPreview",
+        "type": "object"
+      },
+      "DatasetStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/DatasetKind"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "loaded": {
+            "default": false,
+            "title": "Loaded",
+            "type": "boolean"
+          },
+          "required": {
+            "default": false,
+            "title": "Required",
+            "type": "boolean"
+          },
+          "row_count": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "kind",
+          "label"
+        ],
+        "title": "DatasetStatus",
+        "type": "object"
+      },
+      "DatasetStatusResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "datasets": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetStatus"
+            },
+            "title": "Datasets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "datasets"
+        ],
+        "title": "DatasetStatusResponse",
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "default": "",
+            "title": "Field",
+            "type": "string"
+          },
+          "row": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Row"
+          },
+          "value": {
+            "default": null,
+            "title": "Value"
+          }
+        },
+        "title": "ErrorDetail",
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "details": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorDetail"
+            },
+            "title": "Details",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "default": "",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
+      "ExportKind": {
+        "enum": [
+          "simulation",
+          "appointment"
+        ],
+        "title": "ExportKind",
+        "type": "string"
+      },
+      "ExportRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ExportKind"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ExportRequest",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "version"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "ImportResult": {
+        "additionalProperties": false,
+        "properties": {
+          "imported": {
+            "minimum": 0,
+            "title": "Imported",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DatasetKind"
+          },
+          "replaced": {
+            "title": "Replaced",
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "imported",
+          "replaced"
+        ],
+        "title": "ImportResult",
+        "type": "object"
+      },
+      "OrderCost": {
+        "additionalProperties": false,
+        "properties": {
+          "best": {
+            "anyOf": [
+              {
+                "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Best"
+          },
+          "capped": {
+            "default": false,
+            "title": "Capped",
+            "type": "boolean"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Current"
+          },
+          "included": {
+            "default": false,
+            "title": "Included",
+            "type": "boolean"
+          },
+          "manual": {
+            "default": false,
+            "title": "Manual",
+            "type": "boolean"
+          },
+          "n_complete": {
+            "default": 0,
+            "minimum": 0,
+            "title": "N Complete",
+            "type": "integer"
+          },
+          "order_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Order Id",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "selected_complete": {
+            "default": false,
+            "title": "Selected Complete",
+            "type": "boolean"
+          },
+          "worst": {
+            "anyOf": [
+              {
+                "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Worst"
+          }
+        },
+        "required": [
+          "order_id"
+        ],
+        "title": "OrderCost",
+        "type": "object"
+      },
+      "OrderImportRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/OrderRow"
+            },
+            "minItems": 1,
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "title": "OrderImportRequest",
+        "type": "object"
+      },
+      "OrderImportResult": {
+        "additionalProperties": false,
+        "properties": {
+          "imported": {
+            "minimum": 0,
+            "title": "Imported",
+            "type": "integer"
+          },
+          "orders": {
+            "items": {
+              "$ref": "#/components/schemas/OrderRow"
+            },
+            "title": "Orders",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "orders",
+          "imported"
+        ],
+        "title": "OrderImportResult",
+        "type": "object"
+      },
+      "OrderPatch": {
+        "additionalProperties": false,
+        "description": "单票编辑意图；后端校验后生成新的权威状态。",
+        "properties": {
+          "values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "minProperties": 1,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "title": "OrderPatch",
+        "type": "object"
+      },
+      "OrderResult": {
+        "additionalProperties": false,
+        "properties": {
+          "current_amount": {
+            "anyOf": [
+              {
+                "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Current Amount"
+          },
+          "order_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Order Id",
+            "type": "string"
+          },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/SupplierProposal"
+            },
+            "title": "Proposals",
+            "type": "array"
+          },
+          "selected_supplier_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Selected Supplier Id"
+          },
+          "selection_source": {
+            "$ref": "#/components/schemas/SelectionSource",
+            "default": "recommended_auto"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus"
+          }
+        },
+        "required": [
+          "order_id",
+          "status"
+        ],
+        "title": "OrderResult",
+        "type": "object"
+      },
+      "OrderRow": {
+        "additionalProperties": false,
+        "description": "35 列订单行。数量必须为正整数，禁止静默截断。",
+        "properties": {
+          "arrival_time": {
+            "default": "",
+            "title": "Arrival Time",
+            "type": "string"
+          },
+          "attachment": {
+            "default": "",
+            "title": "Attachment",
+            "type": "string"
+          },
+          "backup_contact": {
+            "default": "",
+            "title": "Backup Contact",
+            "type": "string"
+          },
+          "backup_receiver": {
+            "default": "",
+            "title": "Backup Receiver",
+            "type": "string"
+          },
+          "center_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Center Id",
+            "type": "string"
+          },
+          "center_sap": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Center Sap",
+            "type": "string"
+          },
+          "creator": {
+            "default": "",
+            "title": "Creator",
+            "type": "string"
+          },
+          "creator_dept": {
+            "default": "",
+            "title": "Creator Dept",
+            "type": "string"
+          },
+          "creator_dept_tree": {
+            "default": "",
+            "title": "Creator Dept Tree",
+            "type": "string"
+          },
+          "creator_email": {
+            "default": "",
+            "title": "Creator Email",
+            "type": "string"
+          },
+          "creator_manager": {
+            "default": "",
+            "title": "Creator Manager",
+            "type": "string"
+          },
+          "creator_title": {
+            "default": "",
+            "title": "Creator Title",
+            "type": "string"
+          },
+          "drug_name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Drug Name",
+            "type": "string"
+          },
+          "drug_sap": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Drug Sap",
+            "type": "string"
+          },
+          "expiry_requirement": {
+            "default": "",
+            "title": "Expiry Requirement",
+            "type": "string"
+          },
+          "hospital_address": {
+            "default": "",
+            "title": "Hospital Address",
+            "type": "string"
+          },
+          "hospital_city": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Hospital City",
+            "type": "string"
+          },
+          "hospital_name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Hospital Name",
+            "type": "string"
+          },
+          "irt_order": {
+            "default": "",
+            "title": "Irt Order",
+            "type": "string"
+          },
+          "logistics_review": {
+            "default": "",
+            "title": "Logistics Review",
+            "type": "string"
+          },
+          "package_batch": {
+            "default": "",
+            "title": "Package Batch",
+            "type": "string"
+          },
+          "parent_record": {
+            "default": "",
+            "title": "Parent Record",
+            "type": "string"
+          },
+          "plan_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "qty": {
+            "exclusiveMinimum": 0,
+            "title": "Qty",
+            "type": "integer"
+          },
+          "receiver": {
+            "default": "",
+            "title": "Receiver",
+            "type": "string"
+          },
+          "receiver_phone": {
+            "default": "",
+            "title": "Receiver Phone",
+            "type": "string"
+          },
+          "serial_requirement": {
+            "default": "",
+            "title": "Serial Requirement",
+            "type": "string"
+          },
+          "special_requirement": {
+            "default": "",
+            "title": "Special Requirement",
+            "type": "string"
+          },
+          "submit_time": {
+            "default": "",
+            "title": "Submit Time",
+            "type": "string"
+          },
+          "submitter": {
+            "default": "",
+            "title": "Submitter",
+            "type": "string"
+          },
+          "unique_value": {
+            "default": "",
+            "title": "Unique Value",
+            "type": "string"
+          },
+          "unit": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          },
+          "update_time": {
+            "default": "",
+            "title": "Update Time",
+            "type": "string"
+          },
+          "updater": {
+            "default": "",
+            "title": "Updater",
+            "type": "string"
+          },
+          "zone_raw": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Zone Raw",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id",
+          "center_id",
+          "center_sap",
+          "drug_name",
+          "drug_sap",
+          "zone_raw",
+          "unit",
+          "qty",
+          "hospital_city",
+          "hospital_name"
+        ],
+        "title": "OrderRow",
+        "type": "object"
+      },
+      "OrderStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "complete": {
+            "default": false,
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StatusKind",
+            "default": "default"
+          },
+          "manual_released": {
+            "default": false,
+            "title": "Manual Released",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "OrderStatus",
+        "type": "object"
+      },
+      "Preferences": {
+        "additionalProperties": false,
+        "properties": {
+          "hidden_order_columns": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Hidden Order Columns",
+            "type": "array"
+          }
+        },
+        "title": "Preferences",
+        "type": "object"
+      },
+      "PreferencesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "preferences": {
+            "$ref": "#/components/schemas/Preferences"
+          }
+        },
+        "required": [
+          "preferences"
+        ],
+        "title": "PreferencesResponse",
+        "type": "object"
+      },
+      "SegmentAdjustment": {
+        "additionalProperties": false,
+        "properties": {
+          "box_count": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Box Count"
+          },
+          "box_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Box Id"
+          },
+          "unit_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Unit Id",
+            "type": "string"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Unit Price"
+          }
+        },
+        "required": [
+          "unit_id"
+        ],
+        "title": "SegmentAdjustment",
+        "type": "object"
+      },
+      "SegmentResult": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Amount"
+          },
+          "box_count": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Box Count",
+            "type": "integer"
+          },
+          "box_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Box Id"
+          },
+          "capacity_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StatusSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Note"
+          },
+          "unit_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Unit Id",
+            "type": "string"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Unit Price"
+          },
+          "zone_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Zone Id"
+          },
+          "zone_label": {
+            "default": "",
+            "title": "Zone Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit_id"
+        ],
+        "title": "SegmentResult",
+        "type": "object"
+      },
+      "SelectionSource": {
+        "enum": [
+          "recommended_auto",
+          "manual"
+        ],
+        "title": "SelectionSource",
+        "type": "string"
+      },
+      "SimulationParameters": {
+        "additionalProperties": false,
+        "properties": {
+          "alpha": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0.80",
+            "title": "Alpha"
+          },
+          "default_origin_city": {
+            "default": "苏州",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Default Origin City",
+            "type": "string"
+          },
+          "suppliers": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Suppliers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "suppliers"
+        ],
+        "title": "SimulationParameters",
+        "type": "object"
+      },
+      "SimulationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "parameters": {
+            "$ref": "#/components/schemas/SimulationParameters"
+          }
+        },
+        "required": [
+          "parameters"
+        ],
+        "title": "SimulationRequest",
+        "type": "object"
+      },
+      "SimulationResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "cost_summary": {
+            "$ref": "#/components/schemas/CostSummary"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "orders": {
+            "items": {
+              "$ref": "#/components/schemas/OrderResult"
+            },
+            "title": "Orders",
+            "type": "array"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/SimulationParameters"
+          },
+          "simulation_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Simulation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "simulation_id",
+          "created_at",
+          "parameters",
+          "cost_summary"
+        ],
+        "title": "SimulationResponse",
+        "type": "object"
+      },
+      "StatusKind": {
+        "enum": [
+          "ok",
+          "warn",
+          "bad",
+          "blue",
+          "default"
+        ],
+        "title": "StatusKind",
+        "type": "string"
+      },
+      "StatusSource": {
+        "enum": [
+          "matrix",
+          "geometry"
+        ],
+        "title": "StatusSource",
+        "type": "string"
+      },
+      "SupplierProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "complete": {
+            "default": false,
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentResult"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "supplier_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Supplier Id",
+            "type": "string"
+          },
+          "supplier_name": {
+            "default": "",
+            "title": "Supplier Name",
+            "type": "string"
+          },
+          "total_amount": {
+            "anyOf": [
+              {
+                "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Total Amount"
+          },
+          "under_constraint": {
+            "default": true,
+            "title": "Under Constraint",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "supplier_id"
+        ],
+        "title": "SupplierProposal",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "临床冷链箱型智能推荐工作台",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "operationId": "health_api_v1_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health",
+        "tags": [
+          "health"
+        ]
+      }
+    }
+  }
+}
