@@ -265,6 +265,32 @@
         "title": "Body_import_orders_api_v1_orders_import_post",
         "type": "object"
       },
+      "CommitResult": {
+        "additionalProperties": false,
+        "properties": {
+          "committed_at": {
+            "title": "Committed At",
+            "type": "string"
+          },
+          "simulation_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Simulation Id",
+            "type": "string"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "simulation_id",
+          "committed_at",
+          "valid"
+        ],
+        "title": "CommitResult",
+        "type": "object"
+      },
       "CostSummary": {
         "additionalProperties": false,
         "properties": {
@@ -476,7 +502,8 @@
           }
         },
         "required": [
-          "datasets"
+          "datasets",
+          "missing"
         ],
         "title": "DatasetStatusResponse",
         "type": "object"
@@ -830,6 +857,12 @@
             "title": "Proposals",
             "type": "array"
           },
+          "revision": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
           "selected_supplier_id": {
             "anyOf": [
               {
@@ -854,7 +887,8 @@
         },
         "required": [
           "order_id",
-          "status"
+          "status",
+          "proposals"
         ],
         "title": "OrderResult",
         "type": "object"
@@ -1434,6 +1468,23 @@
       "SimulationResponse": {
         "additionalProperties": false,
         "properties": {
+          "committed": {
+            "default": false,
+            "title": "Committed",
+            "type": "boolean"
+          },
+          "committed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Committed At"
+          },
           "cost_summary": {
             "$ref": "#/components/schemas/CostSummary"
           },
@@ -1467,6 +1518,7 @@
           "simulation_id",
           "created_at",
           "parameters",
+          "orders",
           "cost_summary"
         ],
         "title": "SimulationResponse",
@@ -1544,7 +1596,8 @@
           }
         },
         "required": [
-          "supplier_id"
+          "supplier_id",
+          "segments"
         ],
         "title": "SupplierProposal",
         "type": "object"
@@ -1643,7 +1696,8 @@
         },
         "required": [
           "valid",
-          "expired"
+          "expired",
+          "blockers"
         ],
         "title": "ValidationResult",
         "type": "object"
@@ -2115,6 +2169,96 @@
           }
         },
         "summary": "Batch Operation",
+        "tags": [
+          "simulations"
+        ]
+      }
+    },
+    "/api/v1/simulations/{simulation_id}/commit": {
+      "post": {
+        "operationId": "commit_simulation_api_v1_simulations__simulation_id__commit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "simulation_id",
+            "required": true,
+            "schema": {
+              "title": "Simulation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Commit Simulation",
+        "tags": [
+          "simulations"
+        ]
+      }
+    },
+    "/api/v1/simulations/{simulation_id}/exports/{kind}": {
+      "get": {
+        "operationId": "export_simulation_api_v1_simulations__simulation_id__exports__kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "simulation_id",
+            "required": true,
+            "schema": {
+              "title": "Simulation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ExportKind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Simulation",
         "tags": [
           "simulations"
         ]

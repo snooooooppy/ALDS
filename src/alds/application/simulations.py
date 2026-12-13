@@ -13,6 +13,10 @@ from datetime import UTC, datetime
 from typing import Any
 
 from alds.adapters.persistence.repositories import DatasetRepository
+from alds.adapters.spreadsheets.workbooks import (
+    build_appointment_workbook,
+    build_result_workbook,
+)
 from alds.application.orders import OrderSession
 from alds.application.simulation_engine import build_context, order_id, run_scope
 from alds.domain import adjustments as ADP
@@ -114,6 +118,8 @@ class SimulationSession:
     revisions: dict[str, int] = field(default_factory=dict)
     pending: set[str] = field(default_factory=set)
     saved_at: dict[str, str] = field(default_factory=dict)
+    committed: bool = False
+    committed_at: str | None = None
     expired: bool = False
     lock: Any = field(default_factory=threading.RLock)
 
@@ -276,6 +282,8 @@ class SimulationService:
             session.revisions[oid] = expected_revision + 1
             session.pending.discard(oid)
             session.saved_at[oid] = _now()
+            session.committed = False
+            session.committed_at = None
             return self._adjustment_view(session, work, oid, rec, expected_revision + 1)
 
     def batch(
@@ -330,7 +338,9 @@ class SimulationService:
         }
 
     def validate(self, simulation_id: str) -> dict[str, Any]:
-        session = self._store.get(simulation_id)
+        return self._validate(self._store.get(simulation_id))
+
+    def _validate(self, session: SimulationSession) -> dict[str, Any]:
         blockers: list[dict[str, Any]] = []
         if session.expired:
             blockers.append(
@@ -343,6 +353,14 @@ class SimulationService:
         for oid in sorted(session.pending):
             blockers.append(
                 {"code": "UNSAVED_ORDER", "order_id": oid, "message": "存在未保存的修改"}
+            )
+        for item in session.result.get("excluded") or []:
+            blockers.append(
+                {
+                    "code": "EXCLUDED_ORDER",
+                    "order_id": item.get("order_id"),
+                    "message": "红级阻断：" + str(item.get("detail") or item.get("reason") or ""),
+                }
             )
         for comparison in session.result.get("comparisons") or []:
             selected = next(
@@ -363,6 +381,47 @@ class SimulationService:
                     }
                 )
         return {"valid": not blockers, "expired": session.expired, "blockers": blockers}
+
+    def commit(self, simulation_id: str) -> dict[str, Any]:
+        session = self._store.get(simulation_id)
+        self._ensure_active(session)
+        with session.lock:
+            validation = self._validate(session)
+            if not validation["valid"]:
+                raise AppError(
+                    "VALIDATION_FAILED", "存在阻断项，无法提交方案", 409, validation["blockers"]
+                )
+            session.committed = True
+            session.committed_at = _now()
+            return {
+                "simulation_id": session.simulation_id,
+                "committed_at": session.committed_at,
+                "valid": True,
+            }
+
+    def export(self, simulation_id: str, kind: str) -> tuple[str, bytes]:
+        session = self._store.get(simulation_id)
+        self._ensure_active(session)
+        with session.lock:
+            if not session.committed:
+                raise AppError("SIMULATION_NOT_COMMITTED", "请先提交方案后再导出", 409)
+            validation = self._validate(session)
+            if not validation["valid"]:
+                raise AppError(
+                    "VALIDATION_FAILED", "存在阻断项，无法导出", 409, validation["blockers"]
+                )
+            if kind == "appointment":
+                data = build_appointment_workbook(session.result, session.raw_orders, session.names)
+                return f"预约单_{session.simulation_id[:8]}.xlsx", data
+            cost = self._cost(session.result, session.order_ids)
+            data = build_result_workbook(
+                session.result,
+                session.order_ids,
+                cost,
+                session.names,
+                list(session.context.get("capacity_notes") or []),
+            )
+            return f"模拟结果_{session.simulation_id[:8]}.xlsx", data
 
     def _ensure_active(self, session: SimulationSession) -> None:
         if session.expired:
@@ -538,6 +597,8 @@ class SimulationService:
             ],
             "cost_summary": self._cost(session.result, session.order_ids),
             "expired": session.expired,
+            "committed": session.committed,
+            "committed_at": session.committed_at,
         }
 
     def _adjustment_view(
@@ -576,6 +637,7 @@ class SimulationService:
         )
         return {
             "order_id": str(comparison.get("order_id") or ""),
+            "revision": session.revisions.get(str(comparison.get("order_id") or ""), 0),
             "status": self._status(comparison, selected),
             "selected_supplier_id": selected_id,
             "selection_source": comparison.get("selection_source") or SELECTABLE_SOURCE,

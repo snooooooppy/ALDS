@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+from io import BytesIO
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 
 from alds.api.dependencies import get_simulation_service
+from alds.api.schemas.exports import ExportKind
 from alds.api.schemas.simulations import (
     AdjustmentRequest,
     AdjustmentResult,
     BatchMode,
     BatchRequest,
     BatchResult,
+    CommitResult,
     SimulationRequest,
     SimulationResponse,
     ValidationResult,
@@ -93,3 +99,25 @@ def validate_simulation(
     service: SimulationService = Depends(get_simulation_service),
 ) -> ValidationResult:
     return ValidationResult.model_validate(service.validate(simulation_id))
+
+
+@router.post("/simulations/{simulation_id}/commit", response_model=CommitResult)
+def commit_simulation(
+    simulation_id: str,
+    service: SimulationService = Depends(get_simulation_service),
+) -> CommitResult:
+    return CommitResult.model_validate(service.commit(simulation_id))
+
+
+@router.get("/simulations/{simulation_id}/exports/{kind}")
+def export_simulation(
+    simulation_id: str,
+    kind: ExportKind,
+    service: SimulationService = Depends(get_simulation_service),
+) -> StreamingResponse:
+    filename, content = service.export(simulation_id, kind.value)
+    return StreamingResponse(
+        BytesIO(content),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"},
+    )

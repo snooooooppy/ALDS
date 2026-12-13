@@ -28,7 +28,7 @@ class DatasetStatus(ApiModel):
 
 class DatasetStatusResponse(ApiModel):
     datasets: list[DatasetStatus]
-    missing: list[DatasetKind] = Field(default_factory=list)
+    missing: list[DatasetKind]
 
 
 class DatasetPreview(ApiModel):

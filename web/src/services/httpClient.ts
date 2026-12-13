@@ -38,14 +38,15 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
 
   try {
+    const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
     const response = await fetch(path, {
       method,
       headers: {
         Accept: 'application/json',
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(body === undefined || isForm ? {} : { 'Content-Type': 'application/json' }),
         ...headers,
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
       signal: controller.signal,
       credentials: 'same-origin',
     });

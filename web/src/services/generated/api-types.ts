@@ -188,6 +188,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/simulations/{simulation_id}/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Commit Simulation */
+        post: operations["commit_simulation_api_v1_simulations__simulation_id__commit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/simulations/{simulation_id}/exports/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Simulation */
+        get: operations["export_simulation_api_v1_simulations__simulation_id__exports__kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/simulations/{simulation_id}/orders/{order_id}": {
         parameters: {
             query?: never;
@@ -358,6 +392,15 @@ export interface components {
              */
             file: string;
         };
+        /** CommitResult */
+        CommitResult: {
+            /** Committed At */
+            committed_at: string;
+            /** Simulation Id */
+            simulation_id: string;
+            /** Valid */
+            valid: boolean;
+        };
         /** CostSummary */
         CostSummary: {
             /** Best */
@@ -439,7 +482,7 @@ export interface components {
             /** Datasets */
             datasets: components["schemas"]["DatasetStatus"][];
             /** Missing */
-            missing?: components["schemas"]["DatasetKind"][];
+            missing: components["schemas"]["DatasetKind"][];
         };
         /** ErrorDetail */
         ErrorDetail: {
@@ -593,7 +636,12 @@ export interface components {
             /** Order Id */
             order_id: string;
             /** Proposals */
-            proposals?: components["schemas"]["SupplierProposal"][];
+            proposals: components["schemas"]["SupplierProposal"][];
+            /**
+             * Revision
+             * @default 0
+             */
+            revision: number;
             /**
              * Selected Supplier Id
              * @default null
@@ -903,6 +951,16 @@ export interface components {
         };
         /** SimulationResponse */
         SimulationResponse: {
+            /**
+             * Committed
+             * @default false
+             */
+            committed: boolean;
+            /**
+             * Committed At
+             * @default null
+             */
+            committed_at: string | null;
             cost_summary: components["schemas"]["CostSummary"];
             /** Created At */
             created_at: string;
@@ -912,7 +970,7 @@ export interface components {
              */
             expired: boolean;
             /** Orders */
-            orders?: components["schemas"]["OrderResult"][];
+            orders: components["schemas"]["OrderResult"][];
             parameters: components["schemas"]["SimulationParameters"];
             /** Simulation Id */
             simulation_id: string;
@@ -937,7 +995,7 @@ export interface components {
             /** Reasons */
             reasons?: string[];
             /** Segments */
-            segments?: components["schemas"]["SegmentResult"][];
+            segments: components["schemas"]["SegmentResult"][];
             /** Supplier Id */
             supplier_id: string;
             /**
@@ -984,7 +1042,7 @@ export interface components {
         /** ValidationResult */
         ValidationResult: {
             /** Blockers */
-            blockers?: components["schemas"]["ValidationBlocker"][];
+            blockers: components["schemas"]["ValidationBlocker"][];
             /** Expired */
             expired: boolean;
             /** Valid */
@@ -1359,6 +1417,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    commit_simulation_api_v1_simulations__simulation_id__commit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                simulation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_simulation_api_v1_simulations__simulation_id__exports__kind__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                simulation_id: string;
+                kind: components["schemas"]["ExportKind"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

@@ -28,6 +28,7 @@ from alds.api.schemas.simulations import (
     BatchItemResult,
     BatchRequest,
     BatchResult,
+    CommitResult,
     CostSummary,
     OrderCost,
     OrderResult,
@@ -75,6 +76,7 @@ CONTRACT_MODELS: tuple[type[BaseModel], ...] = (
     BatchRequest,
     BatchItemResult,
     BatchResult,
+    CommitResult,
     ValidationBlocker,
     ValidationResult,
 )

@@ -6,7 +6,9 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 
+from alds.adapters.spreadsheets.workbooks import build_appointment_workbook, safe_cell
 from alds.bootstrap.application import create_app
 from alds.bootstrap.runtime_paths import RuntimePaths
 from alds.config.settings import Settings
@@ -424,6 +426,119 @@ def test_switch_supplier_affects_only_target_order(client: TestClient) -> None:
         order for order in refreshed["orders"] if order["order_id"] == second["order_id"]
     )
     assert second_after["selected_supplier_id"] == second["selected_supplier_id"]
+
+
+def test_commit_and_export_workbooks(client: TestClient) -> None:
+    _seed_all(client)
+    simulation = _create(client)
+    sid = simulation["simulation_id"]
+
+    before = client.get(f"/api/v1/simulations/{sid}/exports/simulation")
+    assert before.status_code == 409
+    assert before.json()["code"] == "SIMULATION_NOT_COMMITTED"
+
+    committed = client.post(f"/api/v1/simulations/{sid}/commit")
+    assert committed.status_code == 200, committed.text
+    assert committed.json()["valid"] is True
+    assert committed.json()["committed_at"]
+
+    result_export = client.get(f"/api/v1/simulations/{sid}/exports/simulation")
+    assert result_export.status_code == 200, result_export.text
+    assert result_export.content[:2] == b"PK"
+    result_book = load_workbook(io.BytesIO(result_export.content))
+    assert result_book.sheetnames == ["异常内容", "比价情况", "成本最优", "成本最差", "成本汇总"]
+    summary_rows = list(result_book["成本汇总"].iter_rows(values_only=True))
+    assert summary_rows[2][1] == simulation["cost_summary"]["current"]
+
+    appointment_export = client.get(f"/api/v1/simulations/{sid}/exports/appointment")
+    assert appointment_export.status_code == 200, appointment_export.text
+    appointment_book = load_workbook(io.BytesIO(appointment_export.content))
+    assert appointment_book.sheetnames == ["原订单推荐信息", "供应商预约信息", "箱型数量汇总"]
+    detail_rows = list(appointment_book["供应商预约信息"].iter_rows(values_only=True))
+    assert len(detail_rows) > 1
+
+
+def test_saving_after_commit_requires_recommit(client: TestClient) -> None:
+    _seed_all(client)
+    simulation = _create(client)
+    sid = simulation["simulation_id"]
+    target = simulation["orders"][0]
+    segment = target["proposals"][0]["segments"][0]
+    assert client.post(f"/api/v1/simulations/{sid}/commit").status_code == 200
+
+    saved = client.patch(
+        f"/api/v1/simulations/{sid}/orders/{_path_order_id(target['order_id'])}",
+        json={
+            "segments": [{"unit_id": segment["unit_id"], "box_id": "B1", "box_count": 2}],
+            "expected_revision": 0,
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    refreshed = client.get(f"/api/v1/simulations/{sid}").json()
+    assert refreshed["committed"] is False
+    assert client.get(f"/api/v1/simulations/{sid}/exports/simulation").status_code == 409
+
+
+def test_formula_injection_guard() -> None:
+    assert safe_cell('=HYPERLINK("http://x")') == '\'=HYPERLINK("http://x")'
+    assert safe_cell("@cmd") == "'@cmd"
+    assert safe_cell("-12.30") == "-12.30"
+
+    result = {
+        "comparisons": [
+            {
+                "order_id": "P1|01|001",
+                "selected_supplier": "S1",
+                "proposals": [
+                    {
+                        "supplier_id": "S1",
+                        "complete": True,
+                        "total_amount": "10.00",
+                        "lines": [
+                            {
+                                "unit_id": "P1|01|001",
+                                "boxes": [{"box_id": "B1", "n": 1}],
+                                "n_boxes": 1,
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+        "dispatch": [
+            {
+                "order_id": "P1|01|001",
+                "supplier_id": "S1",
+                "business_date": "",
+                "zone_id": "Z1",
+                "origin_city": "苏州",
+                "dest_city": "北京",
+                "unit_id": "P1|01|001",
+                "box_id": "B1",
+                "n_boxes": 1,
+                "band_id": "V1",
+                "amount": "10.00",
+                "origin_source": "default",
+            }
+        ],
+    }
+    raw = {
+        "plan_id": "P1",
+        "center_id": "01",
+        "center_sap": "001",
+        "drug_name": "=1+1",
+        "drug_sap": "SAP1",
+        "zone_raw": "2~8℃",
+        "unit": "盒",
+        "qty": "1",
+        "hospital_city": "北京",
+    }
+
+    data = build_appointment_workbook(result, [raw], {"S1": "供应商一"})
+    book = load_workbook(io.BytesIO(data))
+    sheet = book["原订单推荐信息"]
+    column = schema.ORDER_COLUMNS.index("药物名称") + 1
+    assert sheet.cell(row=2, column=column).value == "'=1+1"
 
 
 def test_dataset_change_expires_simulation(client: TestClient) -> None:

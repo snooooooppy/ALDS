@@ -60,15 +60,16 @@ class SupplierProposal(ApiModel):
     under_constraint: bool = True
     total_amount: Money | None = None
     reasons: list[str] = Field(default_factory=list)
-    segments: list[SegmentResult] = Field(default_factory=list)
+    segments: list[SegmentResult]
 
 
 class OrderResult(ApiModel):
     order_id: Identifier
+    revision: int = Field(default=0, ge=0)
     status: OrderStatus
     selected_supplier_id: Identifier | None = None
     selection_source: SelectionSource = SelectionSource.RECOMMENDED_AUTO
-    proposals: list[SupplierProposal] = Field(default_factory=list)
+    proposals: list[SupplierProposal]
     current_amount: Money | None = None
 
 
@@ -108,9 +109,17 @@ class SimulationResponse(ApiModel):
     simulation_id: Identifier
     created_at: str
     parameters: SimulationParameters
-    orders: list[OrderResult] = Field(default_factory=list)
+    orders: list[OrderResult]
     cost_summary: CostSummary
     expired: bool = False
+    committed: bool = False
+    committed_at: str | None = None
+
+
+class CommitResult(ApiModel):
+    simulation_id: Identifier
+    committed_at: str
+    valid: bool
 
 
 class SegmentAdjustment(ApiModel):
@@ -184,4 +193,4 @@ class ValidationBlocker(ApiModel):
 class ValidationResult(ApiModel):
     valid: bool
     expired: bool
-    blockers: list[ValidationBlocker] = Field(default_factory=list)
+    blockers: list[ValidationBlocker]
