@@ -7,7 +7,8 @@ share/箱型推荐工作台_v8_分享包/
 # ---- 运行期产物 ----
 prototype/output/
 prototype/uploads/
-prototype/templates/       # 工作台启动时由 ensure_templates() 自动生成
+# 工作台启动时由 ensure_templates() 自动生成
+prototype/templates/
 prototype/__pycache__/
 __pycache__/
 *.py[cod]
@@ -21,9 +22,23 @@ build/
 dist/
 *.spec
 
+# ---- 正式工程 ----
+.venv/
+.env
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+web/node_modules/
+web/coverage/
+web/test-results/
+web/playwright-report/
+
 # ---- 编辑器 / 系统 ----
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# ---- TypeScript 构建缓存 ----
+*.tsbuildinfo
