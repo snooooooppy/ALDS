@@ -221,13 +221,12 @@ export function SimulationResultsPage() {
       <header className="top">
         <div>
           <h1>模拟结果</h1>
-          <p>
-            模拟编号 {simulation.simulation_id.slice(0, 8)} · 供应商{' '}
-            {simulation.parameters.suppliers.join('、')} · α {simulation.parameters.alpha} · 起点{' '}
-            {simulation.parameters.default_origin_city}
-          </p>
+          <p>12 列订单明细逐段改箱型/箱数即时出价，异常票可人工指定；成本汇总由服务端统一计算。</p>
         </div>
-        <div className="right">
+        <div className="right" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <span className="pill">模拟 {simulation.simulation_id.slice(0, 8)}</span>
+          <span className="pill">供应商 {simulation.parameters.suppliers.join('、')}</span>
+          <span className="pill blue">α：{simulation.parameters.alpha}</span>
           {simulation.expired ? <span className="pill">结果已过期</span> : null}
           {simulation.committed ? <span className="pill blue">已提交</span> : null}
           <span className="pill">无方案 {cost.no_plan} 票</span>

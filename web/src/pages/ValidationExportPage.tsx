@@ -114,12 +114,15 @@ export function ValidationExportPage() {
       <header className="top">
         <div>
           <h1>校验与导出</h1>
-          <p>
-            模拟编号 {simulation.simulation_id.slice(0, 8)} ·{' '}
-            {simulation.committed ? '已提交' : '未提交'}
-          </p>
+          <p>只保留方案校验与两类导出。</p>
         </div>
         <div className="right">
+          <span className="pill">模拟 {simulation.simulation_id.slice(0, 8)}</span>
+          {simulation.committed ? (
+            <span className="pill blue">已提交</span>
+          ) : (
+            <span className="pill">未提交</span>
+          )}
           {simulation.expired ? <span className="pill">结果已过期</span> : null}
           {simulation.committed ? <span className="pill blue">已提交</span> : null}
           <button type="button" className="btn sm" onClick={() => navigate('/simulation-results')}>
@@ -160,6 +163,9 @@ export function ValidationExportPage() {
           <span className="bar" />
           校验结果
         </h2>
+        <p className="hint">
+          检查方案完整性、人工指定计费与回归自检。人工指定票按页面上填写的箱型/箱数/单价计费，回写只影响本票本次会话。
+        </p>
         {validation.valid ? (
           <div className="notice notice--ok">校验通过，可以提交方案并导出。</div>
         ) : (
@@ -205,13 +211,17 @@ export function ValidationExportPage() {
           <span className="bar" />
           导出
         </h2>
+        <p className="hint">
+          模拟结果按异常、比价、成本最优、成本最差分工作表展示；预约单包含原订单推荐信息、供应商预约明细与箱型数量汇总，统一
+          35 列两列表头。结果已过期时导出暂停。
+        </p>
         {simulation.committed ? (
           <div className="row">
             <a className="btn primary" href={exportUrl(simulationId, 'simulation')} download>
-              下载模拟结果
+              导出模拟结果
             </a>
             <a className="btn" href={exportUrl(simulationId, 'appointment')} download>
-              下载预约单
+              导出预约单
             </a>
           </div>
         ) : (

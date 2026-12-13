@@ -193,6 +193,17 @@ def _seed_all(client: TestClient) -> None:
     assert response.status_code == 200, response.text
 
 
+def test_load_sample_orders_and_template(client: TestClient) -> None:
+    loaded = client.post("/api/v1/orders/sample")
+    assert loaded.status_code == 200, loaded.text
+    assert loaded.json()["imported"] == 64
+    assert len(client.get("/api/v1/orders").json()["rows"]) == 64
+
+    template = client.get("/api/v1/orders/template")
+    assert template.status_code == 200
+    assert template.content[:2] == b"PK"
+
+
 def test_create_simulation_and_adjust_one_order(client: TestClient) -> None:
     _seed_all(client)
     simulation = _create(client)

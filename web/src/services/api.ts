@@ -61,6 +61,14 @@ export function importOrders(file: File): Promise<OrderImportResult> {
   return request<OrderImportResult>('/api/v1/orders/import', { method: 'POST', body: form });
 }
 
+export function loadSampleOrders(): Promise<OrderImportResult> {
+  return request<OrderImportResult>('/api/v1/orders/sample', { method: 'POST' });
+}
+
+export function orderTemplateUrl(): string {
+  return '/api/v1/orders/template';
+}
+
 export function saveOrders(rows: OrderRow[]): Promise<OrderListResponse> {
   return request<OrderListResponse>('/api/v1/orders', { method: 'PUT', body: { rows } });
 }

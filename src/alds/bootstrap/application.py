@@ -7,6 +7,7 @@ import sys
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from os import environ
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -22,6 +23,7 @@ from alds.api.router import router as api_router
 from alds.application.datasets import DatasetService
 from alds.application.orders import OrderSession
 from alds.application.preferences import PreferencesService
+from alds.application.samples import SampleDataSeeder
 from alds.application.simulations import SimulationService, SimulationStore
 from alds.bootstrap.runtime_paths import resource_root
 from alds.config.constants import API_PREFIX, APP_DISPLAY_NAME
@@ -68,6 +70,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     database.initialize()
 
     dataset_repository = DatasetRepository(database.session_factory)
+    catalog = DatasetCatalog()
+    if environ.get("ALDS_SKIP_SAMPLE_SEED") != "1":
+        SampleDataSeeder(dataset_repository, catalog).seed_if_empty()
     simulation_store = SimulationStore()
     order_session = OrderSession()
 
@@ -89,7 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.database = database
     app.state.session_token = secrets.token_urlsafe(32)
     app.state.dataset_service = DatasetService(
-        dataset_repository, DatasetCatalog(), on_change=simulation_store.expire_all
+        dataset_repository, catalog, on_change=simulation_store.expire_all
     )
     app.state.order_session = order_session
     app.state.simulation_service = SimulationService(

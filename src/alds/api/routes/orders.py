@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from io import BytesIO
+from urllib.parse import quote
 
+from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi.responses import StreamingResponse
+
+from alds.adapters.spreadsheets.templates import build_template
 from alds.api.dependencies import get_order_session
 from alds.api.schemas.orders import (
     OrderImportResult,
@@ -12,12 +17,34 @@ from alds.api.schemas.orders import (
     OrderRowsUpdate,
 )
 from alds.application.orders import OrderSession
+from alds.application.samples import sample_orders
+from alds.domain import schema
 
 router = APIRouter()
 
 
 def _to_models(rows: list[dict[str, str]]) -> list[OrderRow]:
     return [OrderRow.model_validate(row) for row in rows]
+
+
+@router.get("/orders/template")
+def order_template() -> StreamingResponse:
+    columns = list(schema.ORDER_COLUMNS)
+    content = build_template("待分析订单信息", columns, {column: column for column in columns})
+    filename = "待分析订单信息模板.xlsx"
+    return StreamingResponse(
+        BytesIO(content),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"},
+    )
+
+
+@router.post("/orders/sample", response_model=OrderImportResult)
+def load_sample_orders(
+    session: OrderSession = Depends(get_order_session),
+) -> OrderImportResult:
+    rows = session.replace(sample_orders())
+    return OrderImportResult(orders=_to_models(rows), imported=len(rows), warnings=[])
 
 
 @router.post("/orders/import", response_model=OrderImportResult)

@@ -33,11 +33,15 @@ export function WorkbenchLayout() {
     <div>
       <aside className="side">
         <div className="brand">
-          <b>ALDS</b>
-          <p>临床冷链箱型智能推荐工作台</p>
+          <b>箱型推荐工作台</b>
+          <p>
+            装箱模拟 · 多供应商比价
+            <br />
+            本地运行，数据不出本机
+          </p>
         </div>
         <nav className="nav">
-          <div className="cap">工作流程</div>
+          <div className="cap">操作流程</div>
           {steps.map((step) => (
             <NavLink
               key={step.to}
@@ -50,7 +54,16 @@ export function WorkbenchLayout() {
           ))}
         </nav>
         <div className="sidefoot">
-          <button type="button" className="btn sm" disabled={busy} onClick={() => void shutdown()}>
+          配套数据自动记忆
+          <br />
+          订单数据每次上传
+          <button
+            type="button"
+            className="btn sm"
+            style={{ marginTop: '10px' }}
+            disabled={busy}
+            onClick={() => void shutdown()}
+          >
             退出应用
           </button>
         </div>

@@ -18,7 +18,10 @@ type DatasetCardProps = {
 export function DatasetCard({ status, onChanged, notify }: DatasetCardProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [preview, setPreview] = useState<DatasetPreview | null>(null);
+  const isSample = status.source === '内置示例';
+  const badge = status.loaded ? (isSample ? '示例数据' : '已记忆') : '未载入';
 
   const importFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) {
@@ -68,45 +71,73 @@ export function DatasetCard({ status, onChanged, notify }: DatasetCardProps) {
 
   return (
     <div className="dcard">
-      <h3>{status.label}</h3>
+      <h3>
+        {status.label} <span className={`badge${isSample ? ' blue' : ''}`}>{badge}</span>
+      </h3>
       <p>
-        {status.required ? '必需' : '可选'} ·{' '}
-        {status.loaded ? `已导入 ${status.row_count} 行` : '未导入'}
+        {status.required ? '必需数据' : '可选数据'} ·{' '}
+        {status.loaded ? `${status.row_count} 行` : '上传后自动记忆'}
       </p>
-      <div className="acts">
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".csv,.xlsx"
-          hidden
-          multiple={status.kind === 'quotes'}
-          onChange={(event) => void importFiles(event.target.files)}
-        />
+      <div className="files">
+        {status.loaded ? (
+          <div className="file">
+            <span className="fn" title={status.source ?? ''}>
+              {status.source || '已导入'}
+            </span>
+            <span className={`badge ${isSample ? 'blue' : 'ok'}`}>{badge}</span>
+            <span className="muted">{status.row_count}行</span>
+          </div>
+        ) : (
+          <div className="muted">暂无文件</div>
+        )}
+      </div>
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".csv,.xlsx"
+        hidden
+        multiple={status.kind === 'quotes'}
+        onChange={(event) => void importFiles(event.target.files)}
+      />
+      <div
+        className={`drop${dragging ? ' over' : ''}`}
+        onClick={() => inputRef.current?.click()}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          void importFiles(event.dataTransfer.files);
+        }}
+      >
+        拖入文件或点击选择（可多选）
+      </div>
+      <div className="acts" style={{ marginTop: '10px' }}>
         <button
           type="button"
-          className="btn sm primary"
+          className="btn sm"
           disabled={busy}
           onClick={() => inputRef.current?.click()}
         >
-          导入
+          选择文件
         </button>
+        <a className="btn sm" href={templateUrl(status.kind)} download>
+          下载模板
+        </a>
         <button
           type="button"
           className="btn sm"
           disabled={!status.loaded || busy}
           onClick={openPreview}
         >
-          预览
+          在线查看
         </button>
-        <a className="btn sm" href={templateUrl(status.kind)} download>
-          模板
-        </a>
         <button type="button" className="btn sm" disabled={!status.loaded || busy} onClick={clear}>
-          清空
+          清空本模块
         </button>
-        <span className={`badge ${status.loaded ? 'ok' : 'warn'}`}>
-          {status.loaded ? '就绪' : '缺失'}
-        </span>
       </div>
       {preview ? (
         <Modal title={`${status.label} 预览`} onClose={() => setPreview(null)}>

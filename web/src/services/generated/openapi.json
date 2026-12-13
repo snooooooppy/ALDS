@@ -2007,6 +2007,46 @@
         ]
       }
     },
+    "/api/v1/orders/sample": {
+      "post": {
+        "operationId": "load_sample_orders_api_v1_orders_sample_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Load Sample Orders",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/v1/orders/template": {
+      "get": {
+        "operationId": "order_template_api_v1_orders_template_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Order Template",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
     "/api/v1/preferences": {
       "get": {
         "operationId": "get_preferences_api_v1_preferences_get",

@@ -7,7 +7,10 @@ a = Analysis(
     [str(ROOT / "packaging" / "windows" / "entry.py")],
     pathex=[str(ROOT / "src")],
     binaries=[],
-    datas=[(str(ROOT / "web" / "dist"), "web/dist")],
+    datas=[
+        (str(ROOT / "web" / "dist"), "web/dist"),
+        (str(ROOT / "src" / "alds" / "resources"), "alds/resources"),
+    ],
     hiddenimports=[
         "uvicorn.logging",
         "uvicorn.loops.auto",

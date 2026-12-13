@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '@/shared/components/ToastProvider';
 import { DataPreparationPage } from './DataPreparationPage';
@@ -31,9 +32,11 @@ describe('DataPreparationPage', () => {
     );
 
     render(
-      <ToastProvider>
-        <DataPreparationPage />
-      </ToastProvider>,
+      <MemoryRouter>
+        <ToastProvider>
+          <DataPreparationPage />
+        </ToastProvider>
+      </MemoryRouter>,
     );
 
     expect(screen.getByRole('heading', { name: '数据准备' })).toBeInTheDocument();
