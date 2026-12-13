@@ -10,7 +10,7 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 from alds.config.constants import DEFAULT_HOST, DEFAULT_PORT
-from alds.config.runtime_paths import RuntimePaths
+from alds.config.runtime_paths import RuntimePaths, config_root
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,15 +22,26 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> Settings:
-        directory = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path.cwd()
-        values = dotenv_values(directory / ".env", interpolate=False)
+        root = config_root()
+        frozen = bool(getattr(sys, "frozen", False))
+        cwd_env = Path.cwd() / ".env"
+        env_file = root / ".env" if frozen or not cwd_env.is_file() else cwd_env
+        values = dotenv_values(env_file, interpolate=False)
+        env_dir = env_file.parent
 
         def setting(key: str, default: str) -> str:
             return os.environ.get(key, values.get(key) or default)
 
-        data_dir = setting("ALDS_DATA_DIR", "")
-        base = Path.cwd() if "ALDS_DATA_DIR" in os.environ else directory
-        data_path = (base / Path(data_dir).expanduser()).resolve() if data_dir else None
+        env_data_dir = os.environ.get("ALDS_DATA_DIR")
+        file_data_dir = values.get("ALDS_DATA_DIR") or ""
+        if env_data_dir:
+            # 系统环境变量是显式调用，相对路径沿用当前目录语义。
+            data_path = (Path.cwd() / Path(env_data_dir).expanduser()).resolve()
+        elif file_data_dir:
+            # .env 中的相对路径以 .env 所在目录为基准，与启动目录无关。
+            data_path = (env_dir / Path(file_data_dir).expanduser()).resolve()
+        else:
+            data_path = None
         return cls(
             host=setting("ALDS_HOST", DEFAULT_HOST),
             port=int(setting("ALDS_PORT", str(DEFAULT_PORT))),

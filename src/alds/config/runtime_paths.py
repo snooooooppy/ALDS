@@ -28,6 +28,17 @@ def resource_root() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
+def config_root() -> Path:
+    """配置与相对路径基准：开发为仓库根，打包为可执行文件目录。
+
+    不能使用 ``Path.cwd()``：从 ``web/`` 等子目录启动时，cwd 会改变，
+    导致读取不到仓库根目录的 ``.env``，相对数据目录也会落到子目录。
+    """
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parents[3]
+
+
 @dataclass(frozen=True, slots=True)
 class RuntimePaths:
     base_dir: Path
