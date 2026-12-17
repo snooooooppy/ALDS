@@ -94,8 +94,43 @@
 .decision .portal-sheet {
   border-radius: 10px;
 }
+.packing-filters,
+.packing-filters label {
+  display: flex;
+  align-items: center;
+}
+.packing-filters {
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--hair);
+  color: #42566e;
+  font-size: 12px;
+}
+.packing-filters label {
+  gap: 6px;
+  cursor: pointer;
+}
+.packing-filters input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: #087bcd;
+}
+.packing-filters input[type='number'] {
+  width: 72px;
+  height: 28px;
+  padding: 4px 6px;
+}
+.packing-filters [role='alert'] {
+  color: #a15800;
+}
+.packing-filters output {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
 .decision .decision-scroll {
-  max-height: max(320px, calc(100dvh - 242px));
+  max-height: max(320px, calc(100dvh - 291px));
   overscroll-behavior: contain;
   scroll-padding-top: 38px;
 }
@@ -422,7 +457,7 @@
     flex: 1 0 auto;
   }
   .decision .decision-scroll {
-    max-height: calc(100dvh - 308px);
+    max-height: max(300px, calc(100dvh - 357px));
   }
 }
 @media (max-width: 780px) {
@@ -448,7 +483,7 @@
     padding-bottom: 130px;
   }
   .decision .decision-scroll {
-    max-height: max(300px, calc(100dvh - 384px));
+    max-height: max(300px, calc(100dvh - 473px));
   }
 }
 .result-table .expand-order,

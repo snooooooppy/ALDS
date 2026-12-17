@@ -1,6 +1,14 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { OrderResult, SegmentResult } from '@/services/api';
-import { available, boxLabel, money, proposalOf, rowsOf } from './selectors';
+import {
+  available,
+  boxLabel,
+  money,
+  proposalOf,
+  rowsOf,
+  utilization,
+  utilizationText,
+} from './selectors';
 
 function CountInput({
   segment,
@@ -131,6 +139,11 @@ export function OrderDetail({
                       <>
                         <td rowSpan={span}>
                           <span className="temp-dot">{row.zone_label || s?.zone_label || '—'}</span>
+                          {s && (
+                            <small title="该温区货物总体积占箱组有效容积的比例">
+                              装载率 {utilizationText(utilization(s))}
+                            </small>
+                          )}
                         </td>
                         {s ? (
                           <>

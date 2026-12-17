@@ -164,6 +164,35 @@
         "title": "Body_edit_row_api_v1_datasets__kind__rows__index__patch",
         "type": "object"
       },
+      "Body_export_review_api_v1_datasets_review_export_post": {
+        "properties": {
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewLine"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "suppliers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Suppliers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "origin",
+          "suppliers"
+        ],
+        "title": "Body_export_review_api_v1_datasets_review_export_post",
+        "type": "object"
+      },
       "Body_import_dataset_api_v1_datasets__kind__import_post": {
         "properties": {
           "files": {
@@ -1428,11 +1457,17 @@
             "$ref": "#/components/schemas/SelectionSource",
             "default": "recommended_auto"
           },
+          "source_order": {
+            "minimum": 1,
+            "title": "Source Order",
+            "type": "integer"
+          },
           "status": {
             "$ref": "#/components/schemas/OrderStatus"
           }
         },
         "required": [
+          "source_order",
           "order_id",
           "rows",
           "status",
@@ -2548,6 +2583,18 @@
             "default": null,
             "title": "Unit Price"
           },
+          "volume_utilization": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Volume Utilization"
+          },
           "zone_id": {
             "anyOf": [
               {
@@ -3220,6 +3267,48 @@
           }
         },
         "summary": "Review Draft",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/api/v1/datasets/review/export": {
+      "post": {
+        "operationId": "export_review_api_v1_datasets_review_export_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_export_review_api_v1_datasets_review_export_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Review",
         "tags": [
           "datasets"
         ]
@@ -4856,6 +4945,16 @@
             "schema": {
               "title": "Revision",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confirm_reset",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Confirm Reset",
+              "type": "boolean"
             }
           }
         ],

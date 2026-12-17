@@ -193,9 +193,12 @@ def recalculate(
     simulation_id: str,
     order_id: str,
     revision: int,
+    confirm_reset: bool = False,
     service: SimulationService = Depends(get_simulation_service),
 ) -> AdjustmentResult:
-    return AdjustmentResult.model_validate(service.recalculate(simulation_id, order_id, revision))
+    return AdjustmentResult.model_validate(
+        service.recalculate(simulation_id, order_id, revision, confirm_reset=confirm_reset)
+    )
 
 
 @router.get("/reports")

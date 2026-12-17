@@ -168,8 +168,9 @@ def order_gaps(
     missing_rates: dict[str, list[OrderIssue]] = defaultdict(list)
     ticket_rows: dict[str, list[int]] = defaultdict(list)
 
-    def report(oid: str, issue: OrderIssue) -> None:
-        gaps[oid].append(f"第 {issue.row} 行 {issue.message}")
+    def report(oid: str, issue: OrderIssue, *, blocking: bool = True) -> None:
+        if blocking:
+            gaps[oid].append(f"第 {issue.row} 行 {issue.message}")
         if issues is not None:
             issues.append(issue)
 
@@ -224,14 +225,17 @@ def order_gaps(
     # Preserve explicit manual pricing for a batch with no quoted alternative.
     has_priced = any(options and oid not in gaps for oid, options in priced.items())
     for oid, options in priced.items():
-        if options or (allow_manual and not has_priced and manual[oid] and oid not in gaps):
+        if options:
             continue
+        # A manually priced shipment still needs its original missing rate recorded.
+        blocking = not (allow_manual and not has_priced and manual[oid] and oid not in gaps)
         if missing_rates[oid]:
             for issue in missing_rates[oid]:
-                report(oid, issue)
+                report(oid, issue, blocking=blocking)
         else:
             message = "请维护同一供应商覆盖整票温区的箱型及报价"
-            gaps[oid].append(message)
+            if blocking:
+                gaps[oid].append(message)
             if issues is not None:
                 issues.extend(
                     OrderIssue(i, "zone_raw", message, "quotes") for i in ticket_rows[oid]

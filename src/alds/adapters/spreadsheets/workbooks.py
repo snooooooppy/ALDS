@@ -22,13 +22,35 @@ from alds.domain import schema as SCH
 
 _DANGEROUS = ("=", "+", "-", "@", "\t", "\r")
 _NUMERIC = re.compile(r"^-?\d+(?:\.\d+)?$")
+_INVALID_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+_MASTERS = {
+    "pv": "物料尺寸",
+    "quotes": "供应商报价",
+    "zones": "运输温区",
+    "geo": "箱型规格",
+    None: "订单信息",
+}
+_FIELDS_TO_CHECK = {
+    "pv": "物料编码、长、宽、高",
+    "quotes": "起止城市、温区及承运商报价",
+    "zones": "适用运输温区",
+    "geo": "温区与可用箱型",
+    None: "包装单位",
+}
+_ISSUE_WIDTHS = {
+    "待维护清单": (13, 34, 24, 18, 60, 26, 15),
+    "异常内容": (34, 18, 22, 18, 13, 18, 24, 60, 28, 28, 24, 13, 24, 18, 15),
+}
 
 
 def safe_cell[T](value: T) -> T | str:
-    """外部文本以 = + - @ 等开头时加前导单引号，避免被 Excel 当公式执行。"""
-    if isinstance(value, str) and value[:1] in _DANGEROUS and not _NUMERIC.match(value):
-        return "'" + value
-    return value
+    """在导出时标出 XML 不支持的字符，并避免 Excel 将外部文本当作公式。"""
+    if not isinstance(value, str):
+        return value
+    text = _INVALID_XML.sub("\ufffd", value)
+    if text[:1] in _DANGEROUS and not _NUMERIC.match(text):
+        return "'" + text
+    return text
 
 
 def _build_bytes(sheets: list[tuple[str, list[list[Any]], tuple[int, ...]]]) -> bytes:
@@ -41,6 +63,12 @@ def _build_bytes(sheets: list[tuple[str, list[list[Any]], tuple[int, ...]]]) -> 
         for row in rows:
             worksheet.append([safe_cell(value) for value in row])
         worksheet.freeze_panes = "A2"
+        if title in _ISSUE_WIDTHS:
+            worksheet.auto_filter.ref = worksheet.dimensions
+            for i, width in enumerate(_ISSUE_WIDTHS[title], 1):
+                worksheet.column_dimensions[get_column_letter(i)].width = width
+            for cell in worksheet[1]:
+                cell.font = Font(bold=True)
         for column in text_columns:
             for cells in worksheet.iter_rows(min_col=column, max_col=column):
                 for cell in cells:
@@ -48,6 +76,26 @@ def _build_bytes(sheets: list[tuple[str, list[list[Any]], tuple[int, ...]]]) -> 
     stream = io.BytesIO()
     workbook.save(stream)
     return stream.getvalue()
+
+
+def build_review_workbook(issues: list[dict[str, Any]]) -> bytes:
+    """Use the order review grid's one-based row numbers, including unsaved edits."""
+    rows: list[list[Any]] = [
+        ["订单行号", "订单号", "药物SAP编码", "待维护项目", "异常说明", "处理说明", "发运状态"]
+    ]
+    for issue in issues:
+        rows.append(
+            [
+                issue["row"],
+                issue["order_id"],
+                issue["sap_code"],
+                _MASTERS[issue["master"]],
+                issue["message"],
+                "补齐后重新核对",
+                "未发运",
+            ]
+        )
+    return _build_bytes([("待维护清单", rows, (2, 3))])
 
 
 def _eligible(proposals: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -107,6 +155,10 @@ def build_result_workbook(
     compare: list[list[Any]] = []
     best: list[list[Any]] = []
     worst: list[list[Any]] = []
+    shipped = set(order_ids)
+    review: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for issue in result.get("review_issues", []):
+        review[issue["order_id"]].append(issue)
 
     for comparison in comparisons:
         proposals = comparison.get("proposals") or []
@@ -115,6 +167,12 @@ def build_result_workbook(
             manual = CC.manual_ok(proposal)
             chosen = comparison.get("selected_supplier") == supplier
             status = "完整" if _eligible([proposal]) else "异常"
+            note = ""
+            if manual and chosen:
+                note = "；".join(
+                    f"已人工补价，原第 {i['row']} 行 SAP {i['sap_code']}：{i['message']}"
+                    for i in review.get(comparison["order_id"], [])
+                )
             compare.append(
                 [
                     comparison.get("order_id", ""),
@@ -132,7 +190,7 @@ def build_result_workbook(
                     _box_text(proposal),
                     _reasons_text(proposal),
                     "",
-                    "",
+                    note,
                     capacity_label,
                 ]
             )
@@ -156,10 +214,29 @@ def build_result_workbook(
                 ]
             )
 
-    for oid, reasons in result.get("pending_orders", {}).items():
-        for reason in reasons:
+    # Tickets eligible for manual pricing have review issues but may never enter pending_orders.
+    for oid, issues in review.items():
+        if oid in shipped:
+            continue
+        for issue in issues:
             abnormal.append(
-                [oid, "", "待维护（未计入）", "", "", "", "", reason, "补齐后重新模拟", "", ""]
+                [
+                    oid,
+                    "",
+                    "待维护（未计入）",
+                    "",
+                    "",
+                    "",
+                    "",
+                    f"第 {issue['row']} 行 {issue['message']}",
+                    _FIELDS_TO_CHECK[issue["master"]],
+                    "补齐后整票重新测算",
+                    "",
+                    issue["row"],
+                    issue["sap_code"],
+                    _MASTERS[issue["master"]],
+                    "未发运",
+                ]
             )
     for item in result.get("excluded") or []:
         abnormal.append(
@@ -198,32 +275,25 @@ def build_result_workbook(
             )
 
     universe = result.get("_universe") or {"comparisons": comparisons}
+    # Use the same per-ticket benchmark as the API. A tie is one ticket, not
+    # multiple billable amounts. Keep all tied carrier codes for reconciliation.
+    benchmark = {o["order_id"]: o for o in cost_summary["orders"]}
     for comparison in universe.get("comparisons") or []:
-        eligible = _eligible(comparison.get("proposals") or [])
-        if not eligible:
+        oid = comparison["order_id"]
+        order = benchmark.get(oid)
+        if not order:
             continue
-        amounts = [Decimal(str(proposal["total_amount"])) for proposal in eligible]
-        low, high = min(amounts), max(amounts)
-        for proposal in eligible:
-            amount = Decimal(str(proposal["total_amount"]))
-            if amount == low:
-                best.append(
-                    [
-                        comparison.get("order_id", ""),
-                        proposal.get("supplier_id", ""),
-                        proposal.get("total_amount", ""),
-                        "成本最优",
-                    ]
-                )
-            if amount == high:
-                worst.append(
-                    [
-                        comparison.get("order_id", ""),
-                        proposal.get("supplier_id", ""),
-                        proposal.get("total_amount", ""),
-                        "成本最高",
-                    ]
-                )
+        eligible = _eligible(comparison.get("proposals") or [])
+        for key, target, label in (("best", best, "成本最优"), ("worst", worst, "成本最高")):
+            value = order[key]
+            if value is None:
+                continue
+            suppliers = [
+                str(p["supplier_id"])
+                for p in eligible
+                if Decimal(str(p["total_amount"])) == Decimal(value)
+            ]
+            target.append([oid, "、".join(suppliers), value, label])
 
     comparable = bool(cost_summary.get("comparable"))
     best.append(
@@ -234,21 +304,31 @@ def build_result_workbook(
     )
 
     summary_rows = CC.summary_rows(cost_summary)
+    paired = sum(o["current"] is not None and o["best"] is not None for o in benchmark.values())
+    if cost_summary["covered"]:
+        summary_rows[2][1] = cost_summary["current"]
+    if not paired:
+        summary_rows[4][1:] = ["不可比", "没有同时具备当前金额和有效报价的订单"]
+    else:
+        summary_rows[4][1:] = [
+            cost_summary["gap"],
+            f"按同一组 {paired} 票计算，最低价取全部供应商的有效报价",
+        ]
     if "saving" in cost_summary:
         summary_rows.append(
             [
                 "较最高价方案节省差额",
-                cost_summary["saving"],
-                f"可比价 {cost_summary['comparable_count']} 票",
+                cost_summary["saving"] if paired else "不可比",
+                f"可比价 {paired} 票",
             ]
         )
-    if any((o["current"] is None) != (o["best"] is None) for o in cost_summary.get("orders", [])):
-        summary_rows[4][1:] = ["不可比", "当前方案与报价基准覆盖的订单不同，不能直接比较差额"]
-    elif cost_summary.get("manual_released"):
-        summary_rows[4][1:] = [cost_summary["gap"], "当前成本含人工指定金额，最优成本取供应商报价"]
     return _build_bytes(
         [
-            ("异常内容", [common] + abnormal, (1, 2)),
+            (
+                "异常内容",
+                [common + ["订单行号", "药物SAP编码", "待维护项目", "发运状态"]] + abnormal,
+                (1, 2, 13),
+            ),
             ("比价情况", [common] + compare, (1, 2)),
             ("成本最优", [["订单号", "供应商编码", "整票金额（元）", "结论"]] + best, (1, 2)),
             ("成本最差", [["订单号", "供应商编码", "整票金额（元）", "结论"]] + worst, (1, 2)),

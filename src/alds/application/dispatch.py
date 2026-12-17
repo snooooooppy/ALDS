@@ -1,4 +1,4 @@
-"""A shipment is a subset of one simulation, priced only against invited carriers."""
+"""A shipment narrows the tickets, while retaining all carriers' benchmark tariffs."""
 
 from collections import Counter, OrderedDict
 from dataclasses import replace
@@ -13,6 +13,21 @@ from alds.application.simulation_validation import validate_session
 from alds.shared.errors import AppError
 
 
+def _ticket_subset(source: dict[str, Any], selected: set[str]) -> dict[str, Any]:
+    """Restrict both the working result and its slim tariff projection without mutating either."""
+    result = dict(source)
+    for key in ("comparisons", "dispatch", "excluded", "rejects", "units"):
+        if key in source:
+            # Some rejection records identify only the shipping unit (ticket#zone).
+            result[key] = [
+                row
+                for row in source[key]
+                if (row.get("order_id") or str(row.get("unit_id", "")).partition("#")[0])
+                in selected
+            ]
+    return result
+
+
 def shipment(session: SimulationSession, revisions: dict[str, int]) -> SimulationSession:
     selected = set(revisions)
     if not selected or not selected.issubset(session.order_ids):
@@ -20,11 +35,10 @@ def shipment(session: SimulationSession, revisions: dict[str, int]) -> Simulatio
     if any(session.revisions.get(oid, 0) != rev for oid, rev in revisions.items()):
         raise AppError("DISPATCH_CHANGED", "订单已修改，请刷新后重新确认", 409)
     ids = [oid for oid in session.order_ids if oid in selected]
-    result = dict(session.result)
-    result.pop("_universe", None)
-    for key in ("comparisons", "dispatch", "excluded", "rejects", "units"):
-        result[key] = [row for row in result.get(key, []) if row.get("order_id") in selected]
-    result["pending_orders"] = {}
+    # Keep batch-level pending_orders for the internal report. They have no shipment rows.
+    result = _ticket_subset(session.result, selected)
+    if "_universe" in result:
+        result["_universe"] = _ticket_subset(result["_universe"], selected)
     return replace(
         session,
         order_ids=ids,
@@ -36,11 +50,7 @@ def shipment(session: SimulationSession, revisions: dict[str, int]) -> Simulatio
 
 def totals(batch: SimulationSession) -> dict[str, Any]:
     cost = presenter.cost(batch.result, batch.order_ids)
-    comparable = [
-        o
-        for o in cost["orders"]
-        if o["current"] is not None and o["worst"] is not None and not o["manual"]
-    ]
+    comparable = presenter.comparable_orders(cost)
     saving = sum((Decimal(o["worst"]) - Decimal(o["current"]) for o in comparable), Decimal("0.00"))
     boxes: Counter[tuple[str, str]] = Counter()
     for comparison in batch.result["comparisons"]:

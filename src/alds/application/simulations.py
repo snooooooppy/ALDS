@@ -13,12 +13,12 @@ from alds.adapters.spreadsheets.workbooks import (
 )
 from alds.application import simulation_presenter as presenter
 from alds.application.dispatch import ReportArchive, shipment, totals
-from alds.application.master_data import order_gaps
+from alds.application.master_data import OrderIssue, order_gaps
 from alds.application.orders import OrderSession
 from alds.application.packing_jobs import PackingJobs
 from alds.application.packing_worker import Worker
 from alds.application.simulation_adjustments import apply_adjustment
-from alds.application.simulation_engine import build_context, order_id, run_scope
+from alds.application.simulation_engine import build_context, issue_details, order_id, run_scope
 from alds.application.simulation_session import (
     SavedOrder,
     SimulationParametersView,
@@ -127,7 +127,9 @@ class SimulationService:
         if unknown:
             raise AppError("SUPPLIER_UNKNOWN", f"供应商不在报价清单中：{unknown}", 422)
 
-        pending = order_gaps(ctx, selected, allow_manual=True)
+        issues: list[OrderIssue] = []
+        pending = order_gaps(ctx, selected, allow_manual=True, issues=issues)
+        review = issue_details(rows, issues)
         if pending:
             ctx["line_rows"] = [
                 line for line in ctx["line_rows"] if line["order_id"] not in pending
@@ -151,6 +153,7 @@ class SimulationService:
         )
         result = json.loads(V.canonical_json(run_scope(ctx, scope, suppliers_override=selected)))
         result["pending_orders"] = pending
+        result["review_issues"] = review
         outside = sorted(set(all_suppliers) - set(selected))
         universe = _slim_universe(result)
         result["_outside"] = {c["order_id"]: [] for c in result["comparisons"]}
@@ -318,13 +321,21 @@ class SimulationService:
                 session.committed_at = summary["committed_at"]
             return summary
 
-    def recalculate(self, sid: str, oid: str, revision: int) -> dict[str, Any]:
+    def recalculate(
+        self, sid: str, oid: str, revision: int, *, confirm_reset: bool = False
+    ) -> dict[str, Any]:
         session = self._store.get(sid)
         with session.lock:
             self._ensure_active(session)
             self._check_revision(session, oid, revision, None)
             if oid not in session.rows_by_order:
                 raise AppError("ORDER_UNKNOWN", "订单不存在", 404)
+            if revision > 0 and not confirm_reset:
+                raise AppError(
+                    "RESET_CONFIRMATION_REQUIRED",
+                    "恢复系统推荐会覆盖本票已保存的调整，请先确认",
+                    409,
+                )
             from copy import copy
 
             isolated = copy(self)
@@ -343,6 +354,8 @@ class SimulationService:
             session.result = work
             session.revisions[oid] = revision + 1
             session.saved_at[oid] = _now()
+            session.committed = False
+            session.committed_at = None
             return presenter.adjustment_view(session, work, oid, None, revision + 1)
 
     def validate(self, simulation_id: str) -> dict[str, Any]:

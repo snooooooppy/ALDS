@@ -13,6 +13,7 @@ export function ReviewNotice({
   failure,
   retry,
   missing,
+  download,
 }: {
   issues: Issue[];
   rows: Draft[];
@@ -22,6 +23,7 @@ export function ReviewNotice({
   failure?: string;
   retry: () => void;
   missing: string[];
+  download?: () => void;
 }) {
   const [limit, setLimit] = useState(1);
   const count = new Set(issues.map((i) => orderKey(rows[i.index]))).size;
@@ -51,6 +53,16 @@ export function ReviewNotice({
               </button>
             )}
           </>
+        )}
+        {download && (
+          <button
+            className="plain"
+            title="导出全部订单的主数据匹配问题，包含尚未保存的编辑"
+            disabled={busy}
+            onClick={download}
+          >
+            下载待维护清单
+          </button>
         )}
         {checking
           ? '正在匹配主数据…'

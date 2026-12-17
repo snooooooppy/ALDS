@@ -12,6 +12,7 @@ export type RequestOptions = {
   signal?: AbortSignal;
   timeoutMs?: number;
   headers?: Record<string, string>;
+  responseType?: 'json' | 'blob';
 };
 
 const SAFE_METHODS = new Set<string>(['GET', 'HEAD', 'OPTIONS']);
@@ -82,7 +83,7 @@ async function execute<T>(
     const response = await fetch(path, {
       method,
       headers: {
-        Accept: 'application/json',
+        Accept: options.responseType === 'blob' ? '*/*' : 'application/json',
         ...(token ? { 'X-ALDS-Token': token } : {}),
         ...(body === undefined || isForm ? {} : { 'Content-Type': 'application/json' }),
         ...headers,
@@ -123,6 +124,7 @@ async function execute<T>(
     if (response.status === 204) {
       return undefined as T;
     }
+    if (options.responseType === 'blob') return (await response.blob()) as T;
     return (await response.json()) as T;
   } catch (error) {
     if (controller.signal.aborted) {

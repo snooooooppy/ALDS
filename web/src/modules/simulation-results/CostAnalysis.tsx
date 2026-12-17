@@ -104,7 +104,7 @@ export default function CostAnalysis({
       <Segmented options={[...views]} value={view} onChange={set} />
       <p>
         {view === '高于最低价'
-          ? '按整票差额从高到低列出前 10 票。'
+          ? '与全部供应商的有效最低价比较，按整票差额列出前 10 票。'
           : view === '承运费用'
             ? '按当前承运方案汇总运费，金额受承运票数影响。'
             : '按已勾选发运范围统计。'}

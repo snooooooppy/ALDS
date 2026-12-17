@@ -18,6 +18,7 @@ import {
   saveOrders,
   getSuppliers,
   createSimulation,
+  exportReview,
   reviewOrders,
   type OrderListResponse,
   type DatasetStatusResponse,
@@ -59,6 +60,21 @@ export function SimulationSettingsPage() {
     suppliers,
     !!data && !data.missing.length && !!suppliers.length && !!rows.length,
   );
+  async function downloadReview() {
+    setBusy(true);
+    try {
+      const file = await exportReview(review.lines, store.origin, suppliers);
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(file);
+      link.download = (data?.sample_mode ? '示例-' : '') + '待维护清单.xlsx';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
   function jump(index: number, key: Key) {
     setFilters({});
     if (hidden.includes(key)) setHidden(hidden.filter((k) => k !== key));
@@ -207,6 +223,7 @@ export function SimulationSettingsPage() {
         </div>
         <ReviewNotice
           {...review}
+          download={review.hasReviewIssues ? downloadReview : undefined}
           rows={rows}
           jump={jump}
           busy={busy}

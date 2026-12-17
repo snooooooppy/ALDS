@@ -85,6 +85,7 @@ class BoxPart(ApiModel):
 
 
 class SegmentResult(ApiModel):
+    volume_utilization: str | None = None
     box_parts: list[BoxPart] = Field(default_factory=list)
     unit_id: Identifier
     zone_id: Identifier | None = None
@@ -122,6 +123,7 @@ class SupplierProposal(ApiModel):
 
 
 class OrderResult(ApiModel):
+    source_order: int = Field(ge=1)
     hospital_name: str = ""
     hospital_city: str = ""
     center_id: str = ""

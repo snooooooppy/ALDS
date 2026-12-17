@@ -6,6 +6,8 @@ import threading
 from collections import OrderedDict
 from copy import deepcopy
 from dataclasses import dataclass, field
+from decimal import Decimal
+from functools import cached_property
 from typing import Any
 
 from alds.shared.errors import AppError
@@ -105,6 +107,15 @@ class SimulationSession:
     committed_at: str | None = None
     expired: bool = False
     lock: Any = field(default_factory=threading.RLock)
+
+    # Order lines and unit contents stay fixed through adjustments and proposal resets.
+    @cached_property
+    def source_order(self) -> dict[str, int]:
+        return {oid: i for i, oid in enumerate(self.order_ids, 1)}
+
+    @cached_property
+    def cargo_liters(self) -> dict[str, Decimal]:
+        return {u["unit_id"]: Decimal(u["total_volume_l"]) for u in self.result["units"]}
 
 
 class SimulationStore:

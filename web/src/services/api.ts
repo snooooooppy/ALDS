@@ -264,14 +264,25 @@ export function shipment(sid: string, orders: OrderResult[], confirm = false) {
 export const reports = () => request<Shipment[]>(API_PREFIX + '/reports');
 export const reportUrl = (sid: string, kind: 'appointment' | 'simulation') =>
   API_PREFIX + '/reports/' + sid + '/' + kind;
-export const recalculate = (sid: string, o: OrderResult) =>
-  request<AdjustmentResult>(orderPath(sid, o.order_id) + '/recalculate?revision=' + o.revision, {
-    method: 'POST',
-    timeoutMs: SIMULATION_TIMEOUT_MS,
-  });
+export const restoreRecommendation = (sid: string, o: OrderResult) =>
+  request<AdjustmentResult>(
+    orderPath(sid, o.order_id) + '/recalculate?confirm_reset=true&revision=' + o.revision,
+    {
+      method: 'POST',
+      timeoutMs: SIMULATION_TIMEOUT_MS,
+    },
+  );
 
 export type OrderIssue = Schemas['OrderIssue'];
 export type ReviewLine = Schemas['ReviewLine'];
+export function exportReview(rows: ReviewLine[], origin: string, suppliers: string[]) {
+  return request<Blob>(API_PREFIX + '/datasets/review/export', {
+    method: 'POST',
+    body: { rows, origin, suppliers },
+    responseType: 'blob',
+    timeoutMs: LONG_TIMEOUT_MS,
+  });
+}
 export function reviewOrders(
   rows: ReviewLine[],
   origin: string,

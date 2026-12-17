@@ -42,9 +42,8 @@ export function rowsOf(order: OrderResult) {
 }
 
 export function gapText(cost?: CostSummary) {
-  if (!cost?.comparable) return '—';
-  if (cost.covered < (cost.orders ?? []).filter((o) => o.best != null).length) return '范围不一致';
-  return (Number(cost.gap) > 0 ? '+' : '') + '¥' + cost.gap;
+  if (!cost?.orders?.some((o) => o.current != null && o.best != null)) return '—';
+  return (Number(cost.gap) > 0 ? '+' : '') + money(cost.gap);
 }
 
 const currency = new Intl.NumberFormat('zh-CN', {
@@ -60,16 +59,66 @@ export function available(offer: OrderResult['proposals'][number]) {
   return offer.complete && offer.under_constraint && offer.total_amount != null;
 }
 
-export function lowest(order: OrderResult) {
-  return order.proposals
-    .filter(available)
-    .reduce<string | null>(
-      (best, p) => (best == null || Number(p.total_amount) < Number(best) ? p.total_amount : best),
-      null,
-    );
+type Segment = OrderResult['proposals'][number]['segments'][number];
+
+export function utilization(segment: Segment) {
+  const value = segment.volume_utilization;
+  if (value == null || value.trim() === '') return null;
+  const ratio = Number(value);
+  return Number.isFinite(ratio) && ratio >= 0 ? ratio : null;
 }
 
-type Segment = OrderResult['proposals'][number]['segments'][number];
+const percentage = new Intl.NumberFormat('zh-CN', {
+  style: 'percent',
+  maximumFractionDigits: 2,
+});
+
+export function utilizationText(ratio: number | null) {
+  return ratio == null ? '—' : percentage.format(ratio);
+}
+
+export function peakUtilization(segments: Segment[] = []) {
+  let peak: number | null = null;
+  for (const segment of segments) {
+    const ratio = utilization(segment);
+    if (ratio != null && (peak == null || ratio > peak)) peak = ratio;
+  }
+  return peak;
+}
+
+export const initialPackingFilters = { multipleDrugs: false, multipleBoxes: false, above: '' };
+
+export function packingMatches(order: OrderResult, filters: typeof initialPackingFilters) {
+  if (filters.multipleDrugs) {
+    const codes = new Set(order.rows.map((r) => r.sap_code.trim()).filter(Boolean));
+    if (codes.size < 2) return false;
+  }
+  if (!filters.multipleBoxes && filters.above === '') return true;
+  const segments = proposalOf(order)?.segments;
+  if (filters.multipleBoxes && (!segments || segments.reduce((n, s) => n + s.box_count, 0) < 2))
+    return false;
+  if (filters.above !== '') {
+    const limit = Number(filters.above) / 100;
+    const peak = peakUtilization(segments);
+    // Keep equal decimal percentages out even when 90.1 / 100 is just below 0.901.
+    if (limit >= 0 && limit <= 1 && (peak == null || peak - limit <= Number.EPSILON * limit))
+      return false;
+  }
+  return true;
+}
+
+export function displayOrder(orders: OrderResult[], alertsFirst: boolean, alerts: Set<string>) {
+  return [...orders].sort((a, b) => {
+    if (alertsFirst) {
+      const priority = Number(alerts.has(b.order_id)) - Number(alerts.has(a.order_id));
+      if (priority) return priority;
+    }
+    return (
+      (a.source_order ?? Number.MAX_SAFE_INTEGER) - (b.source_order ?? Number.MAX_SAFE_INTEGER)
+    );
+  });
+}
+
 export function boxLabel(segment: Segment) {
   if (segment.box_parts?.length)
     return segment.box_parts.map((p) => p.box_id + ' × ' + p.count).join(' / ');

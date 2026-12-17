@@ -29,6 +29,12 @@
 
 硬约束不变：一票只选一家供应商；不同温区不混装；允许增加箱数，减少箱数时仍须满足有效容积与单品数量限制；金额按段 `(单价 × 箱数)` 量化后求和。
 
+## 恢复推荐与摆放预览
+
+「恢复系统推荐」使用原始票行重新选箱、比价并递增版本。已有保存记录的票（`revision > 0`）须显式传入 `confirm_reset=true`，否则返回 `409 RESET_CONFIRMATION_REQUIRED`。草稿、版本冲突、已锁定发运和会话过期仍会阻止恢复。普通提交后恢复推荐会取消该次提交，需再次提交。
+
+「重新摆放」使用现有只读 3D 预览任务，不改变本票的承运商、箱型、箱数、费用或版本。
+
 ## 校验
 
 `GET /simulations/{id}/validation` 返回：
@@ -43,7 +49,8 @@
 
 - `best / current / worst` 取 `costs.summarize_costs` 单一真源。
 - best/worst 使用全集供应商的 `_universe`；current 使用当前勾选与人工结果。
-- 人工放行票只进 current 与 covered，不进 best/worst；逐段改箱型后同步该票在 `_universe` 中的条目。
+- 发运只缩小票的范围，保留这些票在全部供应商中的报价。逐段改箱后同步该票在 `_universe` 中的条目。人工填写的金额只进入实际费用，原有独立有效报价仍可作为比较基准。
+- `gap` 和 `saving` 只在同时有当前费用与有效基准的票中计算。发运响应的 `comparable_count` 为零时，不展示差额。
 
 ## 接口
 
@@ -56,4 +63,5 @@
 | POST | `/api/v1/simulations/{id}/orders/{orderId}/preview` |
 | POST | `/api/v1/simulations/{id}/orders/{orderId}/discard` |
 | PATCH | `/api/v1/simulations/{id}/orders/{orderId}` |
+| POST | `/api/v1/simulations/{id}/orders/{orderId}/recalculate?revision={revision}&confirm_reset=true` |
 | GET | `/api/v1/simulations/{id}/validation` |

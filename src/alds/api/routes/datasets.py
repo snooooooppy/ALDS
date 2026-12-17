@@ -25,6 +25,7 @@ from alds.application.master_data import OrderIssue
 from alds.application.orders import OrderSession
 
 router = APIRouter()
+_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 @router.get("/datasets", response_model=DatasetStatusResponse)
@@ -82,6 +83,25 @@ def review_draft(
     service: DatasetService = Depends(get_dataset_service),
 ) -> list[OrderIssue]:
     return service.review([r.model_dump() for r in rows], origin, suppliers)
+
+
+@router.post(
+    "/datasets/review/export",
+    response_class=Response,
+    responses={200: {"content": {_XLSX: {"schema": {"type": "string", "format": "binary"}}}}},
+)
+def export_review(
+    rows: list[ReviewLine],
+    origin: str = Body(),
+    suppliers: list[str] = Body(),
+    service: DatasetService = Depends(get_dataset_service),
+) -> Response:
+    filename = quote("待维护清单.xlsx", safe="")
+    return Response(
+        service.export_review([r.model_dump() for r in rows], origin, suppliers),
+        media_type=_XLSX,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+    )
 
 
 @router.post("/datasets/validate")
@@ -144,7 +164,7 @@ def download_template(
     filename, content = service.template(kind)
     return StreamingResponse(
         BytesIO(content),
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        media_type=_XLSX,
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"},
     )
 
@@ -168,7 +188,7 @@ def export_master(
     return Response(
         service.export(kind),
         headers={"Content-Disposition": f"attachment; filename={kind.value}.xlsx"},
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        media_type=_XLSX,
     )
 
 
@@ -266,6 +286,6 @@ def center_template(
     }
     return Response(
         build_template("基础主数据", list(fields), fields, temperatures=service.temperatures()),
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        media_type=_XLSX,
         headers={"Content-Disposition": f"attachment; filename=ALDS-{tab}.xlsx"},
     )

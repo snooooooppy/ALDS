@@ -372,3 +372,10 @@ class DatasetService:
         issues: list[OrderIssue] = []
         order_gaps(ctx, suppliers or ctx["suppliers"], issues=issues)
         return issues
+
+    def export_review(self, rows: list[dict[str, str]], origin: str, suppliers: list[str]) -> bytes:
+        from alds.adapters.spreadsheets.workbooks import build_review_workbook
+        from alds.application.simulation_engine import issue_details
+
+        issues = self.review(rows, origin, suppliers)
+        return build_review_workbook(issue_details(rows, issues))

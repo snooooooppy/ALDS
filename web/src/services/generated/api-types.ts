@@ -33,6 +33,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/datasets/review/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export Review */
+        post: operations["export_review_api_v1_datasets_review_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/datasets/suppliers": {
         parameters: {
             query?: never;
@@ -727,6 +744,15 @@ export interface components {
             /** Values */
             values: string[];
         };
+        /** Body_export_review_api_v1_datasets_review_export_post */
+        Body_export_review_api_v1_datasets_review_export_post: {
+            /** Origin */
+            origin: string;
+            /** Rows */
+            rows: components["schemas"]["ReviewLine"][];
+            /** Suppliers */
+            suppliers: string[];
+        };
         /** Body_import_dataset_api_v1_datasets__kind__import_post */
         Body_import_dataset_api_v1_datasets__kind__import_post: {
             /** Files */
@@ -1259,6 +1285,8 @@ export interface components {
             selected_supplier_id: string | null;
             /** @default recommended_auto */
             selection_source: components["schemas"]["SelectionSource"];
+            /** Source Order */
+            source_order: number;
             status: components["schemas"]["OrderStatus"];
         };
         /**
@@ -1761,6 +1789,11 @@ export interface components {
              */
             unit_price: string | null;
             /**
+             * Volume Utilization
+             * @default null
+             */
+            volume_utilization: string | null;
+            /**
              * Zone Id
              * @default null
              */
@@ -2058,6 +2091,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderIssue"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_review_api_v1_datasets_review_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Body_export_review_api_v1_datasets_review_export_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
                 };
             };
             /** @description Validation Error */
@@ -3238,6 +3304,7 @@ export interface operations {
         parameters: {
             query: {
                 revision: number;
+                confirm_reset?: boolean;
             };
             header?: never;
             path: {

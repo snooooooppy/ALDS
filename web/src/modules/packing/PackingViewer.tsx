@@ -100,7 +100,7 @@ export default function PackingViewer({
   const list = plans.data || [];
   const plan =
     list.find((p) => p.plan_id === choice) ||
-    list.find((p) => p.selected && p.bins.length) ||
+    list.find((p) => p.selected && (attempt > 0 || p.bins.length)) ||
     list.find((p) => p.bins.length) ||
     list[0];
   const details = useQuery({
@@ -204,8 +204,15 @@ export default function PackingViewer({
         <aside className="pv-suppliers">
           <div className="pv-controls">
             <b>供应商方案</b>
-            <button onClick={() => retry((x) => x + 1)}>深度重算</button>
+            <button
+              title="按已保存的箱型、箱数重新搜索摆法，不修改订单和报价"
+              disabled={!list.length && !issue}
+              onClick={() => retry((x) => x + 1)}
+            >
+              重新摆放
+            </button>
           </div>
+          {attempt > 0 && <p className="pv-hint">仅预览摆法，已保存的方案和费用不变。</p>}
           {list.map((p) => (
             <button
               className={'pv-plan' + (p === plan ? ' active' : '')}

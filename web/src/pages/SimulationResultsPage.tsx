@@ -9,11 +9,15 @@ import { OrderDetail } from '@/modules/simulation-results/OrderDetail';
 import {
   available,
   boxSummary,
-  lowest,
+  displayOrder,
+  initialPackingFilters,
   money,
   overload,
+  packingMatches,
+  peakUtilization,
   proposalOf,
   segmentsOf,
+  utilizationText,
 } from '@/modules/simulation-results/selectors';
 import { useRef, useEffect, useMemo, useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -37,7 +41,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/shared/components/AsyncS
 import { ExportDialog } from './ValidationExportPage';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { warehouse } from '@/config/warehouse';
-import { shipment, recalculate } from '@/services/api';
+import { shipment, restoreRecommendation } from '@/services/api';
 import { ApiError } from '@/services/apiError';
 import { useToast } from '@/shared/hooks/useToast';
 
@@ -60,6 +64,7 @@ export function SimulationResultsPage() {
   const [simulation, setSimulation] = useState<SimulationResponse | null>(fresh ?? null);
 
   const [view, setView] = useState<OrderResult | null>(null);
+  const [resetTarget, setResetTarget] = useState<OrderResult | null>(null);
   const [adjusting, setAdjusting] = useState<OrderResult | null>(null);
   const [error, setError] = useState('');
   const [reviewError, setReviewError] = useState('');
@@ -69,6 +74,8 @@ export function SimulationResultsPage() {
   const [warnings, setWarnings] = useState<Record<string, ApiError | undefined>>({});
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const [packing, setPacking] = useState(initialPackingFilters);
+  const [alertsFirst, setAlertsFirst] = useState(false);
   const [analysis, showAnalysis] = useState(false);
   const [expanded, expand] = useState(() => new Set<string>());
   function toggle(id: string) {
@@ -88,6 +95,11 @@ export function SimulationResultsPage() {
   function selectFilter(value: string) {
     setFilter(value);
     resetScroll();
+  }
+  function clearFilters() {
+    setSearch('');
+    setPacking(initialPackingFilters);
+    selectFilter('all');
   }
 
   const [exporting, setExporting] = useState(false);
@@ -118,6 +130,10 @@ export function SimulationResultsPage() {
     );
   }, [orders, chosen]);
   const overloads = useMemo(() => new Map(orders.map((o) => [o.order_id, overload(o)])), [orders]);
+  const bestQuotes = useMemo(
+    () => new Map(simulation?.cost_summary?.orders?.map((c) => [c.order_id, c.best])),
+    [simulation],
+  );
 
   const summaryQuery = useQuery({
     queryKey: [
@@ -336,7 +352,7 @@ export function SimulationResultsPage() {
     o.status.kind === 'warn' ||
     o.status.kind === 'bad';
   const includedSet = new Set(included);
-  const alerts = orders.filter(anomaly);
+  const alerts = new Set(orders.filter(anomaly).map((o) => o.order_id));
   const manual = (o: OrderResult) =>
     o.selection_source === 'manual' ||
     o.status.manual_released ||
@@ -345,16 +361,17 @@ export function SimulationResultsPage() {
     );
   const modified = (o: OrderResult) => o.revision > 0 || manual(o);
   const needle = search.trim().toLowerCase();
-  const matches = orders.filter((o) => {
-    if (filter === 'alerts' && !anomaly(o)) return false;
+  const filtered = orders.filter((o) => {
+    if (filter === 'alerts' && !alerts.has(o.order_id)) return false;
     if (filter === 'draft' && !o.draft_id) return false;
     if (filter === 'modified' && !modified(o)) return false;
     if (filter === 'excluded' && includedSet.has(o.order_id)) return false;
     if (filter === 'premium') {
-      const best = lowest(o);
+      const best = bestQuotes.get(o.order_id);
       if (best == null || o.current_amount == null || Number(o.current_amount) <= Number(best))
         return false;
     }
+    if (!packingMatches(o, packing)) return false;
     return (
       !needle ||
       [
@@ -371,6 +388,14 @@ export function SimulationResultsPage() {
       )
     );
   });
+  const matches = displayOrder(filtered, alertsFirst, alerts);
+  const hasFilters = !!(
+    search ||
+    filter !== 'all' ||
+    packing.multipleDrugs ||
+    packing.multipleBoxes ||
+    packing.above
+  );
   const pendingCount = Object.keys(simulation.pending_orders ?? {}).length;
   const isLoading = summaryQuery.isFetching && !confirmed;
 
@@ -407,15 +432,17 @@ export function SimulationResultsPage() {
       setBusy(false);
     }
   };
-  const rerun = async (order: OrderResult) => {
+  const restore = async () => {
+    if (!resetTarget || readOnly) return;
     setBusy(true);
     try {
-      updateFromAdjustment(await recalculate(simulationId, order));
-      showToast('本票已重新测算', 'success');
+      updateFromAdjustment(await restoreRecommendation(simulationId, resetTarget));
+      showToast('本票已恢复系统推荐', 'success');
     } catch (e) {
       showToast(String(e), 'error');
     } finally {
       setBusy(false);
+      setResetTarget(null);
     }
   };
   const problem =
@@ -439,22 +466,19 @@ export function SimulationResultsPage() {
           <div>
             当前方案总费用<b>{current}</b>
           </div>
-          <div>
+          <div title="取全部供应商对已勾选订单的有效最低报价，含未受邀供应商">
             最低价方案<b>{money(cost?.comparable ? cost.best : null)}</b>
           </div>
-          <div>
+          <div title="取全部供应商对已勾选订单的有效最高报价，含未受邀供应商">
             最高价方案<b>{money(cost?.comparable ? cost.worst : null)}</b>
           </div>
           <div
             className={saving != null && saving >= 0 ? 'saving' : ''}
             title="仅统计有可比报价的已选订单"
           >
-            较最高价节省
-            <b>
-              {saving == null
-                ? '—'
-                : (saving > 0 ? '-' : saving < 0 ? '+' : '') + money(String(Math.abs(saving)))}
-            </b>
+            {saving != null && saving < 0 ? '高于最高价' : '较最高价节省'} ·{' '}
+            {summary?.comparable_count ?? '—'} 票可比
+            <b>{saving == null ? '—' : money(String(Math.abs(saving)))}</b>
           </div>
         </div>
         <div className="result-controls">
@@ -480,7 +504,7 @@ export function SimulationResultsPage() {
               全部状态 ({orders.length})
             </button>
             <button aria-pressed={filter === 'alerts'} onClick={() => selectFilter('alerts')}>
-              预警 ({alerts.length})
+              预警 ({alerts.size})
             </button>
           </div>
           <select
@@ -502,6 +526,71 @@ export function SimulationResultsPage() {
       </header>
       <PendingOrders simulation={simulation} />
       <section className="dispatch-panel portal-sheet">
+        <div className="packing-filters" role="group" aria-label="装箱筛选与排序">
+          <div className="status-switch" role="group" aria-label="订单排序">
+            {['原订单顺序', '异常优先'].map((label, index) => (
+              <button
+                key={label}
+                aria-pressed={alertsFirst === (index === 1)}
+                onClick={() => {
+                  setAlertsFirst(index === 1);
+                  resetScroll();
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <label title="同一票中含两个或以上不同的 SAP 编码">
+            <input
+              type="checkbox"
+              checked={packing.multipleDrugs}
+              onChange={(e) => {
+                setPacking({ ...packing, multipleDrugs: e.target.checked });
+                resetScroll();
+              }}
+            />
+            一票多药
+          </label>
+          <label title="按当前方案合计各温区的箱数">
+            <input
+              type="checkbox"
+              checked={packing.multipleBoxes}
+              onChange={(e) => {
+                setPacking({ ...packing, multipleBoxes: e.target.checked });
+                resetScroll();
+              }}
+            />
+            一票多箱
+          </label>
+          <label title="任一温区的货物体积占该温区箱组有效容积的比例超过此值时显示">
+            装载率 &gt;
+            <input
+              type="number"
+              className="compact-search"
+              min={0}
+              max={100}
+              step="any"
+              placeholder="不限"
+              aria-label="装载率大于百分之"
+              value={packing.above}
+              onChange={(e) => {
+                setPacking({ ...packing, above: e.target.value });
+                resetScroll();
+              }}
+            />
+            %
+          </label>
+          {(Number(packing.above) < 0 || Number(packing.above) > 100) && (
+            <span role="alert">请输入 0 到 100</span>
+          )}
+          <output>
+            显示 {matches.length} / {orders.length} 票
+          </output>
+          <button className="plain" disabled={!hasFilters} onClick={clearFilters}>
+            清空筛选
+          </button>
+        </div>
         <Modal
           open={analysis}
           title={'费用分析 · 已选 ' + included.length + ' 票'}
@@ -662,7 +751,9 @@ export function SimulationResultsPage() {
                       </td>
                       <td className="order-cost">
                         <b>{money(order.current_amount)}</b>
-                        <small>最低 {money(lowest(offerOrder))}</small>
+                        <small title="全部供应商的可比整票最低报价">
+                          最低 {money(bestQuotes.get(id))}
+                        </small>
                       </td>
 
                       <td>
@@ -675,6 +766,10 @@ export function SimulationResultsPage() {
                         >
                           {summaryText}
                         </button>
+                        <small title="按温区计算，展示最高的箱组有效容积装载率">
+                          {zones > 1 ? '最高装载率 ' : '装载率 '}
+                          {utilizationText(peakUtilization(proposal?.segments))}
+                        </small>
                         {zones > 1 && <small>{zones} 个温区 · 分箱发运</small>}
                       </td>
                       <td className="order-tools">
@@ -694,8 +789,11 @@ export function SimulationResultsPage() {
                         >
                           3D 预览
                         </button>
-                        <button disabled={readOnly || pending} onClick={() => void rerun(order)}>
-                          ↻ 单票重算
+                        <button
+                          disabled={readOnly || pending}
+                          onClick={() => setResetTarget(order)}
+                        >
+                          恢复系统推荐
                         </button>
                       </td>
                     </tr>
@@ -740,13 +838,7 @@ export function SimulationResultsPage() {
           {!matches.length && (
             <div className="empty">
               没有匹配的订单{' '}
-              <button
-                className="plain"
-                onClick={() => {
-                  setSearch('');
-                  selectFilter('all');
-                }}
-              >
+              <button className="plain" onClick={clearFilters}>
                 显示全部
               </button>
             </div>
@@ -789,6 +881,24 @@ export function SimulationResultsPage() {
           </button>
         </div>
       </footer>
+      <Modal
+        title="恢复系统推荐？"
+        open={!!resetTarget}
+        okText="确认恢复"
+        cancelText="保留当前方案"
+        confirmLoading={busy}
+        okButtonProps={{ danger: true, disabled: readOnly }}
+        onOk={() => void restore()}
+        onCancel={() => !busy && setResetTarget(null)}
+      >
+        <p>
+          订单 {resetTarget?.order_id}{' '}
+          将重新选箱和比价，覆盖本票已保存的承运商、箱型、箱数和人工价格。
+        </p>
+        {simulation.parameters.mode !== 'scalar' && (
+          <p>只想查看其他摆法？请保留当前方案，在「3D 预览」中选择「重新摆放」。</p>
+        )}
+      </Modal>
       {reviewing && summary && !locked && (
         <ExportDialog
           batch={summary}

@@ -28,6 +28,25 @@ def order_id(row: dict[str, Any]) -> str:
     )
 
 
+def issue_details(
+    rows: list[dict[str, str]], issues: list[master_data.OrderIssue]
+) -> list[dict[str, Any]]:
+    """Freeze draft row identity before removing whole tickets from the solver input."""
+    details = []
+    for issue in sorted(issues, key=lambda item: item.row):
+        row = rows[issue.row - 1]
+        details.append(
+            dict(
+                row=issue.row,
+                order_id=order_id(row),
+                sap_code=row["drug_sap"].strip(),
+                master=issue.master,
+                message=issue.message,
+            )
+        )
+    return details
+
+
 def orders_to_lines(order_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """35 列英文订单 → 引擎内部品规行（与原型 raw_orders_to_lines 同口径）。"""
     lines: list[dict[str, Any]] = []

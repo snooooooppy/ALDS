@@ -89,7 +89,7 @@ export function ExportDialog({
               人工调整或重算<b>{review.manual} 票</b>
             </div>
             <div className="dispatch-row">
-              与最低价差额<b>{gapText(batch.cost)}</b>
+              与全部供应商最低价差额（{batch.comparable_count} 票可比）<b>{gapText(batch.cost)}</b>
             </div>
             <div className="dispatch-row">
               预约箱数<b>{batch.boxes.reduce((sum, b) => sum + b.count, 0)} 箱</b>
@@ -126,7 +126,7 @@ export function ExportDialog({
         <div className="download-pair">
           <article>
             <b>1. 模拟与比价结果.xlsx</b>
-            <p>包含异常明细、多供应商逐单比价矩阵和整批成本节省汇总。</p>
+            <p>包含全批待维护记录，以及确认发运范围内的比价明细和成本汇总。</p>
             <a
               download
               href={reportUrl(batch.simulation_id, 'simulation')}

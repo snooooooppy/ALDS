@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from decimal import Decimal
 from typing import Any
 
 from alds.application.simulation_session import SimulationSession
@@ -125,6 +126,7 @@ def _order_payload(comparison: dict[str, Any], session: SimulationSession) -> di
     first = raw_rows[0] if raw_rows else {}
     return {
         "order_id": oid,
+        "source_order": session.source_order[oid],
         "revision": session.revisions.get(oid, 0),
         "draft_id": session.pending.get(oid),
         "plan_no": str(first.get("plan_id") or ""),
@@ -189,11 +191,16 @@ def _proposal_payload(proposal: dict[str, Any], session: SimulationSession) -> d
         "under_constraint": bool(proposal.get("under_constraint", True)),
         "total_amount": _money(proposal.get("total_amount")),
         "reasons": reasons,
-        "segments": [_segment_payload(line, editable) for line in proposal.get("lines") or []],
+        "segments": [
+            _segment_payload(line, editable, session, proposal["supplier_id"])
+            for line in proposal.get("lines") or []
+        ],
     }
 
 
-def _segment_payload(line: dict[str, Any], editable: bool) -> dict[str, Any]:
+def _segment_payload(
+    line: dict[str, Any], editable: bool, session: SimulationSession, supplier_id: str
+) -> dict[str, Any]:
     boxes = line.get("boxes") or []
     box_id = ",".join(str(box.get("box_id") or "") for box in boxes) or None
     zone_id = line.get("zone_id") or None
@@ -208,7 +215,16 @@ def _segment_payload(line: dict[str, Any], editable: bool) -> dict[str, Any]:
     unit_price = line.get("unit_price")
     if unit_price in (None, "") and len(parts) == 1:
         unit_price = parts[0].get("unit_price")
+    # Repricing can change both the type and count. Never reuse the initial plan's ratio.
+    geo = session.context["geo_by_zone"].get(zone_id, {})
+    usable = (
+        sum(geo[supplier_id, box["box_id"]]["usable_volume_l"] * int(box["n"]) for box in boxes)
+        if all((supplier_id, box["box_id"]) in geo for box in boxes)
+        else 0
+    )
+    cargo = session.cargo_liters.get(line["unit_id"])
     return {
+        "volume_utilization": str(cargo / usable) if usable and cargo is not None else None,
         "unit_id": str(line.get("unit_id") or ""),
         "zone_id": zone_id,
         "zone_label": SCH.ZONE_CN.get(zone_key, zone_key),
@@ -234,12 +250,29 @@ def _segment_payload(line: dict[str, Any], editable: bool) -> dict[str, Any]:
     }
 
 
+def comparable_orders(summary: dict[str, Any]) -> list[dict[str, Any]]:
+    """Manual prices are actuals. Only independently priced tickets have a benchmark."""
+    return [
+        o
+        for o in summary["orders"]
+        if o["current"] is not None and o["best"] is not None and o["worst"] is not None
+    ]
+
+
 def cost(result: dict[str, Any], order_ids: list[str]) -> dict[str, Any]:
     universe = result.get("_universe")
     summary = CC.summarize_costs(
         result, order_ids, universe if isinstance(universe, dict) else result
     )
     data = asdict(summary)
+    # The two totals can cover different tickets, even with matching counts.
+    data["comparable"] = any(o.best is not None for o in summary.orders)
+    data["gap"] = str(
+        sum(
+            (Decimal(o["current"]) - Decimal(o["best"]) for o in comparable_orders(data)),
+            Decimal("0.00"),
+        )
+    )
     for order in data.get("orders") or []:
         if "reason_cn" in order:
             order["reason"] = order.pop("reason_cn")

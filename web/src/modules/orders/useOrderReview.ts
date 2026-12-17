@@ -87,6 +87,7 @@ export function useOrderReview(rows: Draft[], origin: string, suppliers: string[
   }, [rows, current]);
   return {
     ...problems,
+    hasReviewIssues: !!current?.issues.length,
     checking: ready && !current,
     failure: current?.failure,
     retry: () => retry((v) => v + 1),
