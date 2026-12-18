@@ -4,12 +4,26 @@ from __future__ import annotations
 
 from decimal import Decimal
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, PlainSerializer, WithJsonSchema
 
 from alds.api.schemas.common import ApiModel, Identifier, Money
+from alds.api.schemas.orders import DimensionInput
 from alds.domain.selection import Strategy
+
+
+def _unit_price(value: Decimal) -> str:
+    return format(value, ".3f").removesuffix("0")
+
+
+UnitPrice = Annotated[
+    Decimal,
+    Field(decimal_places=3),
+    PlainSerializer(_unit_price, return_type=str, when_used="json"),
+    WithJsonSchema({"type": "string", "pattern": r"^\d+(?:\.\d{1,3})?$"}, mode="validation"),
+    WithJsonSchema({"type": "string", "pattern": r"^\d+\.\d{2,3}$"}, mode="serialization"),
+]
 
 
 class StatusKind(StrEnum):
@@ -39,7 +53,7 @@ class OrderStatus(ApiModel):
 
 class ProductRule(ApiModel):
     rotations: list[Literal["XYZ", "YXZ", "XZY", "YZX", "ZXY", "ZYX"]] = Field(
-        default=["XYZ", "YXZ", "XZY", "ZXY", "YZX", "ZYX"], min_length=1
+        default=["XYZ", "YXZ"], min_length=1
     )
     weight_g: int | None = Field(default=None, gt=0)
     max_above_g: int | None = Field(default=None, ge=0)
@@ -81,10 +95,14 @@ class BoxOption(ApiModel):
 class BoxPart(ApiModel):
     box_id: str
     count: int
-    unit_price: Money | None = None
+    unit_price: UnitPrice | None = None
 
 
 class SegmentResult(ApiModel):
+    manual_changes: dict[str, str] = Field(
+        default_factory=dict,
+        description="人工修改的字段及该承运商首次推荐值，单价按当前箱型合同价对比",
+    )
     volume_utilization: str | None = None
     box_parts: list[BoxPart] = Field(default_factory=list)
     unit_id: Identifier
@@ -92,7 +110,7 @@ class SegmentResult(ApiModel):
     zone_label: str = ""
     box_id: str | None = None
     box_count: int = Field(default=0, ge=0)
-    unit_price: Money | None = None
+    unit_price: UnitPrice | None = None
     manual_price: bool = False
     amount: Money | None = None
     capacity_source: StatusSource | None = None
@@ -106,6 +124,7 @@ class OrderLineResult(ApiModel):
     row_span: int = Field(ge=1)
     unit_id: Identifier
     sap_code: str
+    temporary_dimensions: DimensionInput | None = None
     drug_name: str
     zone_label: str
     qty: str
@@ -123,6 +142,9 @@ class SupplierProposal(ApiModel):
 
 
 class OrderResult(ApiModel):
+    manual_changes: dict[str, str] = Field(
+        default_factory=dict, description="本票人工修改的字段及首次推荐值"
+    )
     source_order: int = Field(ge=1)
     hospital_name: str = ""
     hospital_city: str = ""
@@ -195,6 +217,7 @@ class SegmentAdjustment(ApiModel):
     box_id: Identifier | None = None
     box_count: int | None = Field(default=None, ge=0)
     unit_price: Money | None = None
+    reset_price: bool = False
 
 
 class AdjustmentRequest(ApiModel):

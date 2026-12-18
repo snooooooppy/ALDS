@@ -13,7 +13,11 @@ import {
   type DatasetStatus,
 } from '@/services/api';
 
+import { useHeaderFilters, type ColumnReader } from '@/shared/components/TableFilters';
 import { Modal } from '@/shared/components/Modal';
+
+const isTemperature = (label: string) => ['适用温区', '运输温区', '默认存储温区'].includes(label);
+const optionalFields = ['长（mm）', '宽（mm）', '高（mm）'];
 
 type DatasetCardProps = {
   status: DatasetStatus;
@@ -35,9 +39,20 @@ export function DatasetCard({
   const [draft, setDraft] = useState<string[] | null>(null);
   const [dragging, setDragging] = useState(false);
   const [preview, setPreview] = useState<DatasetPreview | null>(null);
-  const [offset, page] = useState(0);
+  const [start, page] = useState(0);
   const [zones, setZones] = useState<string[]>([]);
   const [edit, setEdit] = useState<{ index: number; values: string[] } | null>(null);
+  const readers: Record<string, ColumnReader<number>> = {};
+  preview?.columns.forEach((column, k) => {
+    readers[column] = (i) => preview.rows[i][k];
+  });
+  const table = useHeaderFilters(preview?.rows.map((_, i) => i) ?? [], readers, () => page(0));
+  const pageSize = preview?.page_size ?? 200;
+  const offset = Math.min(
+    start,
+    Math.max(0, Math.floor((table.rows.length - 1) / pageSize) * pageSize),
+  );
+  const visible = table.rows.slice(offset, offset + pageSize);
   const isSample = status.source === '内置示例';
   const badge = status.loaded
     ? isSample
@@ -74,7 +89,14 @@ export function DatasetCard({
   const openPreview = async (start = 0) => {
     setBusy(true);
     try {
-      const data = await previewDataset(status.kind, start);
+      const data = await previewDataset(status.kind, 0);
+      // Filter the complete snapshot, never just the page on screen.
+      while (data.rows.length < data.total) {
+        const next = await previewDataset(status.kind, data.rows.length);
+        if (next.version !== data.version || !next.rows.length)
+          throw new Error('数据已变化，请重新打开预览');
+        data.rows.push(...next.rows);
+      }
       setZones(await getTemperatures());
       setEdit(null);
       page(start);
@@ -90,7 +112,7 @@ export function DatasetCard({
     if (!edit || !preview) return;
     setBusy(true);
     try {
-      await editDataset(preview, edit.index, offset, edit.values, workspace);
+      await editDataset(preview, edit.index, 0, edit.values, workspace);
       await openPreview(offset);
       onChanged();
       notify('已保存，本次模拟已过期', 'success');
@@ -103,7 +125,7 @@ export function DatasetCard({
   const startAdding = async () => {
     setBusy(true);
     try {
-      if (status.columns.includes('适用温区')) setZones(await getTemperatures());
+      if (status.columns.some(isTemperature)) setZones(await getTemperatures());
       setDraft(status.columns.map(() => ''));
     } catch (e) {
       notify(e instanceof Error ? e.message : String(e), 'error');
@@ -126,19 +148,13 @@ export function DatasetCard({
     }
   };
   const remove = async (index: number) => {
-    if (
-      !preview ||
-      !window.confirm('确认删除「' + status.label + '」第 ' + (offset + index + 1) + ' 行？')
-    )
+    if (!preview || !window.confirm('确认删除「' + status.label + '」第 ' + (index + 1) + ' 行？'))
       return;
     setBusy(true);
     try {
-      await deleteDatasetRow(preview, index, offset, workspace);
+      await deleteDatasetRow(preview, index, 0, workspace);
       if (preview.total === 1) setPreview(null);
-      else
-        await openPreview(
-          offset && preview.rows.length === 1 ? offset - preview.page_size : offset,
-        );
+      else await openPreview(offset);
       onChanged();
       notify('记录已删除，请重新模拟', 'success');
     } catch (e) {
@@ -178,7 +194,7 @@ export function DatasetCard({
       </p>
       {status.kind === 'quotes' && (
         <div className="hint">
-          适用温区可直接填写，如 −25至−15°C。每行一个温区，导入时自动补充新温区。
+          请使用已启用的运输温区。供应商、箱型和温区须匹配箱型规格，时效以小时填写。
         </div>
       )}
       <div className="files">
@@ -254,7 +270,10 @@ export function DatasetCard({
           footer={
             <button
               className="btn primary"
-              disabled={busy || draft.some((v) => !v.trim())}
+              disabled={
+                busy ||
+                draft.some((v, i) => !v.trim() && !optionalFields.includes(status.columns[i]))
+              }
               onClick={() => void add()}
             >
               保存新增
@@ -268,7 +287,7 @@ export function DatasetCard({
               return (
                 <label className="field" key={label}>
                   <span className="field__label">{label}</span>
-                  {label === '适用温区' ? (
+                  {isTemperature(label) ? (
                     <select
                       className="input"
                       value={draft[index]}
@@ -286,11 +305,6 @@ export function DatasetCard({
                       className="input"
                       value={draft[index]}
                       maxLength={256}
-                      placeholder={
-                        label === '计价容积（L）' && status.kind === 'quotes'
-                          ? '如 0-15'
-                          : undefined
-                      }
                       onChange={(e) => change(e.target.value)}
                     />
                   )}
@@ -301,20 +315,37 @@ export function DatasetCard({
         </Modal>
       )}
       {preview ? (
-        <Modal title={`${status.label} 预览`} onClose={() => setPreview(null)}>
+        <Modal
+          title={`${status.label} 预览`}
+          onClose={() => {
+            table.reset();
+            setPreview(null);
+          }}
+        >
           <p className="hint">
-            共 {preview.total} 行 · 第 {offset + 1}–{offset + preview.rows.length} 行
+            共 {table.rows.length} 行
+            {visible.length > 0 && (
+              <>
+                {' '}
+                · 第 {offset + 1}–{offset + visible.length} 行
+              </>
+            )}
+            {table.active && (
+              <button type="button" className="btn sm" disabled={!!edit} onClick={table.reset}>
+                清除列筛选和排序
+              </button>
+            )}
             <button
               className="btn sm"
               disabled={!offset || busy || !!edit}
-              onClick={() => void openPreview(offset - preview.page_size)}
+              onClick={() => page(offset - pageSize)}
             >
               上一页
             </button>
             <button
               className="btn sm"
-              disabled={offset + preview.page_size >= preview.total || busy || !!edit}
-              onClick={() => void openPreview(offset + preview.page_size)}
+              disabled={offset + pageSize >= table.rows.length || busy || !!edit}
+              onClick={() => page(offset + pageSize)}
             >
               下一页
             </button>
@@ -324,16 +355,16 @@ export function DatasetCard({
           </p>
           <div className="tblwrap">
             <table>
-              <thead>
+              <thead inert={busy || !!edit}>
                 <tr>
                   <th>操作</th>
                   {preview.columns.map((column) => (
-                    <th key={column}>{column}</th>
+                    <th key={column}>{table.header(column, column)}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {preview.rows.map((row, index) => (
+                {visible.map((index) => (
                   <tr key={index}>
                     <td>
                       {edit?.index === index ? (
@@ -353,7 +384,9 @@ export function DatasetCard({
                             onClick={() =>
                               setEdit({
                                 index,
-                                values: row.filter((_, k) => !preview.columns[k].includes('自动')),
+                                values: preview.rows[index].filter(
+                                  (_, k) => !preview.columns[k].includes('自动'),
+                                ),
                               })
                             }
                           >
@@ -369,7 +402,7 @@ export function DatasetCard({
                         </>
                       )}
                     </td>
-                    {row.map((cell, k) => {
+                    {preview.rows[index].map((cell, k) => {
                       const change = (v: string) => {
                         if (edit)
                           setEdit({
@@ -380,9 +413,9 @@ export function DatasetCard({
                       return (
                         <td key={k}>
                           {edit?.index === index && k < edit.values.length ? (
-                            preview.columns[k] === '适用温区' ? (
+                            isTemperature(preview.columns[k]) ? (
                               <select
-                                aria-label="适用温区"
+                                aria-label={preview.columns[k]}
                                 value={edit.values[k]}
                                 onChange={(e) => change(e.target.value)}
                               >

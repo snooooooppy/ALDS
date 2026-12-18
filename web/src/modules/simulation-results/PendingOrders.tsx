@@ -1,8 +1,13 @@
 import { Link } from 'react-router-dom';
+import { useHeaderFilters } from '@/shared/components/TableFilters';
 import type { SimulationResponse } from '@/services/api';
 
 export function PendingOrders({ simulation }: { simulation: SimulationResponse }) {
   const pending = Object.entries(simulation.pending_orders ?? {});
+  const table = useHeaderFilters(pending, {
+    order: ([id]) => id,
+    issue: ([, issues]) => issues,
+  });
   if (!pending.length) return null;
   const included = simulation.orders.length;
 
@@ -15,19 +20,36 @@ export function PendingOrders({ simulation }: { simulation: SimulationResponse }
         待维护订单整票暂缓，不计入运费和预约单。确认发运后，模拟结果的“异常内容”仍保留本批待维护记录。
       </p>
       <Link to="/master-data">维护主数据</Link> ·{' '}
-      <Link to="/order-verification">核对订单并下载待维护清单</Link>
+      <Link to="/order-verification">返回核对补录尺寸</Link>（可下载待维护清单）
       <details>
         <summary>查看待维护订单及原因</summary>
-        {pending.map(([id, issues]) => (
-          <div key={id}>
-            <strong>{id}</strong>
-            <ul>
-              {issues.map((issue) => (
-                <li key={issue}>{issue}</li>
+        {table.filtered && (
+          <button type="button" className="plain" onClick={table.clearFilters}>
+            清空待维护筛选
+          </button>
+        )}
+        <div className="tblwrap pending-orders">
+          <table>
+            <thead>
+              <tr>
+                <th>{table.header('order', '订单号')}</th>
+                <th>{table.header('issue', '待维护原因')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {table.rows.map(([id, issues]) => (
+                <tr key={id}>
+                  <td>{id}</td>
+                  <td>
+                    {issues.map((issue) => (
+                      <div key={issue}>{issue}</div>
+                    ))}
+                  </td>
+                </tr>
               ))}
-            </ul>
-          </div>
-        ))}
+            </tbody>
+          </table>
+        </div>
       </details>
     </div>
   );

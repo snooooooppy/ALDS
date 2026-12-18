@@ -15,9 +15,6 @@ from alds.config.settings import Settings
 from alds.domain import schema
 from alds.domain.master import FIELDS
 
-QUOTE_COLUMNS = list(FIELDS["quotes"])
-GEO_COLUMNS = list(FIELDS["geo"])
-PV_COLUMNS = list(FIELDS["pv"])
 CAP_COLUMNS = list(FIELDS["cap"])
 
 
@@ -42,60 +39,31 @@ def _upload(client: TestClient, kind: str, payload: bytes, filename: str | None 
     assert response.status_code == 200, response.text
 
 
+def _replace_master(client: TestClient, **tables: list[list[str]]) -> None:
+    """整体设置测试指定的表，避免增量导入把样例与正式初始数据混用。"""
+    url = "/api/v1/master"
+    state = client.get(url).raise_for_status().json()
+    data = state["data"]
+    for kind, rows in tables.items():
+        data[kind] = [dict(zip(FIELDS[kind], row, strict=True)) for row in rows]
+    response = client.put(url, json={"revision": state["revision"], "data": data})
+    assert response.is_success, response.text
+
+
 def _seed_datasets(client: TestClient) -> None:
-    quote_rows = []
-    for supplier, price_small, price_large in (
-        ("S1", "100.00", "200.00"),
-        ("S2", "90.00", "190.00"),
-    ):
-        for low, high, price in (
-            ("0", "10", price_small),
-            ("11", "100", price_large),
-        ):
-            quote_rows.append(
-                _row(
-                    QUOTE_COLUMNS,
-                    supplier_id=supplier,
-                    temperature="2-8℃",
-                    volume_range=f"{low}-{high}",
-                    origin_city="苏州",
-                    dest_city="北京",
-                    unit_price=price,
-                )
-            )
-    _upload(client, "quotes", _csv(QUOTE_COLUMNS, quote_rows))
-
-    geo_rows = [
-        _row(
-            GEO_COLUMNS,
-            supplier_id=supplier,
-            box_id=box,
-            billing_volume_l=nominal,
-            temperature="2-8℃",
-            inner_l_mm=inner,
-            inner_w_mm=inner,
-            inner_h_mm=inner,
-        )
-        for supplier in ("S1", "S2")
-        for box, nominal, inner in (("B1", "10", "200"), ("B2", "30", "300"))
-    ]
-    _upload(client, "geo", _csv(GEO_COLUMNS, geo_rows))
-
-    _upload(
+    _replace_master(
         client,
-        "pv",
-        _csv(
-            PV_COLUMNS,
-            [
-                _row(
-                    PV_COLUMNS,
-                    sap_code="SAP1",
-                    length_mm="100",
-                    width_mm="100",
-                    height_mm="100",
-                )
-            ],
-        ),
+        pv=[["SAP1", "示例药品", "2-8℃", "100", "100", "100"]],
+        geo=[
+            [supplier, box, inner, inner, inner, "2-8℃"]
+            for supplier in ("S1", "S2")
+            for box, inner in (("B1", "200"), ("B2", "300"))
+        ],
+        quotes=[
+            [supplier, "苏州", "北京", "2-8℃", box, price, "24"]
+            for supplier, small, large in (("S1", "100.00", "200.00"), ("S2", "90.00", "190.00"))
+            for box, price in (("B1", small), ("B2", large))
+        ],
     )
 
     cap_rows = [
@@ -168,6 +136,20 @@ def _seed_all(client: TestClient) -> None:
         },
     )
     assert response.status_code == 200, response.text
+
+
+def test_initial_master_data_can_price_a_real_route_without_edits(
+    client: TestClient,
+) -> None:
+    row = {**_order_row("P01", "01", "1"), "药物SAP编码": "CN03-302003", "医院所在城市": "上海市"}
+    client.post(
+        "/api/v1/orders/import", files={"file": ("orders.csv", _order_csv([row]), "text/csv")}
+    ).raise_for_status()
+    payload = {"parameters": {"suppliers": ["中集冷云"], "default_origin_city": "苏州"}}
+    result = client.post("/api/v1/simulations", json=payload).raise_for_status().json()
+    (order,) = result["orders"]
+    assert order["current_amount"] == "74.70"
+    assert order["proposals"][0]["segments"][0]["box_id"] == "28L"
 
 
 def test_load_sample_orders_and_template(client: TestClient) -> None:
@@ -529,12 +511,12 @@ def test_single_sku_limit_survives_manual_adjustment(client: TestClient) -> None
 
 def test_select_priced_box_for_current_route(client: TestClient) -> None:
     _seed_all(client)
-    _upload(
+    _replace_master(
         client,
-        "quotes",
-        (
-            ",".join(QUOTE_COLUMNS) + "\nS1,2-8℃,0-10,苏州,上海,20\nS1,2-8℃,11-100,苏州,北京,90\n"
-        ).encode(),
+        quotes=[
+            ["S1", "苏州", "上海", "2-8℃", "B1", "20", "24"],
+            ["S1", "苏州", "北京", "2-8℃", "B2", "90", "24"],
+        ],
     )
     assert client.post("/api/v1/datasets/validate").json() == []
     for mode in ("scalar", "preview_3d", "shadow_3d", "enforce_3d"):
@@ -549,8 +531,12 @@ def test_select_priced_box_for_current_route(client: TestClient) -> None:
 
 def test_usable_volume_retains_sub_centiliter_precision(client: TestClient) -> None:
     _seed_all(client)
-    _upload(client, "geo", (",".join(GEO_COLUMNS) + "\nS1,B1,10,100,100,100.4,2-8℃\n").encode())
-    _upload(client, "pv", b"sap_code,length_mm,width_mm,height_mm\nSAP1,100,100,80.3\n")
+    _replace_master(
+        client,
+        geo=[["S1", "B1", "100", "100", "100.4", "2-8℃"]],
+        quotes=[["S1", "苏州", "北京", "2-8℃", "B1", "100", "24"]],
+        pv=[["SAP1", "示例药品", "2-8℃", "100", "100", "80.3"]],
+    )
     client.post(
         "/api/v1/orders/import",
         files={"file": ("orders.csv", _order_csv([_order_row("P1", "01", "1")]), "text/csv")},
@@ -668,40 +654,37 @@ def test_custom_scope_keeps_all_quotes_and_checks_competitor_capacity(client: Te
         assert len(saved.json()["order"]["proposals"]) == 1
 
 
-def test_no_route_requires_explicit_manual_price(client: TestClient) -> None:
+def test_manual_price_requires_quoted_box_and_route_duration(client: TestClient) -> None:
     _seed_all(client)
-    simulation = client.post(
-        "/api/v1/simulations",
-        json={"parameters": {"mode": "scalar", "suppliers": ["S1"], "default_origin_city": "南京"}},
-    ).json()
-    target = simulation["orders"][0]
-    assert target["selected_supplier_id"] is None
-    assert target["current_amount"] is None
-    segment = target["proposals"][0]["segments"][0]
-    path = (
-        f"/api/v1/simulations/{simulation['simulation_id']}"
-        f"/orders/{_path_order_id(target['order_id'])}"
+    _replace_master(client, quotes=[["S1", "苏州", "北京", "2-8℃", "B2", "200", "24"]])
+    params = {"mode": "scalar", "suppliers": ["S1"]}
+    missing = client.post(
+        "/api/v1/simulations", json={"parameters": dict(params, default_origin_city="南京")}
     )
-    body = {
-        "expected_revision": 0,
-        "supplier_id": "S1",
-        "segments": [{"unit_id": segment["unit_id"], "box_id": "B2", "box_count": 1}],
-    }
-    assert client.patch(path, json=body).status_code == 422
-    body["segments"][0]["unit_price"] = "123.45"
+    assert missing.status_code == 422
+    assert missing.json()["code"] == "ORDER_LINES_EXCLUDED"
+    assert "南京 至 北京" in missing.json()["message"]
+
+    sim = client.post("/api/v1/simulations", json={"parameters": params}).raise_for_status().json()
+    base = f"/api/v1/simulations/{sim['simulation_id']}"
+    oid = _order_id("P002", "02")
+    path = base + "/orders/" + _path_order_id(oid)
+    segment = {"unit_id": oid, "box_id": "B1", "box_count": 1}
+    body = {"expected_revision": 0, "supplier_id": "S1", "segments": [segment]}
+    for price in (None, "123.45"):
+        segment["unit_price"] = price
+        rejected = client.patch(path, json=body)
+        assert rejected.status_code == 422
+        assert rejected.json()["code"] == "BOX_NO_QUOTE"
+
+    segment["box_id"] = "B2"
     result = client.patch(path, json=body)
     assert result.status_code == 200, result.text
-    assert result.json()["cost_summary"]["current"] == "123.45"
+    assert result.json()["order"]["current_amount"] == "123.45"
     assert result.json()["cost_summary"]["manual_released"] == 1
-    assert result.json()["cost_summary"]["best"] == "0.00"
-    base = f"/api/v1/simulations/{simulation['simulation_id']}"
-    other = simulation["orders"][1]["order_id"]
-    body["segments"][0]["unit_id"] = other
-    assert client.patch(base + "/orders/" + _path_order_id(other), json=body).is_success
     assert client.post(base + "/commit").is_success
     book = load_workbook(io.BytesIO(client.get(base + "/exports/simulation").content))
-    assert book["比价情况"]["C2"].value == "人工指定·已计入"
-    assert book["成本汇总"]["B5"].value == "不可比"
+    assert book["比价情况"]["C3"].value == "人工指定·已计入"
     assert book["异常内容"].max_row == 1
 
 
@@ -768,16 +751,8 @@ def test_discard_restores_only_target_quote_and_preserves_other_draft(client: Te
 
 def test_mixed_sap_limit_aggregates_repeated_lines(client: TestClient) -> None:
     _seed_datasets(client)
-    _upload(
-        client,
-        "pv",
-        _csv(
-            PV_COLUMNS,
-            [
-                _row(PV_COLUMNS, sap_code=code, length_mm="100", width_mm="100", height_mm="100")
-                for code in ("SAP1", "SAP2")
-            ],
-        ),
+    _replace_master(
+        client, pv=[[code, "示例药品", "2-8℃", "100", "100", "100"] for code in ("SAP1", "SAP2")]
     )
     _upload(
         client,
@@ -825,46 +800,14 @@ def test_mixed_sap_limit_aggregates_repeated_lines(client: TestClient) -> None:
 def test_partial_manual_price_keeps_other_zone_on_live_tariff(client: TestClient) -> None:
     _seed_datasets(client)
     zones = ("2-8℃", "15-25℃")
-    _upload(
+    _replace_master(
         client,
-        "quotes",
-        _csv(
-            QUOTE_COLUMNS,
-            [
-                _row(
-                    QUOTE_COLUMNS,
-                    supplier_id="S1",
-                    temperature=t,
-                    volume_range=band,
-                    origin_city="苏州",
-                    dest_city="北京",
-                    unit_price=price,
-                )
-                for t in zones
-                for band, price in [("0-10", "100.00"), ("11-100", "200.00")]
-            ],
-        ),
-    )
-    _upload(
-        client,
-        "geo",
-        _csv(
-            GEO_COLUMNS,
-            [
-                _row(
-                    GEO_COLUMNS,
-                    supplier_id="S1",
-                    box_id=bid,
-                    billing_volume_l=v,
-                    temperature=t,
-                    inner_l_mm="200",
-                    inner_w_mm="200",
-                    inner_h_mm="200",
-                )
-                for t in zones
-                for bid, v in [("B1", "10"), ("B2", "30")]
-            ],
-        ),
+        quotes=[
+            ["S1", "苏州", "北京", zone, box, price, "24"]
+            for zone in zones
+            for box, price in (("B1", "100.00"), ("B2", "200.00"))
+        ],
+        geo=[["S1", box, "200", "200", "200", zone] for zone in zones for box in ("B1", "B2")],
     )
     data = _order_csv([{**_order_row("P001", "01", "1"), "运输温区": t} for t in zones])
     assert client.post(
@@ -902,48 +845,17 @@ def test_partial_manual_price_keeps_other_zone_on_live_tariff(client: TestClient
 
 def test_selection_strategies_choose_different_boxes_and_keep_freight(client: TestClient) -> None:
     _seed_all(client)
-    _upload(
+    _replace_master(
         client,
-        "quotes",
-        _csv(
-            QUOTE_COLUMNS,
-            [
-                _row(
-                    QUOTE_COLUMNS,
-                    supplier_id="S1",
-                    temperature="2-8℃",
-                    volume_range=band,
-                    origin_city="苏州",
-                    dest_city="北京",
-                    unit_price=price,
-                )
-                for band, price in [("0-10", "90.00"), ("11-30", "200.00"), ("31-100", "380.00")]
-            ],
-        ),
-    )
-    _upload(
-        client,
-        "geo",
-        _csv(
-            GEO_COLUMNS,
-            [
-                _row(
-                    GEO_COLUMNS,
-                    supplier_id="S1",
-                    box_id=bid,
-                    billing_volume_l=v,
-                    temperature="2-8℃",
-                    inner_l_mm=x,
-                    inner_w_mm=x,
-                    inner_h_mm=z,
-                )
-                for bid, v, x, z in [
-                    ("B1", "10", "200", "200"),
-                    ("B2", "30", "300", "300"),
-                    ("B3", "40", "200", "400"),
-                ]
-            ],
-        ),
+        quotes=[
+            ["S1", "苏州", "北京", "2-8℃", box, price, "24"]
+            for box, price in (("B1", "90.00"), ("B2", "200.00"), ("B3", "380.00"))
+        ],
+        geo=[
+            ["S1", "B1", "200", "200", "200", "2-8℃"],
+            ["S1", "B2", "300", "300", "300", "2-8℃"],
+            ["S1", "B3", "200", "200", "400", "2-8℃"],
+        ],
     )
     for mode in ("scalar", "preview_3d", "shadow_3d", "enforce_3d"):
         for strategy, bid, n, price in [
@@ -978,25 +890,13 @@ def test_selection_strategies_choose_different_boxes_and_keep_freight(client: Te
 
 def test_balanced_can_prefer_higher_freight_with_better_utilization(client: TestClient) -> None:
     _seed_all(client)
-    _upload(
+    _replace_master(
         client,
-        "geo",
-        _csv(
-            GEO_COLUMNS,
-            [
-                _row(
-                    GEO_COLUMNS,
-                    supplier_id=sid,
-                    box_id="B2",
-                    billing_volume_l="30",
-                    temperature="2-8℃",
-                    inner_l_mm=x,
-                    inner_w_mm=x,
-                    inner_h_mm="400",
-                )
-                for sid, x in [("S1", "200"), ("S2", "400")]
-            ],
-        ),
+        geo=[[sid, "B2", x, x, "400", "2-8℃"] for sid, x in (("S1", "200"), ("S2", "400"))],
+        quotes=[
+            [sid, "苏州", "北京", "2-8℃", "B2", price, "24"]
+            for sid, price in (("S1", "200"), ("S2", "190"))
+        ],
     )
     for strategy, supplier in [("cost", "S2"), ("balanced", "S1")]:
         result = client.post(
@@ -1013,14 +913,7 @@ def test_balanced_can_prefer_higher_freight_with_better_utilization(client: Test
 
 def test_default_rejects_cheapest_box_when_orientation_fails(client: TestClient) -> None:
     _seed_all(client)
-    _upload(
-        client,
-        "pv",
-        _csv(
-            PV_COLUMNS,
-            [_row(PV_COLUMNS, sap_code="SAP1", length_mm="250", width_mm="50", height_mm="50")],
-        ),
-    )
+    _replace_master(client, pv=[["SAP1", "示例药品", "2-8℃", "250", "50", "50"]])
     for extras in ({}, {"strategy": "cost"}, {"strategy": "balanced"}):
         result = client.post(
             "/api/v1/simulations", json={"parameters": {"suppliers": ["S1"], **extras}}

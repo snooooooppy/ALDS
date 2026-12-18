@@ -9,10 +9,11 @@ export function segmentsOf(order: OrderResult): SegmentAdjustment[] {
     box_id: segment.box_id,
     box_count: segment.box_count,
     unit_price: null,
+    reset_price: false,
   }));
 }
 
-export function rowsOf(order: OrderResult) {
+export function rowsOf(order: OrderResult): OrderResult['rows'] {
   if ((order.rows ?? []).length > 0) {
     return order.rows;
   }
@@ -24,6 +25,7 @@ export function rowsOf(order: OrderResult) {
         row_span: 1,
         unit_id: order.order_id,
         sap_code: '',
+        temporary_dimensions: null,
         drug_name: '',
         zone_label: '',
         qty: '',
@@ -35,6 +37,7 @@ export function rowsOf(order: OrderResult) {
     row_span: 1,
     unit_id: segment.unit_id,
     sap_code: '',
+    temporary_dimensions: null,
     drug_name: '',
     zone_label: segment.zone_label || segment.zone_id || '',
     qty: '',
@@ -48,7 +51,7 @@ export function gapText(cost?: CostSummary) {
 
 const currency = new Intl.NumberFormat('zh-CN', {
   minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
+  maximumFractionDigits: 3,
 });
 export function money(value?: string | null) {
   if (value == null) return '—';
@@ -70,7 +73,7 @@ export function utilization(segment: Segment) {
 
 const percentage = new Intl.NumberFormat('zh-CN', {
   style: 'percent',
-  maximumFractionDigits: 2,
+  maximumFractionDigits: 3,
 });
 
 export function utilizationText(ratio: number | null) {
@@ -165,4 +168,49 @@ export function boxSummary(segments: Segment[] = []) {
     }
   }
   return Array.from(counts, ([box, count]) => box + ' × ' + count).join(' / ') || '待指定';
+}
+
+/** Highlight actual changes from the recommendation or quoted rate, including previews. */
+export function modified(order: OrderResult) {
+  return (
+    Object.keys(order.manual_changes ?? {}).length > 0 ||
+    !!proposalOf(order)?.segments.some((s) => Object.keys(s.manual_changes ?? {}).length > 0)
+  );
+}
+
+type Changed = Pick<OrderResult, 'manual_changes'>;
+const labels = {
+  supplier_id: '承运供应商',
+  box_id: '箱型',
+  box_count: '箱数',
+  zone_id: '温区',
+  unit_price: '单价',
+};
+
+/** Use the same field keys and original values as the exported workbook. */
+export function changeMarker(row: Changed | undefined, field: keyof typeof labels) {
+  const from = row?.manual_changes?.[field];
+  if (from === undefined) return {};
+  const description =
+    field === 'unit_price'
+      ? '人工调整 · 当前箱型合同单价 ' + (from || '未报价')
+      : '人工调整 · ' + labels[field] + '原为 ' + (from || '空');
+  return {
+    'data-manual-change': field,
+    title: description,
+    'aria-description': description,
+  };
+}
+
+/** Keep temperature groups contiguous after filtering or sorting the product rows. */
+export function groupedLines<T extends { unit_id: string }>(rows: T[]) {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const group = groups.get(row.unit_id);
+    if (group) group.push(row);
+    else groups.set(row.unit_id, [row]);
+  }
+  return Array.from(groups.values()).flatMap((group) =>
+    group.map((row, index) => ({ row, span: index === 0 ? group.length : 0 })),
+  );
 }

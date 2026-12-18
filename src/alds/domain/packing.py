@@ -1,26 +1,4 @@
-# -*- coding: utf-8 -*-
-"""产品体积主数据 / 箱型几何 / 装箱模拟匹配 —— 领域层（纯函数）。
-
-本轮把用户拍板的 D1–D5 全部落地，且**完全不改动 boxrec.py**（零回归保护）：
-只 import 并复用它的纯函数（温区归一、城市归一、select_boxes 7 级字典序、
-build_rate_index、price_unit、freeze_snapshot 的 _canon/_sha 等）。
-
-落定口径：
-  D1 体积模拟【前置过滤为主】：体积进 ① 四重硬约束——箱型级剔除(C_vol=0)
-     + 方案级剔除(Σ体积>Σ有效容积)；选箱在剩余可行集里由原字典序产生。
-     保留【冲突不静默可下钻】兜底：所有剔除/阻断都记原因码与明细到
-     volume_reject_list；全不可行才红级阻断、不出预约单、不静默改选箱。
-  D2 有效容积 = 内尺寸体积 × 系数（geo_source=inner_dims）；缺内尺寸才
-     退化「标称容积 × 系数」并显式标 BOX_INNER_DIMS_MISSING。
-  D3 P0 仅体积标量（volume_sim_mode=scalar），不启用每边 fit 前置剪枝。
-  D4 以 sap_code 为主键；发运单元扩为【品规行列表】；同温区多 SAP 允许
-     混装、逐 SAP 累加体积；max_qty 仍按 project_id×box 给、不按 SAP 拆。
-  D5 max_qty 推导值仅交叉校验、经人工确认后生效、不自动替代；
-     容积利用率只作展示/预警，不进字典序 ④。
-
-零静默：缺值不填 0、不用相邻值、不猜单位、不静默改选箱；全部显式 issue_code。
-全 Decimal，禁止 float 比较/累加。所有数值为模拟、非真实。
-"""
+"""发运单元、产品体积、箱型几何数据与容量核对报表。"""
 
 from __future__ import annotations
 
@@ -28,38 +6,29 @@ import hashlib
 import json
 from dataclasses import dataclass
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
-from typing import Any
 
 from alds.domain import engine as B
 
 Q2 = Decimal("0.01")
 Q4 = Decimal("0.0001")
 
-# D3：P0 只做体积标量，不启用每边 fit（不旋转、不坐标、不纳入组合变量）
-VOLUME_SIM_MODE = "scalar"
-
 
 @dataclass(frozen=True)
 class VolumeRuleConfig:
-    """基于 boxrec.RuleConfig 的 v2 配置：字段名兼容其纯函数的 duck typing。"""
+    """发运规则与批次快照的元数据。"""
 
     rule_version: str = "rule-2026-12-07-v2-volume"
-    engine_version: str = "boxrec-0.2.0"  # 10 号 TP-21：算法实现变更须升版本
+    engine_version: str = "Packvium"
     default_origin_city: str = "苏州"
     load_threshold_T: str = "0.50"  # 沿用，不复用为容积系数
     max_boxes_per_order: int = 5
-    allow_combo: bool = True
     cross_zone_merge_forbidden: bool = True  # B2 法规硬约束，不可关闭
     one_order_one_supplier: bool = True  # B5 一票不拆多家
     amount_requires_box_volume_map: bool = True  # B1 映射开关
     surcharge_included: bool = False
-    volume_sim_mode: str = VOLUME_SIM_MODE
+    volume_sim_mode: str = "enforce_3d"
     product_volume_version: str = "PV-2026Q4-V1"
     box_geo_version: str = "GEO-2026Q4-V1"
-
-    @property
-    def T(self):
-        return Decimal(self.load_threshold_T)
 
 
 def _dec(s, default=None):
@@ -281,8 +250,7 @@ def build_box_geo_index(rows: list, issues: list):
             continue
 
         factor_raw = (r.get("volume_threshold_factor") or "").strip()
-        # ALPHA_UNCONFIRMED：系数缺失 → 该箱型不参与体积模拟（黄级），
-        # 但 volume_check_ok=False 而非硬剔除，保留 max_qty 主链路（D1 兜底 / T25）
+        # 保留未确认折减系数的原始记录，供容量核对报表提示。
         if not factor_raw:
             issues.append(
                 B.mkissue(
@@ -398,7 +366,7 @@ def build_ship_units_v2(
     unit.lines = 品规行列表（一个发运单元内同温区可含多个 sap_code）；
     qty_total = Σ 件数（供 max_qty 数量容量用）；
     total_volume_l = Σ(qty_s × v_s)（逐 SAP 累加，禁止按 project 取代表值）；
-    v_max = 单元内最大单件体积（箱型级前置过滤用）。
+    v_max = 单元内最大单件体积（供容量报表交叉核对）。
     """
     buckets = {}
     excluded = []
@@ -645,218 +613,12 @@ def units_zone_first(buckets, oid):
 
 
 # ---------------------------------------------------------------------------
-# D1：体积前置过滤（① 四重硬约束）+ 冲突不静默可下钻兜底
-# ---------------------------------------------------------------------------
-def capacities_for(unit, supplier_id, cap_rows, allowed_by_zone, box_geo_index):
-    """该供应商可用箱型 ∩ 温区白名单 ∩ 容量矩阵 → {box_id: max_qty}。
-
-    D4：max_qty 仍按 project_id×box 给、不按 SAP 拆。
-    新增功能：single 模式下只取该供应商【自己提供】的箱型（几何规格表里有行）。
-    """
-    allowed = allowed_by_zone.get(unit["zone_id"], set())
-    provided = {box for (sid, box) in box_geo_index if sid == supplier_id}
-    out = {}
-    for r in cap_rows:
-        box = r["box_id"]
-        if r["project_id"] == unit["project_id"] and box in allowed and box in provided:
-            out[box] = int(r["max_qty"])
-    return out
-
-
-def volume_prefilter(unit, capacities, supplier_id, box_geo_index, issues, rejects):
-    """箱型级前置过滤：C_vol=0（单件最大体积 > 有效容积）的箱型直接剔除。
-
-    返回 kept = {box_id: max_qty}。
-    冲突不静默可下钻：每个被剔除/未验证箱型写 volume_reject_list（原因码 + 明细）。
-    ALPHA_UNCONFIRMED / 几何缺失 → 不静默剔除，保留在候选集但标 volume_verified=False
-    （不阻塞 max_qty 主链路，T25）。
-    """
-    kept = {}
-    for box in sorted(capacities):
-        geo = box_geo_index.get((supplier_id, box))
-        base = {
-            "unit_id": unit["unit_id"],
-            "order_id": unit["order_id"],
-            "supplier_id": supplier_id,
-            "box_id": box,
-            "zone_id": unit["zone_id"],
-            "max_qty": capacities[box],
-            "total_volume_l": str(unit["total_volume_l"]),
-            "v_max": str(unit["v_max"]),
-            "sap_lines": ";".join(f"{x['sap_code']}x{x['qty']}" for x in unit["lines"]),
-        }
-        if geo is None or not geo.get("volume_check_ok"):
-            rejects.append(
-                {
-                    **base,
-                    "reason_code": "ALPHA_UNCONFIRMED",
-                    "severity": "WARN",
-                    "usable_volume_l": "",
-                    "inner_dims": "",
-                    "factor": "",
-                    "detail": "系数未确认/几何缺失：保留 max_qty 主链路，体积结论标未验证",
-                    "action": "候选集保留，方案级标 volume_verified=False；不静默剔除",
-                }
-            )
-            kept[box] = capacities[box]
-            continue
-        usable = geo["usable_volume_l"]
-        if unit["v_max"] > usable:
-            rejects.append(
-                {
-                    **base,
-                    "reason_code": "VOLUME_INFEASIBLE",
-                    "severity": "WARN",
-                    "usable_volume_l": str(usable),
-                    "inner_dims": "x".join(str(x) for x in geo["inner"]),
-                    "factor": str(geo["factor"]),
-                    "detail": f"单件最大体积 {unit['v_max']}L > 有效容积 {usable}L，C_vol=0",
-                    "action": "① 硬约束前置剔除该箱型，不进 select_boxes；可下钻",
-                }
-            )
-            continue
-        kept[box] = capacities[box]
-    return kept
-
-
-def _plan_usable(plan, supplier_id, box_geo_index, issues):
-    """Σ(n_j × usable_j)；含未验证箱型 → 返回 (总量, False)。"""
-    total, verified = Decimal("0"), True
-    for box, n in plan["boxes"]:
-        geo = box_geo_index.get((supplier_id, box))
-        if geo is None or not geo.get("volume_check_ok") or geo["usable_volume_l"] is None:
-            verified = False
-            continue
-        total += geo["usable_volume_l"] * n
-    return total, verified
-
-
-def choose_boxes_with_volume(
-    unit, capacities, supplier_id, box_geo_index, cfg: VolumeRuleConfig, issues, rejects
-):
-    """D1 主路径：前置过滤 → select_boxes（原 7 级字典序）→ 方案级体积剔除 → 取最优。
-
-    - 箱型级过滤：volume_prefilter（C_vol=0 剔除）
-    - 方案级过滤：Σ(qty_s×v_s) ≤ Σ(n_j × usable_j)，不满足剔除并记 VOLUME_OVER
-    - 全不可行：返回 None + 红级 VOLUME_INFEASIBLE，不出预约单、不静默改选箱
-    - 7 级字典序后 6 级字节不变：直接用 boxrec.select_boxes 生成的 sort_key
-    - D5：容积利用率只作展示，不进字典序 ④
-    """
-    kept = volume_prefilter(unit, capacities, supplier_id, box_geo_index, issues, rejects)
-    if not kept:
-        issues.append(
-            B.mkissue(
-                "volume_sim",
-                unit["unit_id"],
-                "VOLUME_INFEASIBLE",
-                "FATAL",
-                supplier_id,
-                "至少一个体积可行箱型",
-                "红级阻断该单元、不出预约单；不静默改选箱、不降级",
-            )
-        )
-        rejects.append(
-            {
-                "unit_id": unit["unit_id"],
-                "order_id": unit["order_id"],
-                "supplier_id": supplier_id,
-                "box_id": "*",
-                "zone_id": unit["zone_id"],
-                "max_qty": "",
-                "reason_code": "VOLUME_INFEASIBLE",
-                "severity": "FATAL",
-                "usable_volume_l": "",
-                "inner_dims": "",
-                "factor": "",
-                "total_volume_l": str(unit["total_volume_l"]),
-                "v_max": str(unit["v_max"]),
-                "sap_lines": "",
-                "detail": "候选集被体积前置过滤清空",
-                "action": "红级阻断，进装不下清单；不静默改选箱",
-            }
-        )
-        return None
-
-    cands = B.select_boxes(unit["qty"], kept, cfg)
-    survivors = []
-    for p in cands:
-        usable_total, verified = _plan_usable(p, supplier_id, box_geo_index, issues)
-        if verified and unit["total_volume_l"] > usable_total:
-            rejects.append(
-                {
-                    "unit_id": unit["unit_id"],
-                    "order_id": unit["order_id"],
-                    "supplier_id": supplier_id,
-                    "box_id": ",".join(f"{b}x{n}" for b, n in p["boxes"]),
-                    "zone_id": unit["zone_id"],
-                    "max_qty": "",
-                    "reason_code": "VOLUME_OVER",
-                    "severity": "WARN",
-                    "usable_volume_l": str(usable_total),
-                    "inner_dims": "",
-                    "factor": "",
-                    "total_volume_l": str(unit["total_volume_l"]),
-                    "v_max": str(unit["v_max"]),
-                    "sap_lines": "",
-                    "detail": f"方案 Σ体积 {unit['total_volume_l']}L > Σ有效容积 {usable_total}L",
-                    "action": "① 硬约束候选阶段剔除该方案，不再事后判不可行；可下钻",
-                }
-            )
-            continue
-        p = dict(p)
-        p["volume_verified"] = verified
-        p["volume_usable_l"] = usable_total
-        p["volume_utilization"] = (
-            (unit["total_volume_l"] / usable_total).quantize(Q4, rounding=ROUND_HALF_UP)
-            if verified and usable_total > 0
-            else None
-        )  # D5：仅展示/预警，不进 sort_key
-        survivors.append(p)
-
-    if not survivors:
-        issues.append(
-            B.mkissue(
-                "volume_sim",
-                unit["unit_id"],
-                "VOLUME_INFEASIBLE",
-                "FATAL",
-                supplier_id,
-                "至少一个体积可行方案",
-                "红级阻断该单元、不出预约单；不静默改选箱、不拆给别家",
-            )
-        )
-        rejects.append(
-            {
-                "unit_id": unit["unit_id"],
-                "order_id": unit["order_id"],
-                "supplier_id": supplier_id,
-                "box_id": "*",
-                "zone_id": unit["zone_id"],
-                "max_qty": "",
-                "reason_code": "VOLUME_INFEASIBLE",
-                "severity": "FATAL",
-                "usable_volume_l": "",
-                "inner_dims": "",
-                "factor": "",
-                "total_volume_l": str(unit["total_volume_l"]),
-                "v_max": str(unit["v_max"]),
-                "sap_lines": "",
-                "detail": "全部候选方案被方案级体积约束剔除",
-                "action": "红级阻断，进装不下清单；不静默改选箱",
-            }
-        )
-        return None
-    return min(survivors, key=lambda p: p["sort_key"])
-
-
-# ---------------------------------------------------------------------------
 # D5：max_qty 推导值只作交叉校验，不自动替代
 # ---------------------------------------------------------------------------
 def capacity_volume_crosscheck(unit, capacities, supplier_id, box_geo_index, cfg):
     """输出交叉校验行：derived_max_qty = floor(usable / v_max)。
 
-    capacity_source 恒为 manual（人工 max_qty 仍是算法唯一数量容量 C_qty）；
-    derived_max_qty 仅展示，冲突标 conflict 并红级提示，但不自动写回、不进选箱。
+    按人工上限对比推导数量，差异仅供展示，保留原值。
     """
     out = []
     for box in sorted(capacities):
@@ -908,7 +670,7 @@ def resolve_scope(scope: str, suppliers: list):
 
 
 # ---------------------------------------------------------------------------
-# 冻结快照 v2（在 boxrec.freeze_snapshot 基础上加体积版本字段）
+# 冻结快照 v2（含产品和箱型数据版本）
 # ---------------------------------------------------------------------------
 def freeze_snapshot_v2(
     cfg: VolumeRuleConfig, inputs: dict, rate_index, issues, product_volume_index, box_geo_index
@@ -919,12 +681,11 @@ def freeze_snapshot_v2(
         "default_origin_city": cfg.default_origin_city,
         "load_threshold_T": cfg.load_threshold_T,
         "max_boxes_per_order": cfg.max_boxes_per_order,
-        "allow_combo": cfg.allow_combo,
         "cross_zone_merge_forbidden": cfg.cross_zone_merge_forbidden,
         "one_order_one_supplier": cfg.one_order_one_supplier,
         "amount_requires_box_volume_map": cfg.amount_requires_box_volume_map,
         "surcharge_included": cfg.surcharge_included,
-        "volume_sim_mode": cfg.volume_sim_mode,  # D3
+        "volume_sim_mode": cfg.volume_sim_mode,
         "product_volume_version": cfg.product_volume_version,
         "box_geo_version": cfg.box_geo_version,
         "product_volume_ref_list": sorted(product_volume_index.keys()),

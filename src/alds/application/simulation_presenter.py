@@ -92,6 +92,9 @@ def _order_rows_payload(session: SimulationSession, oid: str) -> list[dict[str, 
             "row_span": spans[entry["unit_id"]],
             "unit_id": entry["unit_id"],
             "sap_code": entry["sap_code"],
+            "temporary_dimensions": session.context.get("temporary_by_sap", {}).get(
+                entry["sap_code"].strip()
+            ),
             "drug_name": entry["drug_name"],
             "zone_label": entry["zone_label"],
             "qty": entry["qty"],
@@ -106,6 +109,57 @@ def appointment_orders(session: SimulationSession) -> list[dict[str, Any]]:
         for comparison in session.result["comparisons"]
         if comparison.get("selected_supplier")
     ]
+
+
+def _annotate_changes(
+    session: SimulationSession, oid: str, selected_id: str | None, proposals: list[dict[str, Any]]
+) -> dict[str, str]:
+    """Compare selected inputs only. Recalculated totals and rival offers are derived."""
+    initial = session.recommendations[oid]
+    first_supplier = initial.get("selected_supplier") or ""
+    changes: dict[str, str] = {}
+    if (selected_id or "") != first_supplier:
+        changes["supplier_id"] = session.names.get(first_supplier, first_supplier or "未选择")
+    # A carrier switch brings its own recommended packing and tariffs. They aren't
+    # edits until this carrier's selected values diverge from its own first offer.
+    initial_lines = {
+        line["unit_id"]: line
+        for p in initial["proposals"]
+        if p["supplier_id"] == selected_id
+        for line in p.get("lines", [])
+    }
+    for proposal in proposals:
+        if proposal["supplier_id"] != selected_id:
+            continue
+        for segment in proposal["segments"]:
+            line = initial_lines.get(segment["unit_id"])
+            if line is None:
+                continue
+            fields = segment["manual_changes"]
+            boxes = line.get("boxes") or []
+            box_id = ",".join(b["box_id"] for b in boxes)
+            if box_id != (segment["box_id"] or ""):
+                fields["box_id"] = box_id or "未指定"
+            if segment["box_count"] != int(line.get("n_boxes") or 0):
+                fields["box_count"] = str(line.get("n_boxes") or 0)
+            if segment["zone_id"] != (line.get("zone_id") or None):
+                fields["zone_id"] = line.get("zone_id") or "未指定"
+            if segment["manual_price"]:
+                # Compare with the frozen contract for the box now in use.
+                # The originally recommended box may carry a different rate.
+                key = (
+                    selected_id,
+                    line["group_id"],
+                    segment["box_id"],
+                    line["origin_city"],
+                    line["dest_city"],
+                )
+                rate = session.rate_index.get(key)
+                if rate is None:
+                    fields["unit_price"] = "未报价"
+                elif (price := Decimal(str(rate["price"]))) != Decimal(segment["unit_price"]):
+                    fields["unit_price"] = format(price, ".3f").removesuffix("0")
+    return changes
 
 
 def _order_payload(comparison: dict[str, Any], session: SimulationSession) -> dict[str, Any]:
@@ -126,6 +180,7 @@ def _order_payload(comparison: dict[str, Any], session: SimulationSession) -> di
     first = raw_rows[0] if raw_rows else {}
     return {
         "order_id": oid,
+        "manual_changes": _annotate_changes(session, oid, selected_id, proposals),
         "source_order": session.source_order[oid],
         "revision": session.revisions.get(oid, 0),
         "draft_id": session.pending.get(oid),
@@ -225,6 +280,7 @@ def _segment_payload(
     cargo = session.cargo_liters.get(line["unit_id"])
     return {
         "volume_utilization": str(cargo / usable) if usable and cargo is not None else None,
+        "manual_changes": {},
         "unit_id": str(line.get("unit_id") or ""),
         "zone_id": zone_id,
         "zone_label": SCH.ZONE_CN.get(zone_key, zone_key),

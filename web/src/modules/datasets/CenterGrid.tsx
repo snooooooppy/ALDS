@@ -1,7 +1,20 @@
 import { Table, Pagination, type TableColumnsType } from 'antd';
 import { useState } from 'react';
+import { useHeaderFilters, type ColumnReader } from '@/shared/components/TableFilters';
 import { zoneStyle } from '@/config/warehouse';
-import { active, columns, numeric, size, volume, type Row, type Tab, type Tables } from './center';
+import type { ImportChange } from './importDraft';
+import {
+  active,
+  columns,
+  keys,
+  numeric,
+  size,
+  suppliers,
+  volume,
+  type Row,
+  type Tab,
+  type Tables,
+} from './center';
 const paths = {
   quotes: 'M3 5h18v14H3z M3 9h18 M7 15h4',
   geo: 'M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5',
@@ -13,6 +26,7 @@ const paths = {
   save: 'M4 3h13l4 4v14H4z M8 3v6h8V3 M8 21v-8h9v8',
   search: 'M17 10a7 7 0 11-14 0 7 7 0 0114 0 M15 15l6 6',
   trash: 'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',
+  history: 'M3 12a9 9 0 1 0 2.6-6.4L3 8 M3 3v5h5 M12 7v5l3 2',
   close: 'M5 5l14 14M19 5L5 19',
 };
 export function Icon({ name }: { name: keyof typeof paths }) {
@@ -35,22 +49,153 @@ export function Icon({ name }: { name: keyof typeof paths }) {
 
 type Props = {
   tab: Tab;
+  scope?: string;
   rows: Row[];
   data: Tables;
   errors: Map<string, Row>;
-  dirty: Set<string>;
+  blocked: Map<string, string>;
+  dirty?: Set<string>;
   change: (r: Row, k: string, v: string) => void;
-  remove: (r: Row) => void;
-  preview?: boolean;
+  remove: (rows: Row[]) => void;
+  bulkEdit?: (rows: Row[], k: string, v: string) => void;
+  preview?: Map<string, ImportChange>;
 };
-export function CenterGrid({ tab, rows, data, errors, dirty, change, remove, preview }: Props) {
+
+function BulkActions({
+  tab,
+  data,
+  rows,
+  clear,
+  bulkEdit,
+  remove,
+}: Pick<Props, 'tab' | 'data' | 'rows' | 'bulkEdit' | 'remove'> & { clear: () => void }) {
+  const fields = Object.keys(columns[tab]).filter(
+    (k) => k !== 'volume' && k !== 'zone_id' && !keys[tab].includes(k),
+  );
+  const [key, setKey] = useState(fields[0]);
+  const [value, setValue] = useState('');
+  const props = { 'aria-label': '批量修改值', value };
+  return (
+    <div className="mc-filter mc-bulk">
+      已选 {rows.length} 条
+      <select
+        aria-label="批量修改字段"
+        value={key}
+        onChange={(e) => {
+          setKey(e.target.value);
+          setValue('');
+        }}
+      >
+        {fields.map((k) => (
+          <option key={k} value={k}>
+            {columns[tab][k]}
+          </option>
+        ))}
+      </select>
+      {key === 'temperature' || key === 'enabled' ? (
+        <select {...props} onChange={(e) => setValue(e.target.value)}>
+          <option value="" disabled>
+            请选择
+          </option>
+          {key === 'enabled' ? (
+            <>
+              <option value="1">启用</option>
+              <option value="0">停用</option>
+            </>
+          ) : (
+            active(data).map((t) => <option key={t}>{t}</option>)
+          )}
+        </select>
+      ) : (
+        <input
+          {...props}
+          inputMode={numeric(key) ? 'decimal' : 'text'}
+          placeholder="输入新值"
+          onChange={(e) => setValue(e.target.value)}
+        />
+      )}
+      <button
+        className="portal-btn"
+        disabled={!value.trim()}
+        onClick={() => {
+          if (
+            window.confirm(
+              '将所选 ' +
+                rows.length +
+                ' 条记录的「' +
+                columns[tab][key] +
+                '」改为「' +
+                value.trim() +
+                '」？',
+            )
+          ) {
+            bulkEdit?.(rows, key, value.trim());
+            clear();
+          }
+        }}
+      >
+        批量修改
+      </button>
+      <button className="plain mc-danger" onClick={() => remove(rows)}>
+        批量删除
+      </button>
+      <button className="plain" onClick={clear}>
+        取消选择
+      </button>
+    </div>
+  );
+}
+
+export function CenterGrid({
+  tab,
+  scope,
+  rows: source,
+  data,
+  errors,
+  blocked,
+  dirty,
+  change,
+  remove,
+  bulkEdit,
+  preview,
+}: Props) {
   const [page, setPage] = useState(0);
-  const pageSize = tab === 'pv' && !preview ? 200 : 20;
-  const total = Math.max(1, Math.ceil(rows.length / pageSize)),
-    current = Math.min(page, total - 1);
+  const [selection, select] = useState(new Set<string>());
+  const [previousScope, setPreviousScope] = useState(scope);
+  function resetPage(reason?: 'sort' | 'filter' | 'reset') {
+    setPage(0);
+    if (reason !== 'sort') select(new Set());
+  }
+  if (scope !== previousScope) {
+    setPreviousScope(scope);
+    resetPage();
+  }
   const labels = columns[tab],
     zones = active(data),
-    boxes = new Map(data.geo.map((b) => [b.box_ref, size(b)]));
+    carriers = suppliers(data);
+  const serials = new Map(source.map((row, i) => [row.id, i + 1]));
+  const serial = (row: Row) => serials.get(row.id)!;
+  const status = (r: Row) => (errors.has(r.id) ? '待修正' : (blocked.get(r.id) ?? '可用'));
+  // Keep the active editor in place until blur, even when it changes a filtered field.
+  const [editing, setEditing] = useState<{ id: string; values: Row } | null>(null);
+  function cellValue(r: Row, k: string) {
+    if (k === 'index') return String(serial(r));
+    if (k === 'status') return status(r);
+    if (k === 'action') return preview?.get(r.id)?.action ?? '';
+    if (k === 'volume') return volume(r, tab).replaceAll(',', '').replace('—', '');
+    if (k === 'enabled') return r.enabled === '1' ? '启用' : '停用';
+    return r[k] ?? '';
+  }
+  const readers: Record<string, ColumnReader<Row>> = {};
+  for (const key of [...Object.keys(labels), 'index', 'status', 'action']) {
+    readers[key] = (r) => (editing?.id === r.id ? editing.values[key] : cellValue(r, key));
+  }
+  const table = useHeaderFilters(source, readers, resetPage);
+  const rows = table.rows;
+  const selected = selection.size ? rows.filter((r) => selection.has(r.id)) : [];
+  const pageSize = 20;
+  const total = Math.max(1, Math.ceil(rows.length / pageSize)),
+    current = Math.min(page, total - 1);
   function field(r: Row, k: string, index: number) {
     const v = r[k] ?? '',
       set = (value: string) => change(r, k, value);
@@ -59,8 +204,9 @@ export function CenterGrid({ tab, rows, data, errors, dirty, change, remove, pre
       'aria-invalid': !!errors.get(r.id)?.[k],
     };
     const tone = v === '干冰' ? 'cold' : zoneStyle(v) || 'neutral';
+    if (k === 'zone_id') return <output>{v || '自动生成'}</output>;
     if (k === 'volume') return <output>{volume(r, tab)}</output>;
-    if (k === 'enabled' && ['0', '1'].includes(v))
+    if (k === 'enabled')
       return (
         <button
           type="button"
@@ -73,54 +219,48 @@ export function CenterGrid({ tab, rows, data, errors, dirty, change, remove, pre
           {v === '1' ? '启用' : '停用'}
         </button>
       );
-    if ((k === 'temperature' && tab !== 'zones') || k === 'box_ref' || k === 'enabled') {
+    if (
+      (k === 'temperature' && tab !== 'zones') ||
+      (tab === 'quotes' && (k === 'supplier_id' || k === 'box_id'))
+    ) {
+      const boxes = new Map(
+        (k === 'box_id' ? data.geo : [])
+          .filter(
+            (b) =>
+              b.box_id?.trim() &&
+              b.temperature === r.temperature &&
+              b.supplier_id?.trim() === r.supplier_id,
+          )
+          .map((b) => [b.box_id.trim(), b]),
+      );
       const options =
-        k === 'temperature'
-          ? zones.map((t) => [t, t])
-          : k === 'enabled'
-            ? [
-                ['1', '启用'],
-                ['0', '停用'],
-              ]
-            : data.geo
-                .filter((b) => b.temperature && b.temperature === r.temperature)
-                .map((b) => [b.box_ref, size(b)]);
-      const legacy = k === 'box_ref' && r.volume_range && !r.box_ref;
-      const linked = r.links
-        ?.split(',')
-        .map((ref) => boxes.get(ref))
-        .filter(Boolean)
-        .join('、');
-      const hint = legacy
-        ? linked || '原计价 ' + r.volume_range + ' L'
-        : k === 'box_ref' && !options.length
-          ? '暂无匹配箱型'
+        k === 'temperature' ? zones : k === 'supplier_id' ? carriers : [...boxes.keys()];
+      const hint =
+        k === 'box_id' && !options.length
+          ? r.temperature && r.supplier_id
+            ? '暂无匹配箱型'
+            : '先选供应商和温区'
           : '请选择';
+      const box = k === 'box_id' ? boxes.get(v) : undefined;
       return (
         <select
           {...props}
-          title={
-            legacy
-              ? '原计价 ' + r.volume_range + ' L ' + (linked ?? '')
-              : v && k === 'box_ref'
-                ? boxes.get(v)
-                : v
-          }
-          className={k === 'temperature' && v ? 'zone ' + tone : legacy && !linked ? 'legacy' : ''}
+          title={box ? v + ' · ' + size(box) : v}
+          className={k === 'temperature' && v ? 'zone ' + tone : ''}
           value={v}
           onChange={(e) => set(e.target.value)}
         >
           <option value="" disabled>
             {hint}
           </option>
-          {v && !options.some(([a]) => a === v) && (
+          {v && !options.includes(v) && (
             <option value={v} disabled>
-              {k === 'box_ref' ? (boxes.get(v) ?? v) : v}
+              {v}
             </option>
           )}
-          {options.map(([a, b]) => (
+          {options.map((a) => (
             <option key={a} value={a}>
-              {b}
+              {a}
             </option>
           ))}
         </select>
@@ -135,39 +275,113 @@ export function CenterGrid({ tab, rows, data, errors, dirty, change, remove, pre
         placeholder={k === 'temperature' ? '如 2-8℃' : '填写' + labels[k].split('（')[0]}
         value={v}
         onChange={(e) => set(e.target.value)}
-        onBlur={() => {
-          if (k === 'unit_price' && /^\d+(\.\d{1,2})?$/.test(v)) set(Number(v).toFixed(2));
-        }}
       />
     );
   }
 
-  const serial = (i: number) => current * pageSize + i + 1;
   const fields: TableColumnsType<Row> = Object.entries(labels).map(([k, title]) => ({
     key: k,
-    title,
+    title: table.header(k, title),
     className: numeric(k) ? 'num' : k,
+    width: k === 'temperature' ? 134 : undefined,
     onCell: (r) => ({ className: errors.get(r.id)?.[k] ? 'invalid' : '' }),
-    render: (_, r, i) => {
+    render: (_, r) => {
       const err = errors.get(r.id)?.[k];
+      const before = preview?.get(r.id)?.before?.[k];
       return (
         <>
-          {field(r, k, serial(i))}
+          {field(r, k, serial(r))}
+          {before !== undefined && <small className="mc-before">原值 {before || '空'}</small>}
           {err && <small>{err}</small>}
         </>
       );
     },
   }));
+  if (tab !== 'zones')
+    fields.push({
+      title: table.header('status', '测算状态'),
+      key: 'status',
+      width: 132,
+      render: (_, r) => {
+        const reason = blocked.get(r.id);
+        if (errors.has(r.id)) return <small className="mc-danger">待修正</small>;
+        return reason ? (
+          <small className="mc-pending" title="当前不能参与自动装箱或比价">
+            {reason}
+          </small>
+        ) : (
+          <small>可用</small>
+        );
+      },
+    });
+  if (preview)
+    fields.unshift({
+      title: table.header('action', '导入'),
+      key: 'action',
+      width: 84,
+      render: (_, r) => <b>{preview.get(r.id)?.action}</b>,
+    });
+  else
+    fields.unshift({
+      key: 'selection',
+      width: 40,
+      title: (
+        <input
+          type="checkbox"
+          aria-label="全选筛选结果"
+          title={'全选筛选结果，共 ' + rows.length + ' 条'}
+          disabled={!rows.length}
+          checked={!!rows.length && selected.length === rows.length}
+          ref={(el) => {
+            if (el) el.indeterminate = selected.length > 0 && selected.length < rows.length;
+          }}
+          onChange={(e) => select(new Set(e.target.checked ? rows.map((r) => r.id) : []))}
+        />
+      ),
+      render: (_, r) => (
+        <input
+          type="checkbox"
+          aria-label={'选择第' + serial(r) + '行'}
+          checked={selection.has(r.id)}
+          onChange={(e) => {
+            const next = new Set(selection);
+            if (e.target.checked) next.add(r.id);
+            else next.delete(r.id);
+            select(next);
+          }}
+        />
+      ),
+    });
   return (
     <>
+      {!!selected.length && (
+        <BulkActions
+          tab={tab}
+          data={data}
+          rows={selected}
+          clear={() => select(new Set())}
+          bulkEdit={bulkEdit}
+          remove={remove}
+        />
+      )}
       <div className="mc-scroll" key={current} tabIndex={0} role="region" aria-label="主数据表格">
         <Table<Row>
           rowKey="id"
+          onRow={(r) => ({
+            onFocus: () => {
+              if (table.active)
+                setEditing({
+                  id: r.id,
+                  values: Object.fromEntries(Object.keys(readers).map((k) => [k, cellValue(r, k)])),
+                });
+            },
+            onBlur: () => setEditing(null),
+          })}
           className={'mc-table ' + tab}
           tableLayout="fixed"
           size="small"
           pagination={false}
-          rowClassName={(r) => (dirty.has(r.id) ? 'changed' : '')}
+          rowClassName={(r) => (dirty?.has(r.id) ? 'changed' : '')}
           dataSource={rows.slice(current * pageSize, (current + 1) * pageSize)}
           locale={{
             emptyText:
@@ -176,18 +390,23 @@ export function CenterGrid({ tab, rows, data, errors, dirty, change, remove, pre
                 : '暂无记录，可新增一行或批量导入 Excel',
           }}
           columns={[
-            { title: '#', key: 'index', width: 50, render: (_, __, i) => serial(i) },
+            {
+              title: table.header('index', '#', '行号'),
+              key: 'index',
+              width: 60,
+              render: (_, r) => serial(r),
+            },
             ...fields,
             {
               title: '操作',
               key: 'actions',
-              width: 66,
-              render: (_, r, i) => (
+              width: 60,
+              render: (_, r) => (
                 <button
-                  title="删除"
-                  aria-label={'删除第' + serial(i) + '行'}
+                  title={preview ? '从导入中移除' : '删除'}
+                  aria-label={'删除第' + serial(r) + '行'}
                   className="mc-delete"
-                  onClick={() => remove(r)}
+                  onClick={() => remove([r])}
                 >
                   <Icon name="trash" />
                 </button>
@@ -197,7 +416,15 @@ export function CenterGrid({ tab, rows, data, errors, dirty, change, remove, pre
         />
       </div>
       <div className="mc-pager">
-        <span>共 {rows.length} 条记录</span>
+        <span>
+          共 {rows.length} 条记录
+          {table.filtered && ' / 筛选前 ' + source.length + ' 条'}
+          {table.active && (
+            <button type="button" className="plain tf-clear" onClick={table.reset}>
+              清除列筛选和排序
+            </button>
+          )}
+        </span>
         <Pagination
           size="small"
           current={current + 1}

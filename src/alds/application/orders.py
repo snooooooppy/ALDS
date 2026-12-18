@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from alds.adapters.spreadsheets.orders import parse_order_table
 from alds.adapters.spreadsheets.reader import TableReadError, read_table
+from alds.application.master_data import has_dimensions
 from alds.config.constants import MAX_UPLOAD_BYTES
 from alds.shared.contracts import OrderRow
 from alds.shared.errors import AppError
@@ -22,6 +23,7 @@ class OrderSession:
         self._on_change = on_change
         self._rows: list[dict[str, str]] = []
         self._lock = threading.RLock()
+        self._sizes: dict[str, dict[str, str]] = {}
 
     def import_file(
         self, filename: str, data: bytes, *, warnings: list[str] | None = None
@@ -55,9 +57,17 @@ class OrderSession:
             self.warnings = list(warnings or [])
             return saved
 
-    def snapshot(self) -> tuple[list[dict[str, str]], str, int, list[str]]:
+    def snapshot(
+        self,
+    ) -> tuple[list[dict[str, str]], str, int, list[str], dict[str, dict[str, str]]]:
         with self._lock:
-            return self.rows(), self.filename, self.revision, list(self.warnings)
+            return (
+                self.rows(),
+                self.filename,
+                self.revision,
+                list(self.warnings),
+                self.temporary_sizes(),
+            )
 
     def replace(
         self, rows: Iterable[dict[str, str]], revision: int | None = None
@@ -70,6 +80,14 @@ class OrderSession:
                 raise AppError("ORDERS_CHANGED", "订单已被替换，请刷新后重新核对", 409)
             self.revision += 1
             self.warnings = []
+            if revision is None:
+                self._sizes.clear()
+            elif self._sizes:
+                # In-place edits retain only unchanged SAP/packaging-unit pairs.
+                units: dict[str, set[str]] = {}
+                for r in materialized:
+                    units.setdefault(r["drug_sap"].strip(), set()).add(r["unit"].strip())
+                self._sizes = {k: v for k, v in self._sizes.items() if units.get(k) == {v["unit"]}}
             self._rows = materialized
             if self._on_change:
                 self._on_change()
@@ -78,3 +96,36 @@ class OrderSession:
     def rows(self) -> list[dict[str, str]]:
         with self._lock:
             return [dict(row) for row in self._rows]
+
+    def temporary_sizes(self) -> dict[str, dict[str, str]]:
+        with self._lock:
+            return {k: dict(v) for k, v in self._sizes.items()}
+
+    def retire_completed_sizes(self, products: Iterable[dict[str, str]]) -> None:
+        """A later gap in master data must never reactivate an old batch value."""
+        with self._lock:
+            for product in products:
+                sap = product["sap_code"]
+                if sap in self._sizes and has_dimensions(product):
+                    del self._sizes[sap]
+
+    def change_dimensions(
+        self,
+        revision: int,
+        sap: str,
+        resolve: Callable[[list[dict[str, str]], dict[str, str] | None], dict[str, str] | None],
+    ) -> None:
+        with self._lock:
+            if revision != self.revision:
+                raise AppError("ORDERS_CHANGED", "订单或临时尺寸已变化，请刷新后重新核对", 409)
+            previous = self._sizes.get(sap)
+            updated = resolve(self.rows(), previous)
+            if updated == previous:
+                return
+            if updated is None:
+                self._sizes.pop(sap, None)
+            else:
+                self._sizes[sap] = updated
+            self.revision += 1
+            if self._on_change:
+                self._on_change()

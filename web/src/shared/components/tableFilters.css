@@ -1,0 +1,141 @@
+.tf-column {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 1px;
+}
+th .tf-column > button:is(.tf-sort, .tf-filter) {
+  display: inline-flex;
+  align-items: center;
+  flex-direction: row;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  text-align: inherit;
+  color: inherit;
+  font: inherit;
+  line-height: 1.3;
+  min-height: 22px;
+  min-width: 0;
+  gap: 3px;
+  cursor: pointer;
+}
+th .tf-column > button.tf-sort {
+  flex: 1 1 auto;
+}
+th .tf-column > button.tf-sort > span {
+  flex: 1;
+  color: inherit;
+  font: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+th .tf-column > button.tf-filter {
+  flex: 0 0 18px;
+  justify-content: center;
+}
+.tf-column > button svg {
+  flex-shrink: 0;
+  fill: #95a0af;
+}
+.tf-column .tf-on,
+.tf-column .tf-filter[aria-pressed='true'] svg,
+.tf-column .tf-filter[aria-expanded='true'] svg {
+  fill: #1a62ad;
+}
+th .tf-column > button.tf-filter:is(:hover, [aria-pressed='true'], [aria-expanded='true']) {
+  background: #dcebf9;
+}
+th .tf-column > button.tf-sort:hover {
+  color: #1f5e9d;
+}
+.tf-menu.ant-table-filter-dropdown {
+  width: min(230px, 85vw);
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 7px;
+  background: white;
+  color: #26384e;
+  font:
+    13px/1.45 'Microsoft YaHei',
+    'PingFang SC',
+    sans-serif;
+  box-shadow:
+    0 3px 16px #11253724,
+    0 1px 4px #11253717;
+}
+.tf-menu input.tf-search {
+  width: calc(100% - 16px);
+  margin: 8px;
+  padding: 5px 9px;
+  font: inherit;
+  border: 1px solid #d5dfea;
+  border-radius: 5px;
+}
+.tf-values {
+  max-height: min(264px, 45dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+.tf-values label {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  margin: 0;
+  padding: 6px 9px;
+  min-height: 32px;
+  border-radius: 4px;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.tf-values label input[type='checkbox'] {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  accent-color: #2f5597;
+}
+.tf-values label:hover {
+  background: #f3f6fa;
+}
+.tf-values .tf-checked {
+  background: #e7f1ff;
+  color: #1a5293;
+}
+.tf-menu .tf-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-top: 1px solid #edf1f6;
+  padding: 6px 8px;
+}
+.tf-menu .tf-actions button,
+.tf-menu .tf-values button {
+  border: 0;
+  padding: 4px 8px;
+  border-radius: 4px;
+  color: #2f5597;
+  font: inherit;
+  background: none;
+  cursor: pointer;
+}
+.tf-menu .tf-actions button:disabled {
+  color: #9aa3b1;
+  cursor: default;
+}
+.tf-menu .tf-actions button:last-child {
+  background: #2f5597;
+  color: white;
+}
+.tf-menu .tf-empty {
+  text-align: center;
+  padding: 20px 8px;
+  color: #697a90;
+}

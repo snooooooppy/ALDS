@@ -4,13 +4,12 @@ import hashlib
 import json
 import multiprocessing as mp
 from collections import OrderedDict
-from functools import partial
 from multiprocessing.connection import Connection
 from threading import Event, Lock
 from time import monotonic
 from typing import Any
 
-from alds.adapters.solvers.packingsolver_adapter import pack
+from alds.adapters.solvers.packvium_adapter import pack_variants
 from alds.application.packing_service import failure, solve
 from alds.config.constants import PACKING_CACHE_ENTRIES, PACKING_CACHE_PLACEMENTS
 from alds.domain.packing3d.geometry import Row
@@ -30,11 +29,11 @@ def _loop(pipe: Connection) -> None:
                     req["supplier"],
                     req["rules"],
                     seconds,
-                    partial(pack, low=True),
+                    pack_variants,
                 )
-                result = dict(
-                    status="FEASIBLE", bins=list(detail["layouts"].values()), detail=detail
-                )
+                # Compatibility names may point at the same in-memory layout.
+                layouts = {id(layout): layout for layout in detail["layouts"].values()}
+                result = dict(status="FEASIBLE", bins=list(layouts.values()), detail=detail)
             else:
                 result = solve(req, seconds)
         except Exception as e:

@@ -49,7 +49,7 @@ export function DataPreparationPage() {
     const id = ++requestId.current;
     try {
       const [datasetResponse, orderResponse] = await Promise.all([getDatasets(), getOrders()]);
-      const ids = datasetResponse.datasets.some((item) => item.kind === 'quotes' && item.loaded)
+      const ids = datasetResponse.datasets.some((item) => item.kind === 'geo' && item.loaded)
         ? await getSuppliers()
         : [];
       if (id !== requestId.current) return;
@@ -120,6 +120,8 @@ export function DataPreparationPage() {
   if (error) return <ErrorState message={error} onRetry={() => void load()} />;
   if (!datasets) return <LoadingState />;
 
+  const boxes = datasets.datasets.find((item) => item.kind === 'geo');
+  const prices = datasets.datasets.find((item) => item.kind === 'quotes');
   const selected = suppliers.filter((id) => store.suppliers.includes(id));
   const active = selected.length ? selected : suppliers;
   const chooseFile = () => orderFileRef.current?.click();
@@ -209,18 +211,31 @@ export function DataPreparationPage() {
                         }
                       />
                       {id}
-                      <small>报价已配置</small>
                     </label>
                   ))}
                 </div>
               </details>
             ) : (
-              <Link className="dispatch-control" to="/master-data#quotes">
-                导入供应商报价 →
+              <Link className="dispatch-control" to="/master-data#geo">
+                维护供应商箱型 →
               </Link>
             )}
           </div>
         </div>
+        {!missingLabels.length && prices?.loaded && prices.blocked_count === prices.row_count && (
+          <div className="notice notice--warn">
+            当前没有可参与测算的报价。
+            {boxes?.loaded && boxes.blocked_count === boxes.row_count ? (
+              <>
+                请先补齐<Link to="/master-data#geo">箱型规格</Link>中的有效内尺寸。
+              </>
+            ) : (
+              <>
+                请核对<Link to="/master-data#quotes">报价的关联箱型和线路时效</Link>。
+              </>
+            )}
+          </div>
+        )}
         {missingLabels.length > 0 && (
           <div className="notice notice--warn">
             缺少{missingLabels.join('、')}，请先<Link to="/master-data">补充主数据</Link>

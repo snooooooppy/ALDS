@@ -1,3 +1,4 @@
+import { useHeaderFilters } from '@/shared/components/TableFilters';
 import { VirtualOrders } from '@/modules/simulation-results/VirtualOrders';
 import { lazy, Suspense } from 'react';
 import { Modal } from 'antd';
@@ -9,6 +10,8 @@ import { OrderDetail } from '@/modules/simulation-results/OrderDetail';
 import {
   available,
   boxSummary,
+  changeMarker,
+  modified,
   displayOrder,
   initialPackingFilters,
   money,
@@ -99,6 +102,7 @@ export function SimulationResultsPage() {
   function clearFilters() {
     setSearch('');
     setPacking(initialPackingFilters);
+    table.clearFilters();
     selectFilter('all');
   }
 
@@ -147,6 +151,80 @@ export function SimulationResultsPage() {
     queryFn: () => shipment(simulationId!, shipping),
     retry: false,
   });
+  const summary = confirmed ?? summaryQuery.data;
+  const cost = summary?.cost;
+  const included =
+    simulation?.committed && summary ? summary.order_ids : shipping.map((o) => o.order_id);
+  const needsReview = (o: OrderResult) => {
+    const status = proposalOf(o)?.packing_status;
+    return !!status && status !== 'FEASIBLE';
+  };
+  const anomaly = (o: OrderResult) =>
+    !!warnings[o.order_id] ||
+    !!overloads.get(o.order_id) ||
+    needsReview(o) ||
+    !o.status.complete ||
+    o.status.kind === 'warn' ||
+    o.status.kind === 'bad';
+  const includedSet = new Set(included);
+  const alerts = new Set(orders.filter(anomaly).map((o) => o.order_id));
+  const needle = search.trim().toLowerCase();
+  const filtered = orders.filter((o) => {
+    if (filter === 'alerts' && !alerts.has(o.order_id)) return false;
+    if (filter === 'draft' && !o.draft_id) return false;
+    if (filter === 'modified' && !modified(o)) return false;
+    if (filter === 'excluded' && includedSet.has(o.order_id)) return false;
+    if (filter === 'premium') {
+      const best = bestQuotes.get(o.order_id);
+      if (best == null || o.current_amount == null || Number(o.current_amount) <= Number(best))
+        return false;
+    }
+    if (!packingMatches(o, packing)) return false;
+    return (
+      !needle ||
+      [
+        o.order_id,
+        o.plan_no,
+        o.hospital_name,
+        o.hospital_city,
+        o.applicant,
+        o.selected_supplier_id,
+      ].some((v) => v?.toLowerCase().includes(needle)) ||
+      o.rows.some(
+        (r) =>
+          r.sap_code.toLowerCase().includes(needle) || r.drug_name.toLowerCase().includes(needle),
+      )
+    );
+  });
+
+  function statusText(order: OrderResult) {
+    const rejection = warnings[order.order_id];
+    const capacityError = rejection
+      ? ['CAPACITY_EXCEEDED', 'VOLUME_CAPACITY'].includes(rejection.code)
+      : !!overloads.get(order.order_id);
+    if (capacityError) return '超载预警';
+    if (rejection || needsReview(order)) return '装箱待复核';
+    return anomaly(order) ? order.status.text : '正常可发';
+  }
+
+  // Only the rows on screen follow the column controls. Shipping always uses the
+  // original, independently checked set of complete tickets.
+  const table = useHeaderFilters(
+    displayOrder(filtered, alertsFirst, alerts),
+    {
+      ship: (o) => (includedSet.has(o.order_id) ? '已勾选' : '未勾选'),
+      supplier: (o) => proposalOf(o)?.supplier_name || o.selected_supplier_id || '待指定',
+      applicant: (o) => o.applicant,
+      plan: (o) => o.plan_no || o.order_id,
+      center: (o) => o.center_id + ' (' + o.hospital_name + ')',
+      status: statusText,
+      amount: (o) => (o.current_amount == null ? null : Number(o.current_amount)),
+      boxes: (o) => boxSummary(proposalOf(o)?.segments).split(' / '),
+    },
+    resetScroll,
+  );
+  const matches = table.rows;
+
   if (!simulationId) {
     return (
       <section>
@@ -337,59 +415,8 @@ export function SimulationResultsPage() {
       (store.suppliers.length !== simulation.parameters.suppliers.length ||
         store.suppliers.some((id) => !simulation.parameters.suppliers.includes(id))));
   const readOnly = busy || simulation.expired || locked || changed;
-  const summary = confirmed ?? summaryQuery.data;
-  const cost = summary?.cost;
-  const included = locked && summary ? summary.order_ids : shipping.map((o) => o.order_id);
-  const needsReview = (o: OrderResult) => {
-    const status = proposalOf(o)?.packing_status;
-    return !!status && status !== 'FEASIBLE';
-  };
-  const anomaly = (o: OrderResult) =>
-    !!warnings[o.order_id] ||
-    !!overloads.get(o.order_id) ||
-    needsReview(o) ||
-    !o.status.complete ||
-    o.status.kind === 'warn' ||
-    o.status.kind === 'bad';
-  const includedSet = new Set(included);
-  const alerts = new Set(orders.filter(anomaly).map((o) => o.order_id));
-  const manual = (o: OrderResult) =>
-    o.selection_source === 'manual' ||
-    o.status.manual_released ||
-    o.proposals.some(
-      (p) => p.supplier_id === o.selected_supplier_id && p.segments.some((s) => s.manual_price),
-    );
-  const modified = (o: OrderResult) => o.revision > 0 || manual(o);
-  const needle = search.trim().toLowerCase();
-  const filtered = orders.filter((o) => {
-    if (filter === 'alerts' && !alerts.has(o.order_id)) return false;
-    if (filter === 'draft' && !o.draft_id) return false;
-    if (filter === 'modified' && !modified(o)) return false;
-    if (filter === 'excluded' && includedSet.has(o.order_id)) return false;
-    if (filter === 'premium') {
-      const best = bestQuotes.get(o.order_id);
-      if (best == null || o.current_amount == null || Number(o.current_amount) <= Number(best))
-        return false;
-    }
-    if (!packingMatches(o, packing)) return false;
-    return (
-      !needle ||
-      [
-        o.order_id,
-        o.plan_no,
-        o.hospital_name,
-        o.hospital_city,
-        o.applicant,
-        o.selected_supplier_id,
-      ].some((v) => v?.toLowerCase().includes(needle)) ||
-      o.rows.some(
-        (r) =>
-          r.sap_code.toLowerCase().includes(needle) || r.drug_name.toLowerCase().includes(needle),
-      )
-    );
-  });
-  const matches = displayOrder(filtered, alertsFirst, alerts);
   const hasFilters = !!(
+    table.filtered ||
     search ||
     filter !== 'all' ||
     packing.multipleDrugs ||
@@ -531,8 +558,9 @@ export function SimulationResultsPage() {
             {['原订单顺序', '异常优先'].map((label, index) => (
               <button
                 key={label}
-                aria-pressed={alertsFirst === (index === 1)}
+                aria-pressed={!table.sorted && alertsFirst === (index === 1)}
                 onClick={() => {
+                  table.clearSort();
                   setAlertsFirst(index === 1);
                   resetScroll();
                 }}
@@ -584,6 +612,14 @@ export function SimulationResultsPage() {
           {(Number(packing.above) < 0 || Number(packing.above) > 100) && (
             <span role="alert">请输入 0 到 100</span>
           )}
+          {orders.some(modified) && (
+            <span
+              className="manual-legend"
+              title="将指针停在标记处可查看原推荐值或当前箱型合同单价"
+            >
+              人工修改
+            </span>
+          )}
           <output>
             显示 {matches.length} / {orders.length} 票
           </output>
@@ -609,8 +645,8 @@ export function SimulationResultsPage() {
           <table className="result-table">
             <colgroup>
               {[
-                50,
-                '10.5%',
+                78,
+                '11%',
                 '9%',
                 180,
                 undefined,
@@ -624,19 +660,15 @@ export function SimulationResultsPage() {
             </colgroup>
             <thead>
               <tr>
-                {[
-                  '发运',
-                  '承运供应商',
-                  '申请人',
-                  '方案 / 明细',
-                  '收货中心',
-                  '状态',
-                  '整票金额',
-                  '箱型 / 箱数',
-                  '操作',
-                ].map((h) => (
-                  <th key={h}>{h}</th>
-                ))}
+                <th>{table.header('ship', '发运')}</th>
+                <th>{table.header('supplier', '承运供应商')}</th>
+                <th>{table.header('applicant', '申请人')}</th>
+                <th>{table.header('plan', '方案 / 明细')}</th>
+                <th>{table.header('center', '收货中心')}</th>
+                <th>{table.header('status', '状态')}</th>
+                <th>{table.header('amount', '整票金额')}</th>
+                <th>{table.header('boxes', '箱型 / 箱数')}</th>
+                <th>操作</th>
               </tr>
             </thead>
             <VirtualOrders scroll={scroll} orders={matches}>
@@ -650,9 +682,11 @@ export function SimulationResultsPage() {
                 const zones = new Set(order.rows.map((r) => r.unit_id)).size;
                 const rejection = warnings[id];
                 const warning = rejection?.message || overloads.get(id);
-                const overloadAlert = rejection
-                  ? ['CAPACITY_EXCEEDED', 'VOLUME_CAPACITY'].includes(rejection.code)
-                  : !!overloads.get(id);
+                const changedBox = proposal?.segments.some(
+                  (s) =>
+                    s.manual_changes?.box_id !== undefined ||
+                    s.manual_changes?.box_count !== undefined,
+                );
                 const offers = order.proposals.filter((p) =>
                   simulation.parameters.suppliers.includes(p.supplier_id),
                 );
@@ -675,7 +709,7 @@ export function SimulationResultsPage() {
                           }
                         />
                       </td>
-                      <td>
+                      <td {...changeMarker(order, 'supplier_id')}>
                         <select
                           aria-label={'承运供应商 ' + id}
                           disabled={readOnly}
@@ -727,13 +761,7 @@ export function SimulationResultsPage() {
                           title={warning || proposal?.reasons?.join('；')}
                           className={'order-state' + (anomaly(order) ? ' warning' : '')}
                         >
-                          {overloadAlert
-                            ? '超载预警'
-                            : rejection || needsReview(order)
-                              ? '装箱待复核'
-                              : anomaly(order)
-                                ? order.status.text
-                                : '正常可发'}
+                          {statusText(order)}
                         </span>
                         {warnings[id] && (
                           <button
@@ -745,7 +773,7 @@ export function SimulationResultsPage() {
                         )}
                         {pending ? (
                           <small>已修改未保存</small>
-                        ) : order.revision > 0 ? (
+                        ) : modified(order) ? (
                           <small>已保存</small>
                         ) : null}
                       </td>
@@ -759,8 +787,9 @@ export function SimulationResultsPage() {
                       <td>
                         <button
                           className="plain"
+                          data-manual-summary={changedBox || undefined}
                           aria-expanded={open}
-                          title={summaryText}
+                          title={changedBox ? summaryText + ' · 展开查看人工修改' : summaryText}
                           aria-label={'查看箱组 ' + id}
                           onClick={() => toggle(id)}
                         >
@@ -807,9 +836,10 @@ export function SimulationResultsPage() {
                         actions={
                           !locked && (
                             <>
-                              {(!order.status.complete || order.status.manual_released) && (
+                              {(!order.status.complete ||
+                                proposal?.segments.every((s) => !s.box_parts?.length)) && (
                                 <button disabled={readOnly} onClick={() => setAdjusting(order)}>
-                                  人工指定
+                                  {order.status.complete ? '调整单价' : '人工指定'}
                                 </button>
                               )}
                               {pending && (

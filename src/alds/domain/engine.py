@@ -18,7 +18,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 Q2 = Decimal("0.01")
@@ -30,20 +30,15 @@ Q2 = Decimal("0.01")
 @dataclass(frozen=True)
 class RuleConfig:
     rule_version: str = "rule-2026-12-07-demo"
-    engine_version: str = "boxrec-0.1.0"
+    engine_version: str = "Packvium"
     default_origin_city: str = "苏州"
     load_threshold_T: str = "0.50"
     max_boxes_per_order: int = 5
-    allow_combo: bool = True
     # 以下为法规 / 用户拍板级硬约束，不提供关闭开关
     cross_zone_merge_forbidden: bool = True
     one_order_one_supplier: bool = True
     amount_requires_box_volume_map: bool = True
     surcharge_included: bool = False  # 分项费用本期不纳入总运费（A' 口径）
-
-    @property
-    def T(self):
-        return Decimal(self.load_threshold_T)
 
 
 # ---------------------------------------------------------------------------
@@ -140,10 +135,10 @@ def norm_zone_token(raw: str, registry=None):
     if key is None:
         return None
     hit = (registry or _ZONE_CANON).get(key)
-    if not hit:
+    # 不能让带有未识别干冰备注的原文在剥离括号后落入普通数值温区。
+    if not hit or (not hit[2] and re.search(r"干\s*冰", str(raw))):
         return None
-    zone_id, group_id, canon_dry = hit
-    return (zone_id, group_id, ("干冰" in str(raw)) or canon_dry)
+    return hit
 
 
 def split_zone_raw(raw: str):
@@ -320,75 +315,6 @@ def build_ship_units(
 
 
 # ---------------------------------------------------------------------------
-# B1 选箱：具名箱型 + max_qty（数量容量），确定性排序 + 去重
-# ---------------------------------------------------------------------------
-def _ceil_div(a, b):
-    return int((Decimal(a) / Decimal(b)).to_integral_value(rounding=ROUND_CEILING))
-
-
-def select_boxes(qty: int, capacities: dict, cfg: RuleConfig):
-    """capacities: {box_id: max_qty}（已按温区白名单过滤）。
-
-    候选 = 单一箱型多箱 + 两种箱型组合；按 box 组成去重，sort_key 对应
-    架构评审的 7 级 tuple（A' 口径下 ⑤总运费不参与）。
-    """
-    cands, seen = [], set()
-
-    def add(boxes):
-        boxes = [(b, n) for b, n in boxes if n > 0]
-        key = tuple(sorted(boxes))
-        if key in seen:
-            return
-        seen.add(key)
-        n = sum(c for _, c in boxes)
-        if n <= 0 or n > cfg.max_boxes_per_order:
-            return
-        total_cap = sum(int(capacities[b]) * c for b, c in boxes)
-        if total_cap <= 0:
-            return
-        load = (Decimal(qty) / Decimal(total_cap)).quantize(Q2, rounding=ROUND_HALF_UP)
-        n_over = n if load >= cfg.T else 0
-        cands.append(_mkplan(boxes, n, load, n_over))
-
-    ids = sorted(capacities.keys())
-    valid = {b: int(capacities[b]) for b in ids if int(capacities[b]) > 0}
-
-    # 单一箱型
-    for b, c in valid.items():
-        add([(b, _ceil_div(qty, c))])
-
-    # 两箱型组合：大箱装 k 箱，余量用小箱补齐（小箱容量 < 大箱）
-    if cfg.allow_combo:
-        for b1, c1 in valid.items():
-            k = qty // c1
-            if k < 1 or k >= cfg.max_boxes_per_order:
-                continue
-            rest = qty - k * c1
-            if rest <= 0:
-                continue
-            for b2, c2 in valid.items():
-                if c2 >= c1:
-                    continue
-                n2 = _ceil_div(rest, c2)
-                add([(b1, k), (b2, n2)])
-
-    return cands
-
-
-def _mkplan(boxes, n, load, n_over):
-    # ① 硬约束(本层均通过) ② −总箱数 ③ 满足阈值箱数最多 ④ 总装载率最高 ⑥ box_id 序列
-    key = (0, n, -n_over, -load, tuple(b for b, _ in boxes))
-    return {"boxes": boxes, "n_boxes": n, "load_rate": load, "n_over_T": n_over, "sort_key": key}
-
-
-def choose_boxes(qty, capacities, cfg):
-    cands = select_boxes(qty, capacities, cfg)
-    if not cands:
-        return None
-    return min(cands, key=lambda p: p["sort_key"])
-
-
-# ---------------------------------------------------------------------------
 # 费率索引（B3 人工补录留痕）
 # ---------------------------------------------------------------------------
 def _is_number(s):
@@ -454,7 +380,10 @@ def build_rate_index(rates: list, manual: list, issues: list):
             seen[key] = True
             idx[key] = {
                 "rate_id": f"{tag}:{r.get('_file', '?')}#{r.get('_row', '?')}",
-                "price": Decimal(raw_price).quantize(Q2, rounding=ROUND_HALF_UP),
+                # Named-box quotes retain their contract precision until price_unit.
+                "price": Decimal(raw_price)
+                if r.get("box_id")
+                else Decimal(raw_price).quantize(Q2, rounding=ROUND_HALF_UP),
                 "version": r.get("quote_version", ""),
                 "effective_from": r.get("effective_from", ""),
                 "currency": r.get("currency", "CNY"),
@@ -676,7 +605,6 @@ def freeze_snapshot(cfg, inputs: dict, rate_index, issues):
         "default_origin_city": cfg.default_origin_city,
         "load_threshold_T": cfg.load_threshold_T,
         "max_boxes_per_order": cfg.max_boxes_per_order,
-        "allow_combo": cfg.allow_combo,
         "cross_zone_merge_forbidden": cfg.cross_zone_merge_forbidden,
         "one_order_one_supplier": cfg.one_order_one_supplier,
         "amount_requires_box_volume_map": cfg.amount_requires_box_volume_map,

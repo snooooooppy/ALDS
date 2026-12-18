@@ -97,6 +97,8 @@ class SimulationSession:
     rate_index: dict[Any, Any]
     cfg: Any
     names: dict[str, str]
+    # Unlike draft originals, this baseline survives saves and shipment subsets.
+    recommendations: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
     revisions: dict[str, int] = field(default_factory=dict)
     # result is the working snapshot. Pending orders cannot be committed or exported.
     originals: dict[str, SavedOrder] = field(default_factory=dict)
@@ -107,6 +109,12 @@ class SimulationSession:
     committed_at: str | None = None
     expired: bool = False
     lock: Any = field(default_factory=threading.RLock)
+
+    def __post_init__(self) -> None:
+        # order_workspace deep-copies a ticket before any edit. Its published first
+        # comparison can be retained by reference, including every carrier's offer.
+        if not self.recommendations:
+            self.recommendations = {c["order_id"]: c for c in self.result["comparisons"]}
 
     # Order lines and unit contents stay fixed through adjustments and proposal resets.
     @cached_property

@@ -29,6 +29,7 @@ npm ci
 npm run build
 cd ..
 uv run python packaging/windows/build.py --skip-web-build
+uv run python packaging/windows/smoke.py build/windows/ALDS/ALDS.exe
 ```
 
 `build.py` 会：
@@ -37,6 +38,10 @@ uv run python packaging/windows/build.py --skip-web-build
 2. 以 `packaging/windows/alds.spec` 生成 onedir 版 `ALDS.exe`；
 3. 复制使用说明、版本说明与第三方依赖清单；
 4. 压缩 zip 并写入 SHA-256。
+
+Packvium 随应用一起打包，在本地子进程中计算。打包配置保留 Python 包的版本元数据，供单箱详情返回引擎版本。`THIRD-PARTY-NOTICES.txt` 包含 Packvium 的版本和 MIT 许可全文。
+
+`smoke.py` 使用临时数据目录启动打包程序，载入示例并执行三维校验。脚本会查询预览任务的单箱详情，检查引擎标识为 `Packvium 1.13.0` 且摆放坐标非空。
 
 ## CI
 

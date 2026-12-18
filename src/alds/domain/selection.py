@@ -1,23 +1,9 @@
-"""Rank feasible plans without modifying billable amounts."""
+"""Rank complete supplier proposals without modifying billable amounts."""
 
 from decimal import Decimal
 from typing import Any, Literal
 
 Strategy = Literal["boxes", "cost", "balanced"]
-
-
-def plan_key(
-    plan: dict[str, Any], prices: dict[str, Decimal], strategy: Strategy
-) -> tuple[Any, ...]:
-    original = plan["sort_key"]
-    if strategy == "boxes" or not prices:
-        return original
-    freight = sum((prices[box] * count for box, count in plan["boxes"]), Decimal(0))
-    if strategy == "cost":
-        return (freight, original)
-    # For this segment volume is fixed, so minimizing freight * boxes / utilization
-    # is equivalent to minimizing freight * boxes * usable volume.
-    return (freight * plan["n_boxes"] * plan["volume_usable_l"], freight, original)
 
 
 def proposal_key(proposal: dict[str, Any], strategy: Strategy) -> tuple[Any, ...]:

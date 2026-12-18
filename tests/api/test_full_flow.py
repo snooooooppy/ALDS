@@ -36,14 +36,14 @@ def seeded_client(tmp_path: Path) -> TestClient:
 def test_full_execution_flow(seeded_client: TestClient) -> None:
     client = seeded_client
 
-    # 1. 首次启动为空，载入示例后生成三张表
+    # 1. 首次启动载入业务模板，示例计算使用独立工作区
     datasets = client.get("/api/v1/datasets").json()
-    assert set(datasets["missing"]) == {"geo"}
+    assert datasets["missing"] == []
+    assert not datasets["sample_mode"]
     assert client.post("/api/v1/orders/sample").json()["imported"] == 64
 
-    preview = client.get("/api/v1/datasets/quotes/preview").json()
-    supplier_index = preview["columns"].index("供应商")
-    suppliers = sorted({row[supplier_index] for row in preview["rows"] if row[supplier_index]})
+    assert client.get("/api/v1/datasets").json()["sample_mode"]
+    suppliers = client.get("/api/v1/datasets/suppliers").raise_for_status().json()
     parameters = {
         "suppliers": suppliers,
         "default_origin_city": "苏州",

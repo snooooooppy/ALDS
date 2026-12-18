@@ -5,7 +5,7 @@ from openpyxl import load_workbook
 
 
 def test_confirmed_subset_and_archive(client: TestClient) -> None:
-    client.post("/api/v1/orders/sample")
+    client.post("/api/v1/orders/sample").raise_for_status()
     suppliers = client.get("/api/v1/datasets/suppliers").json()
     ids = []
     for _ in range(4):

@@ -2,9 +2,26 @@
 
 正式接口统一前缀 `/api/v1`，OpenAPI 为准；前端类型由 OpenAPI 生成，不手写。
 
+## 主数据
+
+- `GET /master` 返回三张业务表、温区字典、测算设置和工作区版本标识。各表列及业务键见[主数据契约](dataset-contracts.md)。
+- `GET /master/{tab}/template` 与 `POST /master/{tab}/preview` 支持 `pv`、`geo` 和 `quotes`。预览只做解析与格式归一，保留错误值供修正。
+- `PUT /master` 提交 `revision`、核对后的完整 `data` 和可选 `settings`。可通过 `imported_keys` 标明导入记录的业务键。并发修改返回 `409 STALE_DATA`。
+- `GET /master/logs?limit=25&offset=0` 分页读取本工作区的操作日志。
+- `POST /datasets/{kind}/import` 新增、跳过同值行，遇到待确认更新返回 `409 CONFIRM_UPDATE` 和变更前后数据。请在维护页预览确认后提交。
+- `GET /datasets` 的 `row_count` 为已保存条数，`blocked_count` 为暂不能参与测算的条数。产品和箱型检查尺寸，报价检查对应规格、单价及线路时效。
+
+## 当次订单与测算
+
+- `GET /orders`、`PUT /orders` 返回订单版本 `revision`、产品版本 `product_version` 和按物料编码归集的 `dimension_items`。待补项含原始行号、票数、包装单位、单位冲突和临时补录状态。
+- `PUT /orders/dimensions` 携带 `X-ALDS-Workspace`、上述两项版本和 `sap_code`。订单或产品版本过期返回 409。响应结构与 `GET /orders` 一致。
+- `action=temporary` 传入 `dimensions`，其中 `length_mm`、`width_mm`、`height_mm` 为大于零且不超过 100000 的十进制字符串，最多两位小数。`action=clear` 撤销该物料本批次的补录。
+- `action=publish` 只能确认已保存的临时尺寸，不接受新的 `dimensions`。新增物料还需 `name` 和 `temperature`。正式写入产品与操作日志使用同一事务，日志来源为 `order_dimensions`。
+- 测算行 `temporary_dimensions` 返回本批次临时采用的三个尺寸，使用主数据时为空。订单和温区段的 `manual_changes` 按实际变化的字段名返回对照值。调整时用 `reset_price=true` 清除该段人工单价，不可同时提供单价。
+
 ## 金额
 
-- 计算只在 Python 中完成，使用 `Decimal`；每段先 `quantize(0.01, ROUND_HALF_UP)` 再转整数分。
+- Python 使用 `Decimal` 计算。合同单价保留至三位小数，同一箱型的单价乘箱数后按 `ROUND_HALF_UP` 舍入到分。
 - API 传输为十进制定点字符串，如 `"123.45"`；`null` 表示不可计价。
 - 前端不得对金额做加减乘除，只负责展示与透传。
 

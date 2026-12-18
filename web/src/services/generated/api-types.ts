@@ -240,6 +240,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/master/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Master Logs */
+        get: operations["master_logs_api_v1_master_logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/master/{tab}/preview": {
         parameters: {
             query?: never;
@@ -285,6 +302,23 @@ export interface paths {
         get: operations["list_orders_api_v1_orders_get"];
         /** Update Orders */
         put: operations["update_orders_api_v1_orders_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/dimensions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Dimensions */
+        put: operations["set_dimensions_api_v1_orders_dimensions_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -791,6 +825,10 @@ export interface components {
                     [key: string]: string;
                 }[];
             } | null;
+            /** Imported Keys */
+            imported_keys?: {
+                [key: string]: string[];
+            } | null;
             /** Revision */
             revision: string;
             settings?: components["schemas"]["CalculationSettings"] | null;
@@ -934,6 +972,11 @@ export interface components {
         };
         /** DatasetStatus */
         DatasetStatus: {
+            /**
+             * Blocked Count
+             * @default 0
+             */
+            blocked_count: number;
             /** Columns */
             columns: string[];
             kind: components["schemas"]["DatasetKind"];
@@ -997,6 +1040,67 @@ export interface components {
             temperatures: string[];
             /** Workspace Id */
             workspace_id: string;
+        };
+        /** DimensionInput */
+        DimensionInput: {
+            /** Height Mm */
+            height_mm: string;
+            /** Length Mm */
+            length_mm: string;
+            /** Width Mm */
+            width_mm: string;
+        };
+        /** DimensionItem */
+        DimensionItem: {
+            /** Conflict */
+            conflict: boolean;
+            /** Height Mm */
+            height_mm: string;
+            /** Known */
+            known: boolean;
+            /** Length Mm */
+            length_mm: string;
+            /** Line Numbers */
+            line_numbers: number[];
+            /** Name */
+            name: string;
+            /** Sap Code */
+            sap_code: string;
+            /** Temperature */
+            temperature: string;
+            /** Temporary */
+            temporary: boolean;
+            /** Ticket Count */
+            ticket_count: number;
+            /** Unit */
+            unit: string;
+            /** Width Mm */
+            width_mm: string;
+        };
+        /** DimensionUpdate */
+        DimensionUpdate: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "temporary" | "clear" | "publish";
+            dimensions?: components["schemas"]["DimensionInput"] | null;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /** Product Version */
+            product_version: number;
+            /** Revision */
+            revision: number;
+            /** Sap Code */
+            sap_code: string;
+            /**
+             * Temperature
+             * @default
+             */
+            temperature: string;
         };
         /** DiscardRequest */
         DiscardRequest: {
@@ -1091,6 +1195,8 @@ export interface components {
                 number,
                 number
             ];
+            /** Column Height Spread Mm */
+            column_height_spread_mm?: number;
             /** Compactness */
             compactness?: number;
             /** Floor Count */
@@ -1103,6 +1209,8 @@ export interface components {
             layer_count?: number;
             /** Layers */
             layers?: components["schemas"]["LayerSummary"][];
+            /** Max Stack Layers */
+            max_stack_layers?: number;
             /** Offset Mm */
             offset_mm?: number;
             /** Uneven Heights */
@@ -1198,6 +1306,8 @@ export interface components {
             row_start: number;
             /** Sap Code */
             sap_code: string;
+            /** @default null */
+            temporary_dimensions: components["schemas"]["DimensionInput"] | null;
             /** Unit Id */
             unit_id: string;
             /** Zone Label */
@@ -1205,11 +1315,18 @@ export interface components {
         };
         /** OrderListResponse */
         OrderListResponse: {
+            /** Dimension Items */
+            dimension_items?: components["schemas"]["DimensionItem"][];
             /**
              * Filename
              * @default
              */
             filename: string;
+            /**
+             * Product Version
+             * @default 0
+             */
+            product_version: number;
             /**
              * Revision
              * @default 0
@@ -1262,6 +1379,13 @@ export interface components {
              * @default
              */
             hospital_name: string;
+            /**
+             * Manual Changes
+             * @description 本票人工修改的字段及首次推荐值
+             */
+            manual_changes?: {
+                [key: string]: string;
+            };
             /** Order Id */
             order_id: string;
             /**
@@ -1578,6 +1702,8 @@ export interface components {
                 number,
                 number
             ];
+            /** Column Height Spread Mm */
+            column_height_spread_mm?: number;
             /** Compactness */
             compactness?: number;
             /** Effective Utilization */
@@ -1594,6 +1720,8 @@ export interface components {
             layer_count?: number;
             /** Layers */
             layers?: components["schemas"]["LayerSummary"][];
+            /** Max Stack Layers */
+            max_stack_layers?: number;
             /** Offset Mm */
             offset_mm?: number;
             /** Packed Count */
@@ -1683,11 +1811,7 @@ export interface components {
              * Rotations
              * @default [
              *       "XYZ",
-             *       "YXZ",
-             *       "XZY",
-             *       "ZXY",
-             *       "YZX",
-             *       "ZYX"
+             *       "YXZ"
              *     ]
              */
             rotations: ("XYZ" | "YXZ" | "XZY" | "YZX" | "ZXY" | "ZYX")[];
@@ -1735,6 +1859,11 @@ export interface components {
              * @default null
              */
             box_id: string | null;
+            /**
+             * Reset Price
+             * @default false
+             */
+            reset_price: boolean;
             /** Unit Id */
             unit_id: string;
             /**
@@ -1771,6 +1900,13 @@ export interface components {
              * @default false
              */
             editable: boolean;
+            /**
+             * Manual Changes
+             * @description 人工修改的字段及该承运商首次推荐值，单价按当前箱型合同价对比
+             */
+            manual_changes?: {
+                [key: string]: string;
+            };
             /**
              * Manual Price
              * @default false
@@ -2547,12 +2683,46 @@ export interface operations {
             };
         };
     };
+    master_logs_api_v1_master_logs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     preview_center_api_v1_master__tab__preview_post: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                tab: "quotes" | "geo" | "pv" | "zones";
+                tab: "quotes" | "geo" | "pv";
             };
             cookie?: never;
         };
@@ -2589,7 +2759,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                tab: "quotes" | "geo" | "pv" | "zones";
+                tab: "quotes" | "geo" | "pv";
             };
             cookie?: never;
         };
@@ -2645,6 +2815,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["OrderRowsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_dimensions_api_v1_orders_dimensions_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DimensionUpdate"];
             };
         };
         responses: {

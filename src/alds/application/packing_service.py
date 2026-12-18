@@ -1,37 +1,34 @@
-"""Fixed billable box groups, deterministic assignment, native search, independent checks."""
+"""Translate a shipment into one Packvium request and verify its result before billing."""
 
 from collections import Counter
-from decimal import Decimal
-from itertools import chain, combinations, islice
+from collections.abc import Iterator
+from decimal import ROUND_HALF_UP, Decimal
 from math import prod
 from time import monotonic
-from typing import Any
+from typing import Any, NamedTuple
 
-from alds.adapters.solvers.packingsolver_adapter import pack
-from alds.config.constants import (
-    PACKING_COMBINATION_LIMIT,
-    PACKING_ITEM_LIMIT,
-    PACKING_PLAN_LIMIT,
-    PACKING_SEARCH_SECONDS,
-)
+from alds.adapters.solvers.packvium_adapter import ENGINE, pack_containers
+from alds.config.constants import PACKING_ITEM_LIMIT
 from alds.domain import engine, master
 from alds.domain.packing3d.geometry import (
     Row,
     Size,
     balance,
-    fits,
+    box_requires_weight,
     load_ok,
     mass_center,
     metrics,
-    oriented,
-    shelves,
+    placement_profile,
     validate,
+    within_offset,
 )
-from alds.domain.packing3d.layers import ROTATIONS, build_layers, groups
-from alds.domain.selection import Strategy, plan_key
+from alds.domain.packing3d.layers import UPRIGHT
 
 
-def problem(ctx: Row, unit: Row, sid: str, boxes: list[Row]) -> Row:
+def problem(
+    ctx: Row, unit: Row, sid: str, boxes: list[Row], *, rates: dict[Any, Any] | None = None
+) -> Row:
+    """With route rates, supply available stock. Without rates, freeze the exact bill."""
     zone = unit["zone_id"]
     geo = ctx["geo_by_zone"][zone]
     rules = ctx.get("rules", {})
@@ -46,7 +43,7 @@ def problem(ctx: Row, unit: Row, sid: str, boxes: list[Row]) -> Row:
                 line=line["line_no"],
                 size=size,
                 qty=int(line["qty"]),
-                **{"rotations": ROTATIONS, **spec},
+                **{"rotations": UPRIGHT, **spec},
             )
         )
     bins: list[Row] = []
@@ -66,13 +63,21 @@ def problem(ctx: Row, unit: Row, sid: str, boxes: list[Row]) -> Row:
         reserve = rule.get("reserved_height_mm", 0)
         x, y, z = (int(Decimal(v) * 100) for v in g["inner"])
         if z <= reserve * 100:
+            if rates is not None:
+                continue
             return {}
         size = (x, y, z - reserve * 100)
         limits = {i["sap_code"]: ctx["limits"].get((sid, bid, i["sap_code"])) for i in items}
-        bins.extend([dict(box_type=bid, size=size, limits=limits, rule=rule)] * int(row["n"]))
-    if len(bins) > ctx["cfg"].max_boxes_per_order:
+        box = dict(box_type=bid, size=size, limits=limits, rule=rule)
+        if rates is not None and ctx.get("strategy") in ("cost", "balanced"):
+            rate = rates.get((sid, unit["group_id"], bid, unit["origin_city"], unit["dest_city"]))
+            if rate is not None:
+                # The solver accepts integer costs. Preserve supplier prices to 0.001 yuan.
+                box["cost_minor"] = int(rate["price"] * 1000)
+        bins.extend([box] * int(row["n"]))
+    if rates is None and len(bins) > ctx["cfg"].max_boxes_per_order:
         return {}
-    return dict(
+    request: Row = dict(
         bins=bins,
         items=items,
         alpha=ctx["alpha"],
@@ -80,268 +85,145 @@ def problem(ctx: Row, unit: Row, sid: str, boxes: list[Row]) -> Row:
         supplier=sid,
         unit_id=unit["unit_id"],
     )
-
-
-def candidates(
-    unit: Row,
-    caps: dict[str, int],
-    geo: dict[Any, Any],
-    sid: str,
-    cfg: Any,
-    *,
-    strategy: Strategy = "boxes",
-    prices: dict[str, Decimal] | None = None,
-    scalar: bool = False,
-) -> list[Row]:
-    mixed = len({item["sap_code"] for item in unit["lines"]}) > 1
-    prices = prices or {}
-
-    def rank(plan: Row) -> tuple[Any, ...]:
-        return plan_key(plan, prices, strategy)
-
-    plans = []
-    for n in range(1, min(unit["qty"], cfg.max_boxes_per_order) + 1):
-        choices = sorted(caps)
-        singles = ((a,) * n for a in choices)
-        pairs = (
-            (a,) * k + (b,) * (n - k) for a, b in combinations(choices, 2) for k in range(1, n)
+    if rates is not None:
+        request.update(
+            max_containers=ctx["cfg"].max_boxes_per_order, strategy=ctx.get("strategy", "boxes")
         )
-        for ids in islice(
-            chain(singles, pairs if cfg.allow_combo and n > 1 else ()), PACKING_COMBINATION_LIMIT
-        ):
-            usable = sum(geo[sid, b]["usable_volume_l"] for b in ids)
-            capacity = sum(caps[b] for b in ids)
-            if usable < unit["total_volume_l"] or not capacity:
-                continue
-            if (scalar or not mixed) and capacity < unit["qty"]:
-                continue
-            ratio = unit["total_volume_l"] / usable if mixed else Decimal(unit["qty"]) / capacity
-            load = ratio.quantize(Decimal(".01"), rounding="ROUND_HALF_UP")
-            p = engine._mkplan(list(Counter(ids).items()), n, load, n if load >= cfg.T else 0)
-            p.update(
-                volume_utilization=unit["total_volume_l"] / usable,
-                volume_verified=True,
-                volume_usable_l=usable,
-            )
-            plans.append(p)
-            if len(plans) >= PACKING_PLAN_LIMIT * 2:
-                plans = sorted(plans, key=rank)[:PACKING_PLAN_LIMIT]
-        if strategy == "boxes" and len(plans) >= PACKING_PLAN_LIMIT:
-            break
-    return sorted(plans, key=rank)[:PACKING_PLAN_LIMIT]
+    return request
 
 
 def failure(status: str, message: str) -> Row:
     return dict(status=status, message=message, bins=[])
 
 
-def fixed_grid(size: Size, item: Row) -> list[Row]:
-    """Choose the lowest complete grid, keeping the preferred rotation on ties."""
-    best = None
-    for rotation in item["rotations"]:
-        x, y, z = oriented(item["size"], rotation)
-        nx, ny = size[0] // x, size[1] // y
-        if not nx or not ny:
-            continue
-        layers = (item["qty"] + nx * ny - 1) // (nx * ny)
-        if layers * z > size[2] or (item.get("max_layers") and layers > item["max_layers"]):
-            continue
-        if best is None or layers * z < best[0]:
-            best = (layers * z, rotation, x, y, z, nx, ny)
-    if best is None:
-        return []
-    _, rotation, x, y, z, nx, ny = best
-    return [
-        dict(
-            type=0, rotation=rotation, pos=((i % nx) * x, (i // nx % ny) * y, (i // (nx * ny)) * z)
-        )
-        for i in range(item["qty"])
-    ]
-
-
-def mixed_shelves(size: Size, items: list[Row]) -> list[Row]:
-    """Try two floor-first layouts for small, unweighted fixed-orientation mixes."""
-    if sum(i["qty"] for i in items) > 256 or any(
-        i.get("weight_g") or len(i["rotations"]) != 1 for i in items
-    ):
-        return []
-    pieces = [
-        dict(type=k, rotation=i["rotations"][0], size=oriented(i["size"], i["rotations"][0]))
-        for k, i in enumerate(items)
-        for _ in range(i["qty"])
-    ]
-    for swap in (False, True):
-        layout = shelves(size, pieces, swap)
-        if layout and not validate(size, items, layout):
-            return layout
-    return []
-
-
-def supported_layers(size: Size, items: list[Row], rule: Row, deadline: float) -> list[Row]:
-    """Search supported planes before spending the remaining budget on native search."""
-    if sum(i["qty"] for i in items) > 1000:
-        return []
-    # The layer builder indexes individual units, the solver indexes order lines.
-    lines = [k for k, item in enumerate(items) for _ in range(item["qty"])]
-    units = [items[k] for k in lines]
-    grouped = groups(units)
-    masses = [i.get("weight_g") or 0 for i in items]
-    offset = rule.get("max_offset_mm")
-    for policy in (1, 0, *range(2, 16)):
-        if monotonic() >= deadline:
-            break
-        rows = build_layers(size, units, grouped, policy, deadline)
-        if not rows:
-            continue
-        for r in rows:
-            r["type"] = lines[r["type"]]
-        if validate(size, items, rows) or not load_ok(rows, items, masses):
-            continue
-        if offset is not None:
-            centered = balance(size, rows, masses)
-            if any(
-                abs(v - size[d] / 2) > offset * 100
-                for d, v in enumerate(mass_center(centered, masses)[:2])
-            ):
-                continue
-        return rows
-    return []
+class _UnbalancedCarton(NamedTuple):
+    box_type: str
 
 
 def solve(req: Row, seconds: float = 2) -> Row:
+    deadline = monotonic() + seconds
+    while True:
+        result = _solve_once(req, seconds)
+        if not isinstance(result, _UnbalancedCarton):
+            return result
+        # Repack the entire segment using the remaining stock and time.
+        # A manual bill must keep every specified carton.
+        if "max_containers" not in req:
+            break
+        bins = [b for b in req["bins"] if b["box_type"] != result.box_type]
+        seconds = deadline - monotonic()
+        if not bins or seconds <= 0:
+            break
+        req = dict(req, bins=bins)
+    return failure("VALIDATION_FAILED", "重心偏移超限")
+
+
+def _solve_once(req: Row, seconds: float) -> Row | _UnbalancedCarton:
     if not req or not req["bins"] or not req["items"]:
         return failure("INVALID_INPUT", "箱型、尺寸或货物缺失")
-    end = monotonic() + seconds
-    bins = req["bins"]
     items = req["items"]
     alpha = Decimal(req["alpha"])
-    if sum(x["qty"] for x in items) > PACKING_ITEM_LIMIT:
+    count = sum(x["qty"] for x in items)
+    if count > PACKING_ITEM_LIMIT:
         return failure("UNKNOWN", f"单温区超过 {PACKING_ITEM_LIMIT} 件")
-    if sum(prod(i["size"]) * i["qty"] for i in items) > sum(prod(b["size"]) * alpha for b in bins):
-        return failure("INFEASIBLE", "超过有效容积")
-    choices = [
-        [
-            j
-            for j, b in enumerate(bins)
-            if any(fits(oriented(i["size"], r), b["size"]) for r in i["rotations"])
-        ]
-        for i in items
-    ]
-    if any(b["rule"].get("max_payload_g") for b in bins) and not all(
-        i.get("weight_g") for i in items
+    fixed = "max_containers" not in req
+    maximum = req.get("max_containers", len(req["bins"]))
+    catalog = {b["box_type"]: b for b in req["bins"]}
+    stock = Counter(b["box_type"] for b in req["bins"])
+    if not fixed:
+        stock = Counter(dict.fromkeys(catalog, maximum))
+    unweighed = [i for i in items if not i.get("weight_g")]
+    if unweighed and (
+        any(i.get("max_above_g") is not None for i in unweighed)
+        or all(box_requires_weight(b["rule"]) for b in catalog.values())
+        or (maximum == 1 and any(i.get("max_above_g") is not None for i in items))
     ):
-        return failure("INVALID_INPUT", "启用载重限制时请填写单件重量")
-    if len(bins) == 1:
-        counts_by_sap: Counter[str] = Counter()
-        for item in items:
-            counts_by_sap[item["sap_code"]] += item["qty"]
-        if any(limit and counts_by_sap[sap] > limit for sap, limit in bins[0]["limits"].items()):
-            return failure("INFEASIBLE", "超过单箱数量上限")
-        max_weight = bins[0]["rule"].get("max_payload_g")
-        if max_weight and sum(i["weight_g"] * i["qty"] for i in items) > max_weight:
-            return failure("INFEASIBLE", "超过箱体载重")
-    if not all(choices):
-        return failure("INFEASIBLE", "单件尺寸超限或方向受限")
-    # Balance normalized volume, assigning constrained and large goods first.
-    assigned: list[Counter[int]] = [Counter() for b in bins]
-    counts: list[Counter[str]] = [Counter() for b in bins]
-    volumes = [0] * len(bins)
-    weights = [0] * len(bins)
-    for k in sorted(range(len(items)), key=lambda i: (len(choices[i]), -prod(items[i]["size"]))):
-        item = items[k]
-        v = prod(item["size"])
-        sap = item["sap_code"]
-        for _ in range(item["qty"]):
-            options = []
-            for j in choices[k]:
-                b = bins[j]
-                limit = b["limits"].get(sap)
-                if limit and counts[j][sap] >= limit:
-                    continue
-                weight = b["rule"].get("max_payload_g")
-                if weight and weights[j] + (item.get("weight_g") or 0) > weight:
-                    continue
-                if volumes[j] + v <= alpha * prod(b["size"]):
-                    options.append(j)
-            if not options:
-                return failure("UNKNOWN", "当前分配未满足容量、承重或数量限制")
-            j = min(options, key=lambda n: volumes[n] / prod(bins[n]["size"]))
-            assigned[j][k] += 1
-            counts[j][sap] += 1
-            volumes[j] += v
-            weights[j] += item.get("weight_g") or 0
-    import packingsolver  # type: ignore[import-untyped]
+        return failure("INVALID_INPUT", "启用重量约束后必须提供同箱所有货物的单件重量")
+
+    if fixed and count < maximum:
+        return failure("INFEASIBLE", "货物件数少于指定箱数")
+    boxes = [dict(b, quantity=stock[bid]) for bid, b in catalog.items()]
+    status, packed = pack_containers(
+        boxes,
+        items,
+        seconds,
+        alpha=alpha,
+        max_containers=maximum,
+        strategy=req.get("strategy", "boxes"),
+        fixed=fixed,
+    )
+    if status != "FEASIBLE":
+        if status == "UNKNOWN" and fixed and len(boxes) == 1:
+            for sap, limit in boxes[0]["limits"].items():
+                total = sum(i["qty"] for i in items if i["sap_code"] == sap)
+                if limit is not None and total > limit * maximum:
+                    return failure("INFEASIBLE", "超过单箱数量上限")
+        messages = {
+            "INVALID_INPUT": "箱体尺寸或货物参数超出 Packvium 支持范围",
+            "VALIDATION_FAILED": "Packvium 布局未通过校验",
+            "INFEASIBLE": "当前箱型和限制下无法装入全部货物",
+        }
+        return failure(status, messages.get(status, "Packvium 未找到通过约束的完整布局"))
+    used = Counter(bid for bid, _ in packed)
+    if not used or not used <= stock or not used.keys() <= catalog.keys() or len(packed) > maximum:
+        return failure("VALIDATION_FAILED", "箱型或箱数不符")
+    if fixed and used != stock:
+        return failure("UNKNOWN", "Packvium 未使用全部指定箱，请调整箱数")
+    counts = Counter(row["type"] for _, rows in packed for row in rows)
+    if counts != Counter({k: item["qty"] for k, item in enumerate(items)}):
+        return failure("VALIDATION_FAILED", "订单行件数不符")
 
     result = []
-    serial: Counter[str] = Counter()
-    for idx, b in enumerate(bins):
-        subset = [dict(items[k], qty=n) for k, n in assigned[idx].items()]
-        if not subset:
-            return failure("UNKNOWN", "存在空箱，请调整箱数")
+    masses = [i.get("weight_g") or 0 for i in items]
+    for bid, placed in packed:
+        if not placed:
+            return failure("VALIDATION_FAILED", "存在空箱")
+        b = catalog[bid]
         size: Size = b["size"]
         rule = b["rule"]
-        weighted = all(i.get("weight_g") for i in subset)
-        if not weighted and (
-            rule.get("max_payload_g")
-            or rule.get("max_offset_mm") is not None
-            or any(i.get("max_above_g") is not None for i in subset)
+        assigned = Counter(row["type"] for row in placed)
+        subset = [dict(item, qty=assigned[k]) for k, item in enumerate(items)]
+        counts_by_sap = Counter(items[row["type"]]["sap_code"] for row in placed)
+        if any(
+            limit is not None and counts_by_sap[sap] > limit for sap, limit in b["limits"].items()
         ):
-            return failure("INVALID_INPUT", "启用重量约束后必须提供全部单件重量")
-        remaining = end - monotonic()
-        if remaining <= 0:
-            return failure("UNKNOWN", "达到求解时间上限")
-        engine_name = f"packingsolver.box {packingsolver.__version__}"
-        grid = fixed_grid(size, subset[0]) if len(subset) == 1 and not weighted else []
-        if grid:
-            placed = grid
-            status = "FEASIBLE"
-            engine_name = "ALDS fixed grid"
-        elif len(subset) == 1 and not weighted and len(subset[0]["rotations"]) == 1:
-            return failure("UNKNOWN" if len(bins) > 1 else "INFEASIBLE", "固定方向网格容量不足")
-        elif len(subset) > 1 and (layout := mixed_shelves(size, subset)):
-            placed = layout
-            status = "FEASIBLE"
-            engine_name = "ALDS shelves"
-        elif layout := supported_layers(size, subset, rule, monotonic() + remaining / 2):
-            placed = layout
-            status = "FEASIBLE"
-            engine_name = "ALDS supported layers"
-        else:
-            remaining = end - monotonic()
-            if remaining <= 0:
-                return failure("UNKNOWN", "达到求解时间上限")
-            status, placed = pack(size, subset, remaining)
-        if status != "FEASIBLE":
-            return failure("UNKNOWN" if len(bins) > 1 else status, "未找到通过约束的完整布局")
+            return failure("VALIDATION_FAILED", "超过单箱数量上限")
+        weighted = all(masses[k] for k in assigned)
+        if not weighted and (
+            box_requires_weight(rule)
+            or any(items[k].get("max_above_g") is not None for k in assigned)
+        ):
+            return failure("INVALID_INPUT", "启用重量约束后必须提供同箱所有货物的单件重量")
+        weight = sum(masses[k] * n for k, n in assigned.items())
+        if rule.get("max_payload_g") and weight > rule["max_payload_g"]:
+            return failure("VALIDATION_FAILED", "超过箱体载重")
+        if sum(prod(items[k]["size"]) * n for k, n in assigned.items()) > alpha * prod(size):
+            return failure("VALIDATION_FAILED", "超过有效容积")
         error = validate(size, subset, placed)
-        if error == "底面支撑不足":
-            return failure("UNKNOWN", "当前布局底面支撑不足，搜索未找到完整支撑的摆法")
         if error:
             return failure("VALIDATION_FAILED", error)
-        masses = [i.get("weight_g") or 0 for i in subset]
         offset = rule.get("max_offset_mm")
-        if weighted and offset is not None:
+        if offset is not None:
+            # One rigid translation preserves every relative position and support.
             placed = balance(size, placed, masses)
-            error = validate(size, subset, placed)
-            if error:
-                return failure("VALIDATION_FAILED", error)
-            if any(
-                abs(v - size[d] / 2) > offset * 100
-                for d, v in enumerate(mass_center(placed, masses)[:2])
-            ):
-                return failure("VALIDATION_FAILED", "重心偏移超限")
+            if not within_offset(size, placed, masses, offset):
+                return _UnbalancedCarton(bid)
+        if not load_ok(placed, subset, masses):
+            return failure("VALIDATION_FAILED", "超过货物上方承重限制")
         info = metrics(size, placed, float(alpha))
+        measures = masses if weighted else [prod(s["size"]) for s in subset]
+        info.update(placement_profile(placed, measures).metrics_mm())
+        info["max_stack_layers"] = max(row["layer"] for row in placed)
         if weighted:
             center = [v / 100 for v in mass_center(placed, masses)]
-            info.update(center_of_gravity_mm=center, packed_weight_g=weights[idx])
+            info.update(center_of_gravity_mm=center, packed_weight_g=weight)
         output: list[Row] = []
         for step, r in enumerate(placed, 1):
             spec = subset[r["type"]]
             line = spec["line"]
-            serial[line] += 1
             output.append(
                 dict(
-                    instance_id=f"{line}-{serial[line]}",
+                    instance_id=f"{line}-{r['sequence']}",
                     sap_code=spec["sap_code"],
                     position_mm=[v / 100 for v in r["pos"]],
                     oriented_size_mm=[v / 100 for v in r["size"]],
@@ -356,7 +238,7 @@ def solve(req: Row, seconds: float = 2) -> Row:
                 temperature=req["temperature"],
                 inner_size_mm=[v / 100 for v in size],
                 sequence_mode="verified_loading",
-                engine=engine_name,
+                engine=ENGINE,
                 metrics=info,
                 placements=output,
                 checks=dict(
@@ -364,6 +246,9 @@ def solve(req: Row, seconds: float = 2) -> Row:
                     collision="PASS",
                     rotation="PASS",
                     support="PASS",
+                    same_sku_stack="PASS",
+                    single_support="PASS",
+                    top_loading="PASS",
                     weight="PASS" if rule.get("max_payload_g") else "NOT_VERIFIED",
                     center_of_gravity="PASS"
                     if rule.get("max_offset_mm") is not None
@@ -410,7 +295,7 @@ def verify_proposal(
     return dict(status="FEASIBLE", bins=bins)
 
 
-def ranked_plans(
+def select_verified(
     ctx: Row,
     unit: Row,
     sid: str,
@@ -418,71 +303,68 @@ def ranked_plans(
     geo: dict[Any, Any],
     rates: dict[Any, Any],
     *,
-    scalar: bool = False,
-) -> list[Row]:
-    prices = {}
-    for supplier, bid in geo:
-        rate = rates.get((supplier, unit["group_id"], bid, unit["origin_city"], unit["dest_city"]))
-        if rate is not None:
-            prices[bid] = rate["price"]
-    return candidates(
-        unit,
-        caps,
-        geo,
-        sid,
-        ctx["cfg"],
-        strategy=ctx.get("strategy", "boxes"),
-        prices=prices,
-        scalar=scalar,
-    )
-
-
-def select_verified(
-    ctx: Row, unit: Row, sid: str, caps: dict[str, int], geo: dict[Any, Any], rates: dict[Any, Any]
+    seconds: float = 2,
+    cancel: Any = None,
 ) -> tuple[Row | None, str]:
-    end = monotonic() + PACKING_SEARCH_SECONDS
-    status = "UNKNOWN"
-    # The scalar maximum SKU can exclude small boxes useful in a mixed shipment.
-    for (supplier, bid), g in geo.items():
-        if supplier == sid and bid not in caps:
-            cap = int(g["usable_volume_l"] // min(i["volume_l_per_unit"] for i in unit["lines"]))
-            if cap:
-                caps[bid] = cap
-    for plan in ranked_plans(ctx, unit, sid, caps, geo, rates):
-        if monotonic() >= end:
-            return None, "UNKNOWN"
-        boxes = [dict(box_id=b, n=n) for b, n in plan["boxes"]]
-        result = ctx["worker"].run(problem(ctx, unit, sid, boxes), min(2, end - monotonic()))
-        status = result["status"]
-        if status == "FEASIBLE":
-            return plan, status
-    return None, "UNKNOWN" if status == "INFEASIBLE" else status
+    boxes = [dict(box_id=bid, n=1) for supplier, bid in sorted(geo) if supplier == sid]
+    req = problem(ctx, unit, sid, boxes, rates=rates)
+    result = ctx["worker"].run(req, seconds, cancel)
+    if result["status"] != "FEASIBLE":
+        return None, result["status"]
+    counts = Counter(b["box_type"] for b in result["bins"])
+    usable = sum(geo[sid, b]["usable_volume_l"] * n for b, n in counts.items())
+    utilization = Decimal(unit["total_volume_l"]) / usable
+    capacity = sum(caps.get(b, 0) * n for b, n in counts.items())
+    mixed = len({i["sap_code"] for i in unit["lines"]}) > 1
+    ratio = utilization if mixed or not capacity else Decimal(unit["qty"]) / capacity
+    return dict(
+        boxes=sorted(counts.items()),
+        n_boxes=len(result["bins"]),
+        load_rate=ratio.quantize(Decimal(".01"), rounding=ROUND_HALF_UP),
+        volume_utilization=utilization,
+        volume_verified=True,
+        volume_usable_l=usable,
+    ), "FEASIBLE"
 
 
-def alternatives(ctx: Row, units: list[Row], proposal: Row, rates: dict[Any, Any]) -> list[Row]:
-    """Change one segment at a time. Never rewrite a saved or manually priced proposal."""
+def alternatives(
+    ctx: Row,
+    units: list[Row],
+    proposal: Row,
+    rates: dict[Any, Any],
+    *,
+    deadline: float,
+    cancel: Any,
+) -> Iterator[Row]:
+    """Ask Packvium for alternative stock, leaving all other segments unchanged."""
     from alds.application.master_data import capacities, priced_boxes
 
     if proposal.get("manually_adjusted") or not proposal.get("complete"):
-        return []
+        return
     sid = proposal["supplier_id"]
-    options = []
     for unit in units:
         geo = priced_boxes(ctx, unit, sid, rates)
-        caps = capacities(ctx, unit, sid, geo)
         current = next(line for line in proposal["lines"] if line["unit_id"] == unit["unit_id"])
-        frozen = dict(unit, total_volume_l=Decimal(unit["total_volume_l"]))
-        for plan in ranked_plans(ctx, frozen, sid, caps, geo, rates):
-            if dict(plan["boxes"]) == {b["box_id"]: b["n"] for b in current["boxes"]}:
-                continue
+        for b in current["boxes"]:
+            geo.pop((sid, b["box_id"]), None)
+        while geo and not cancel.is_set() and monotonic() < deadline:
+            plan, _ = select_verified(
+                ctx,
+                unit,
+                sid,
+                capacities(ctx, unit, sid, geo),
+                geo,
+                rates,
+                seconds=min(2, deadline - monotonic()),
+                cancel=cancel,
+            )
+            if not plan:
+                break
+            for bid, _ in plan["boxes"]:
+                geo.pop((sid, bid))
             line = engine.price_unit(unit, plan, sid, ctx["volume_map"], rates, ctx["cfg"], [])
             if line["amount"] is None:
                 continue
             lines = [line if old is current else old for old in proposal["lines"]]
             amount = sum(Decimal(entry["amount"]) for entry in lines)
-            options.append(
-                dict(supplier_id=sid, lines=lines, total_amount=str(amount), alternative=True)
-            )
-            if len(options) >= 12:
-                return options
-    return options
+            yield dict(supplier_id=sid, lines=lines, total_amount=str(amount), alternative=True)

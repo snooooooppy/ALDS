@@ -1,4 +1,5 @@
-.pv {
+/* Product master grids also use .pv and can be mounted after the viewer closes. */
+:where(dialog).pv {
   border: 0;
   border-radius: 0;
   margin: 0 0 0 auto;
@@ -46,8 +47,8 @@
   color: var(--ink2);
   font-size: 12px;
 }
-.pv button,
-.pv select {
+:where(dialog).pv button,
+:where(dialog).pv select {
   color: var(--ink);
   padding: 5px 9px;
   background: white;
@@ -56,8 +57,8 @@
   font-size: 13px;
   max-width: 100%;
 }
-.pv button:hover,
-.pv button.active {
+:where(dialog).pv button:hover,
+:where(dialog).pv button.active {
   border-color: var(--brand);
   color: var(--brand);
   background: #edf4ff;
@@ -216,16 +217,30 @@
   position: absolute;
   top: 12px;
   right: 12px;
-  text-align: right;
-  max-width: 38%;
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 5px 6px;
   z-index: 2;
+  max-width: 220px;
+  justify-content: end;
+}
+.pv-modes button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
 }
 .pv-modes button.active {
   color: white;
   background: var(--brand);
 }
 .pv-modes button:disabled {
-  opacity: 0.5;
+  background: #25344a;
+  border-color: #3a4b62;
+  color: #b5c5d9;
   cursor: default;
 }
 .pv-caution {
@@ -252,6 +267,10 @@
   margin: 3px 0;
   font-size: 12px;
 }
+.pv-compare {
+  container-type: inline-size;
+  overflow-x: auto;
+}
 .pv-compare table {
   width: 100%;
   min-width: 0;
@@ -263,6 +282,7 @@
 .pv-compare th,
 .pv-compare td {
   text-align: right;
+  white-space: nowrap;
   padding: 4px 3px;
   background: transparent;
   border: none;
@@ -277,11 +297,14 @@
   font-weight: 600;
 }
 .pv-modes small {
-  display: block;
+  grid-column: 1 / -1;
+  justify-self: end;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #020617cf;
   color: #cbd5e1;
-  margin-top: 4px;
-  text-shadow: 0 1px 3px #000;
   font-size: 12px;
+  text-align: right;
 }
 .pv button.pv-label {
   position: absolute;
@@ -299,11 +322,9 @@
   border-color: var(--brand);
   color: var(--brand);
 }
-.pv-modes button.active span {
-  display: inline;
-  color: inherit;
+.pv-modes button span {
   font-size: 16px;
-  margin-left: 6px;
+  line-height: 1;
 }
 .pv-detail-title {
   display: block;
@@ -386,6 +407,8 @@
   left: 12px;
   border: 1px solid #334155;
   padding: 7px 14px;
+  max-width: calc(100% - 260px);
+  overflow-wrap: anywhere;
 }
 .pv-hud b {
   color: #7dd3fc;
@@ -544,14 +567,66 @@
     flex: none;
   }
 }
-@media (max-width: 540px) {
+@container packing-viewer (max-width: 540px) {
   .pv-hud {
-    max-width: calc(100% - 150px);
+    max-width: calc(100% - 160px);
+  }
+  .pv-modes {
+    max-width: 128px;
+    grid-template-columns: auto;
+    justify-items: end;
+  }
+  .pv-modes button {
+    font-size: 12px;
+    padding: 5px 7px;
   }
   .pv-modes small {
     font-size: 10px;
   }
   .pv-tip {
     display: none;
+  }
+}
+
+.pv-compare th .tf-column > button.tf-filter {
+  flex-basis: 14px;
+}
+.pv-compare th .tf-column > button.tf-sort {
+  gap: 0;
+}
+.pv-compare th .tf-sort svg {
+  width: 9px;
+}
+.pv-compare th,
+.pv-compare td {
+  padding-inline: 2px;
+}
+/* Keep the controls below their headings in the narrow full-screen sidebar. */
+@container (max-width: 400px) {
+  .pv-compare th {
+    vertical-align: bottom;
+  }
+  .pv-compare th .tf-column {
+    position: relative;
+  }
+  .pv-compare th .tf-column > button.tf-sort {
+    flex-direction: column;
+    width: 100%;
+    gap: 3px;
+    text-align: center;
+  }
+  .pv-compare th .tf-column > button.tf-sort > span {
+    min-width: 2em;
+    text-wrap: balance;
+  }
+  .pv-compare th .tf-sort svg {
+    margin-right: 14px;
+  }
+  .pv-compare th .tf-column > button.tf-filter {
+    position: absolute;
+    bottom: 0;
+    right: calc(50% - 14px);
+    width: 16px;
+    min-height: 16px;
   }
 }

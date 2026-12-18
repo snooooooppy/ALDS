@@ -358,6 +358,12 @@
 .box-detail td[rowspan] {
   border-left: 1px solid #eef2f7;
 }
+.box-detail td .temporary-size {
+  display: block;
+  color: #00659a;
+  white-space: normal;
+  font-family: inherit;
+}
 .box-detail tr + tr td {
   border-top: 1px solid #edf1f6;
 }
@@ -504,4 +510,56 @@
 .result-table .order-qty {
   padding-left: 15px;
   font-family: system-ui, sans-serif;
+}
+
+.result-table > thead th:first-child,
+.box-detail th {
+  padding-inline: 6px;
+}
+.result-table > tbody[data-index] > tr:first-child > td[data-manual-change],
+.box-detail td[data-manual-change],
+.box-detail small[data-manual-change],
+.adjustment-grid td[data-manual-change],
+.result-table button[data-manual-summary],
+.manual-legend {
+  color: #754407;
+  background-color: #fff2c9;
+  box-shadow: inset 3px 0 #d89821;
+}
+[data-manual-change] :is(input, select) {
+  border-color: #d89821;
+}
+.manual-legend,
+.box-detail small[data-manual-change],
+.result-table button[data-manual-summary] {
+  padding-inline: 8px;
+  border-radius: 3px;
+}
+.manual-legend {
+  font-size: 12px;
+  line-height: 22px;
+}
+.detail-filter-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: 6px;
+  color: #52647a;
+  font-size: 12px;
+}
+.adjustment-grid {
+  min-width: 480px;
+}
+.adjustment-grid th:last-child {
+  width: 166px;
+}
+.adjustment-grid th:nth-child(3) {
+  width: 96px;
+}
+.pending-orders {
+  max-height: 210px;
+  overflow: auto;
+}
+.pending-orders td {
+  white-space: normal;
 }

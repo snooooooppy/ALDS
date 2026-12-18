@@ -141,8 +141,7 @@ def project_cap_rows(
 ) -> CapProjection:
     """把「供应商×箱型×SAP」5 列参考矩阵投影为领域层期望的 ``cap_rows``。
 
-    领域层 ``capacities_for`` 要求每行含 ``project_id / box_id / max_qty``，
-    产出 ``{box_id: max_qty}``；``boxrec.select_boxes`` 的 ``capacities`` 形态零改动。
+    每行含 ``project_id / box_id / max_qty``，用于展示参考容量。
 
     * 命中矩阵（5 列按 ``(supplier, box, sap)``；4 列旧矩阵按 ``(project, box)``）
       → 取人工 ``max_qty``，标「矩阵参考」；
@@ -318,7 +317,7 @@ class SegmentResult:
     """段级计算结果（出参）。
 
     ``box_id`` / ``n_boxes`` 是**单箱型语义**；若领域层选箱给出组合箱型
-    （``allow_combo`` 下的多箱型拼装），``box_id`` 为逗号连接、``n_boxes``
+    （多箱型拼装），``box_id`` 为逗号连接、``n_boxes``
     为总箱数，另在 ``boxes`` 里保留 ``[{box_id, n}]`` 原始拼装明细。
     """
 

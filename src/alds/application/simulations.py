@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 from alds.adapters.persistence.repositories import DatasetRepository
@@ -87,33 +89,43 @@ class SimulationService:
         if order_rows is None:
             # New runs use the workspace master. Replays keep their frozen parameters.
             parameters = {**parameters, **self._datasets.calculation_settings()}
-        rows = order_rows if order_rows is not None else self._orders.rows()
+        current_rows, _, _, _, temporary = self._orders.snapshot()
+        rows = order_rows if order_rows is not None else current_rows
         if not rows:
             raise AppError("ORDERS_EMPTY", "请先导入订单", 409)
 
         origin = str(parameters.get("default_origin_city") or "苏州").strip() or "苏州"
         alpha = str(parameters.get("alpha") or SCH.DEFAULT_ALPHA)
         datasets = self._datasets.latest_many(list(master.FIELDS))
-        ctx, cfg = build_context(datasets, rows, origin, alpha, self._datasets.temperatures())
+        ctx, cfg = build_context(
+            datasets, rows, origin, alpha, self._datasets.temperatures(), temporary
+        )
         mode = parameters.get("mode", "enforce_3d")
         strategy = parameters.get("strategy", "boxes")
-        rules = parameters.get("rules", {}) if mode != "scalar" else {}
-        from dataclasses import replace
-
+        rules = parameters.get("rules", {})
         cfg = replace(cfg, volume_sim_mode=mode)
         ctx.update(cfg=cfg, worker=self.worker, mode=mode, strategy=strategy, rules=rules)
+        # Rules may reference pending rows. Only their own tickets need maintenance.
+        saps = {p["sap_code"] for p in datasets["pv"].rows}
+        specs = {master.business_key("geo", b) for b in datasets["geo"].rows}
         for sap in rules.get("products", {}):
-            if sap not in ctx["products"]:
+            if sap not in saps:
                 raise AppError("RULE", "约束中的 SAP 不存在：" + sap, 422)
         keys = set()
         for r in rules.get("boxes", []):
             k = (r["supplier"], r["box"], r["temperature"])
-            if k in keys or k[:2] not in ctx["geo_by_zone"].get(k[2], {}):
+            if k in keys or k not in specs:
                 raise AppError("RULE", "箱型约束重复或无对应规格", 422)
             keys.add(k)
+            # Report and compare the same usable volume that Packvium receives.
+            reserve = r.get("reserved_height_mm", 0)
+            box = ctx["geo_by_zone"].get(k[2], {}).get(k[:2])
+            if reserve and box:
+                x, y, z = (Decimal(d) for d in box["inner"])
+                box["usable_volume_l"] = x * y * max(z - reserve, 0) * Decimal(alpha) / 1_000_000
         all_suppliers = list(ctx["suppliers"])
         if not all_suppliers:
-            raise AppError("NO_SUPPLIERS", "当前没有可用报价，请先导入供应商报价", 409)
+            raise AppError("NO_SUPPLIERS", "当前没有供应商，请先导入箱型规格", 409)
 
         requested = parameters.get("suppliers")
         selected = (
@@ -125,10 +137,18 @@ class SimulationService:
             raise AppError("NO_SUPPLIERS_SELECTED", "请至少勾选一家供应商", 422)
         unknown = [supplier for supplier in selected if supplier not in all_suppliers]
         if unknown:
-            raise AppError("SUPPLIER_UNKNOWN", f"供应商不在报价清单中：{unknown}", 422)
+            raise AppError("SUPPLIER_UNKNOWN", f"供应商不在箱型规格中：{unknown}", 422)
+
+        # Check the whole ticket before unpriced routes move it to the pending list.
+        destinations: dict[str, str] = {}
+        for line in ctx["line_rows"]:
+            oid = line["order_id"]
+            dest = master.city(line["dest_city"])
+            if destinations.setdefault(oid, dest) != dest:
+                raise AppError("DESTINATION_CONFLICT", f"订单 {oid} 包含不同收货城市，请拆票", 422)
 
         issues: list[OrderIssue] = []
-        pending = order_gaps(ctx, selected, allow_manual=True, issues=issues)
+        pending = order_gaps(ctx, selected, issues=issues)
         review = issue_details(rows, issues)
         if pending:
             ctx["line_rows"] = [
@@ -152,6 +172,7 @@ class SimulationService:
             else "custom:" + ",".join(sorted(selected))
         )
         result = json.loads(V.canonical_json(run_scope(ctx, scope, suppliers_override=selected)))
+        result["temporary_dimensions"] = ctx["temporary_dimensions"]
         result["pending_orders"] = pending
         result["review_issues"] = review
         outside = sorted(set(all_suppliers) - set(selected))
@@ -232,13 +253,7 @@ class SimulationService:
             self._check_revision(session, oid, expected_revision, draft_id)
             work = order_workspace(session.result, oid)
             rec = apply_adjustment(session, work, oid, segments, supplier_id)
-            verify_changes(
-                session,
-                work,
-                oid,
-                bool(segments) and not getattr(rec, "manual_quote", None),
-                supplier_only=not segments,
-            )
+            verify_changes(session, work, oid, rec)
             self._ensure_active(session)
             if oid not in session.pending:
                 session.originals[oid] = SavedOrder.capture(session.result, oid)
@@ -283,13 +298,7 @@ class SimulationService:
             else:
                 work = order_workspace(session.result, oid)
                 rec = apply_adjustment(session, work, oid, segments, supplier_id)
-                verify_changes(
-                    session,
-                    work,
-                    oid,
-                    bool(segments) and not getattr(rec, "manual_quote", None),
-                    supplier_only=not segments,
-                )
+                verify_changes(session, work, oid, rec)
                 self._ensure_active(session)
                 session.result = work
             session.revisions[oid] = expected_revision + 1
@@ -406,6 +415,7 @@ class SimulationService:
                 cost,
                 session.names,
                 list(session.context.get("capacity_notes") or []),
+                selected_orders=presenter.appointment_orders(session),
             )
             return f"模拟结果_{session.simulation_id[:8]}.xlsx", data
 

@@ -86,7 +86,14 @@ class PackingJobs:
                     or not proposal.get("under_constraint", True)
                 ):
                     break
-                for alt in alternatives(session.context, units, proposal, session.rate_index):
+                for alt in alternatives(
+                    session.context,
+                    units,
+                    proposal,
+                    session.rate_index,
+                    deadline=start + PACKING_SEARCH_SECONDS,
+                    cancel=job["cancel"],
+                ):
                     if (
                         feasible >= 3
                         or job["cancel"].is_set()

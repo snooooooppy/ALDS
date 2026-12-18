@@ -22,7 +22,7 @@ def test_seeded_sample_data_can_simulate(tmp_path: Path) -> None:
         client.headers["X-ALDS-Token"] = token
 
         datasets = client.get("/api/v1/datasets").json()
-        assert set(datasets["missing"]) == {"geo"}
+        assert not datasets["missing"]
 
         sample = client.post("/api/v1/orders/sample")
         assert sample.status_code == 200
@@ -64,17 +64,24 @@ def test_reload_and_exit_preserve_original_data(client: TestClient) -> None:
     original = [dict(sample_orders()[0], plan_id="ORIGINAL", qty="17")]
     saved = client.put("/api/v1/orders", json={"rows": original}).json()
     assert saved["rows"][0]["plan_id"] == "ORIGINAL"
-    data = "药物SAP编码,长度（mm）,宽度（mm）,高度（mm）\nTEST,20,30,40\n".encode()
+    data = (
+        "物料编码,药品/物料名称,默认存储温区,长（mm）,宽（mm）,高（mm）\nTEST,测试,2-8℃,20,30,40\n"
+    ).encode()
     assert client.post(
         "/api/v1/datasets/pv/import", files={"files": ("real.csv", data, "text/csv")}
     ).is_success
+    # The PV import advances the version included with the dimension review.
+    after_import = client.get("/api/v1/orders").json()
+    assert after_import["rows"] == saved["rows"]
+    assert after_import["product_version"] == saved["product_version"] + 1
     before = client.get("/api/v1/datasets").json()
     sample = client.post("/api/v1/orders/sample").json()
     assert client.get("/api/v1/datasets").json()["sample_mode"]
-    assert client.delete("/api/v1/datasets/pv").is_success
+    assert client.delete("/api/v1/datasets/pv").status_code == 422
+    assert client.delete("/api/v1/datasets/quotes").is_success
     assert client.put("/api/v1/orders", json={"rows": sample["orders"][:1]}).is_success
     assert client.post("/api/v1/orders/sample").json() == sample
     assert client.get("/api/v1/datasets").json()["missing"] == []
-    assert client.delete("/api/v1/orders/sample").json() == saved
+    assert client.delete("/api/v1/orders/sample").json() == after_import
     assert client.get("/api/v1/datasets").json() == before
-    assert client.get("/api/v1/datasets/pv/preview").json()["rows"][0][0] == "TEST"
+    assert client.get("/api/v1/master").json()["data"]["pv"][-1]["sap_code"] == "TEST"

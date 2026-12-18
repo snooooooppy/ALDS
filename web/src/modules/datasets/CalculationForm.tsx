@@ -57,13 +57,13 @@ export function CalculationForm({
             }))}
           />
         </Form.Item>
-        <Form.Item name="mode" label="装箱计算方式">
+        <Form.Item name="mode" label="预览与校验方式">
           <Select
             options={[
-              { value: 'preview_3d', label: '三维预览 · 按需计算，不改变推荐' },
-              { value: 'shadow_3d', label: '双引擎对照 · 全部方案自动检查' },
+              { value: 'preview_3d', label: '三维预览 · 按需查看布局' },
+              { value: 'shadow_3d', label: '三维检查 · 记录各方案的校验状态' },
               { value: 'enforce_3d', label: '三维强校验 · 正式发运推荐' },
-              { value: 'scalar', label: '标量模式 · 容积与单品数量校验' },
+              { value: 'scalar', label: '标量模式 · 关闭三维预览' },
             ]}
           />
         </Form.Item>
@@ -71,18 +71,18 @@ export function CalculationForm({
       <div>
         <p className="hint">{strategies[strategy].hint}</p>
         <p className="hint">
+          所有模式均由 Packvium 按三维规则自动选箱。
           {mode === 'enforce_3d'
-            ? '仅推荐通过三维校验的方案。'
-            : '此模式允许未通过三维校验的方案，正式发运建议切换到三维强校验。'}
-          运费按箱型计价容积匹配报价闭区间。α
-          仅限制可装体积。正式选箱和预览默认允许六种朝向，均要求完整底面支撑。需保持直立时，请在产品规则中仅勾选
-          XYZ 和 YXZ。
+            ? '人工调整和提交也须通过三维校验。'
+            : '人工调整的方案即使未通过三维校验也可提交，正式发运建议启用三维强校验。'}
+          按供应商、线路、运输温区和箱型匹配报价。α 仅限制可装体积。
+        </p>
+        <p className="hint">
+          正式选箱和预览默认直立摆放，同款包装（相同 SAP）可分别水平转向。
+          每个上层包装须由下方一个同款包装完整承托。优先选择堆放较低、柱顶高差小、重心低的摆法。
         </p>
       </div>
       <div>
-        {mode === 'scalar' && (
-          <p className="hint">标量模式下保留三维规则，切换至三维模式后使用。</p>
-        )}
         <details className="adv">
           <summary>高级三维规则（可选）</summary>
           <PackingRulesForm

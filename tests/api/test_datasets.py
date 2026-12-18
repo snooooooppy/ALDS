@@ -4,12 +4,18 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from alds.application.samples import sample_orders
 from alds.bootstrap.application import create_app
 from alds.bootstrap.runtime_paths import RuntimePaths
 from alds.config.settings import Settings
 from alds.domain.master import FIELDS
 
-PV = b"sap_code,length_mm,width_mm,height_mm\nZ1,10,20,30\nZ2,12,30,25\n"
+from .test_simulations import _replace_master
+
+PV = (
+    "sap_code,name,temperature,length_mm,width_mm,height_mm\n"
+    "Z1,甲,2-8℃,10,20,30\nZ2,乙,2-8℃,12,30,25\n"
+).encode()
 
 QUOTE_COLUMNS = list(FIELDS["quotes"])
 
@@ -20,7 +26,8 @@ def _quote_csv(supplier: str) -> bytes:
         {
             "supplier_id": supplier,
             "temperature": "2-8℃",
-            "volume_range": "0-10",
+            "box_id": "B1",
+            "duration_hours": "24",
             "unit_price": "90",
             "origin_city": "苏州",
             "dest_city": "北京",
@@ -54,13 +61,13 @@ def test_import_status_preview_and_clear(client: TestClient) -> None:
     status = client.get("/api/v1/datasets").json()
     pv = next(item for item in status["datasets"] if item["kind"] == "pv")
     assert pv["loaded"] is True
-    assert pv["row_count"] == 2
+    assert pv["row_count"] == 234
     assert "pv" not in status["missing"]
 
     preview = client.get("/api/v1/datasets/pv/preview").json()
-    assert preview["columns"][0] == "药物SAP编码"
-    assert preview["rows"][0][0] == "Z1"
-    assert preview["total"] == 2
+    assert preview["columns"][0] == "物料编码"
+    assert client.get("/api/v1/master").json()["data"]["pv"][-2]["sap_code"] == "Z1"
+    assert preview["total"] == 234
 
     assert client.delete("/api/v1/datasets/pv").status_code == 204
     assert client.get("/api/v1/datasets/pv/preview").status_code == 404
@@ -69,7 +76,10 @@ def test_import_status_preview_and_clear(client: TestClient) -> None:
 def test_missing_required_reported(client: TestClient) -> None:
     missing = client.get("/api/v1/datasets").json()["missing"]
 
-    assert missing == ["geo"]
+    assert not missing
+    assert client.delete("/api/v1/datasets/geo").status_code == 422
+    assert client.delete("/api/v1/datasets/quotes").is_success
+    assert client.get("/api/v1/datasets").json()["missing"] == ["quotes"]
 
 
 def test_invalid_columns_keep_previous(client: TestClient) -> None:
@@ -80,7 +90,7 @@ def test_invalid_columns_keep_previous(client: TestClient) -> None:
 
     assert response.status_code == 422
     assert response.json()["code"] == "DATASET_COLUMNS_MISMATCH"
-    assert client.get("/api/v1/datasets/pv/preview").json()["total"] == 2
+    assert client.get("/api/v1/datasets/pv/preview").json()["total"] == 234
 
 
 def test_duplicate_keys_rejected(client: TestClient) -> None:
@@ -91,6 +101,53 @@ def test_duplicate_keys_rejected(client: TestClient) -> None:
     assert response.status_code == 422
     assert response.json()["code"] == "DATASET_DUPLICATE_KEY"
     assert client.get("/api/v1/datasets/pv/preview").status_code == 404
+
+
+def test_cap_normalizes_supplier_before_import_edit_and_duplicate_checks(
+    client: TestClient,
+) -> None:
+    url = "/api/v1/datasets/cap"
+    csv = "supplier_id,box_id,sap_code,max_qty\n中集,B,SAP1,1\n"
+    client.post(url + "/import", files=_upload("cap.csv", csv.encode())).raise_for_status()
+    preview = client.get(url + "/preview").json()
+    assert preview["rows"] == [["中集冷云", "B", "SAP1", "1"]]
+    edit = dict(
+        before=preview["rows"][0],
+        expected_version=preview["version"],
+        values=[" 中集 ", " B ", " SAP1 ", "2"],
+    )
+    client.patch(url + "/rows/0", json=edit).raise_for_status()
+    assert client.get(url + "/preview").json()["rows"] == [["中集冷云", "B", "SAP1", "2"]]
+    conflict = (csv + "中集冷云,B,SAP1,3\n").encode()
+    result = client.post(url + "/import", files=_upload("cap.csv", conflict))
+    assert result.status_code == 422
+    assert result.json()["code"] == "DATASET_DUPLICATE_KEY"
+
+
+def test_existing_cap_supplier_alias_still_limits_box_count(client: TestClient) -> None:
+    _replace_master(
+        client,
+        geo=[["中集", "B", "200", "200", "200", "2-8℃"]],
+        quotes=[["中集", "苏州", "北京", "2-8℃", "B", "10", "24"]],
+    )
+    repo = client.app.state.workspaces.original.datasets.repository
+    limit = dict(supplier_id="中集", box_id="B", sap_code="CN03-302003", max_qty="1")
+    repo.save("cap", "old.csv", tuple(FIELDS["cap"]), [limit])
+    row = dict(
+        sample_orders()[0], zone_raw="2-8℃", drug_sap="CN03-302003", qty=2, hospital_city="北京"
+    )
+    client.put("/api/v1/orders", json={"rows": [row]}).raise_for_status()
+    params = {"parameters": {"suppliers": ["中集冷云"]}}
+    result = client.post("/api/v1/simulations", json=params)
+    order = result.raise_for_status().json()["orders"][0]
+    assert order["proposals"][0]["segments"][0]["box_count"] == 2
+    assert order["current_amount"] == "20.00"
+
+    conflict = dict(limit, supplier_id="中集冷云", max_qty="2")
+    repo.save("cap", "old.csv", tuple(FIELDS["cap"]), [limit, conflict])
+    result = client.post("/api/v1/simulations", json=params)
+    assert result.status_code == 422
+    assert result.json()["code"] == "DATASET_DUPLICATE_KEY"
 
 
 def test_multi_file_only_for_quotes(client: TestClient) -> None:
@@ -133,7 +190,7 @@ def test_restart_restores_datasets_and_preferences(tmp_path: Path) -> None:
         status = second.get("/api/v1/datasets").json()
         pv = next(item for item in status["datasets"] if item["kind"] == "pv")
         assert pv["loaded"] is True
-        assert second.get("/api/v1/datasets/pv/preview").json()["total"] == 2
+        assert second.get("/api/v1/datasets/pv/preview").json()["total"] == 234
         assert second.get("/api/v1/preferences").json() == {
             "preferences": {"hidden_order_columns": ["药物名称"]}
         }
@@ -148,9 +205,9 @@ def test_only_current_contracts_are_available(client: TestClient) -> None:
         [{"supplier_id": "old", "volume_band_id": "V1"}],
     )
     status = client.get("/api/v1/datasets").json()
-    assert {d["kind"] for d in status["datasets"]} == set(FIELDS)
+    assert {d["kind"] for d in status["datasets"]} == {"pv", "geo", "quotes"}
     assert "quotes" in status["missing"]
-    assert client.get("/api/v1/datasets/suppliers").json() == []
+    assert client.get("/api/v1/datasets/suppliers").json() == ["中集冷云"]
     assert client.get("/api/v1/datasets/quotes/preview").status_code == 404
     assert client.get("/api/v1/templates/zones").status_code == 422
     assert (
@@ -159,36 +216,27 @@ def test_only_current_contracts_are_available(client: TestClient) -> None:
         ).status_code
         == 200
     )
-    assert client.get("/api/v1/datasets/suppliers").json() == ["S1"]
+    assert client.get("/api/v1/datasets/suppliers").json() == ["中集冷云"]
 
 
 def test_initial_master_data_matches_workbooks(tmp_path: Path) -> None:
-    fixtures = Path(__file__).parents[1] / "fixtures"
     base = "/api/v1/datasets"
     with _client(tmp_path) as client:
-        repository = client.app.state.workspaces.original.datasets._repository
+        repository = client.app.state.workspaces.original.datasets.repository
         for kind, name, count in (
-            ("pv", "产品尺寸.xlsx", 106),
-            ("quotes", "供应商报价模板.xlsx", 6384),
+            ("pv", "ALDS-pv.xlsx", 232),
+            ("quotes", "ALDS-quotes-中集.xlsx", 5345),
+            ("geo", "箱型规格主数据(1).xlsx", 15),
         ):
             initial = repository.latest(kind)
-            assert initial is not None
-            assert initial.version == 1
-            assert initial.row_count == count
-            assert initial.source_file == name
-            response = client.post(
-                f"{base}/{kind}/import",
-                files=_upload(name, (fixtures / name).read_bytes()),
-            )
+            assert initial is not None and initial.version == 1
+            assert initial.row_count == count and initial.source_file == name
+            assert initial.columns == tuple(FIELDS[kind])
+            exported = client.get(f"{base}/{kind}/export")
+            response = client.post(f"{base}/{kind}/import", files=_upload(name, exported.content))
             assert response.is_success, response.text
-            uploaded = repository.latest(kind)
-            assert uploaded is not None and uploaded.checksum == initial.checksum
-            if kind == "quotes":
-                assert response.json()["warnings"] == [f"{name} 有 293 行单价已四舍五入至分"]
-                assert uploaded.rows[0]["volume_range"] == "12-12"
-                assert {row["temperature"] for row in uploaded.rows} == set(
-                    client.get(base + "/temperatures").json()
-                )
+            assert response.json()["imported"] == 0
+            assert repository.latest(kind) == initial
             assert client.delete(f"{base}/{kind}").is_success
     with _client(tmp_path) as client:
         assert set(client.get(base).json()["missing"]) == {"quotes", "geo", "pv"}
@@ -199,7 +247,7 @@ def test_stale_version_rejected_even_for_an_unchanged_row(client: TestClient) ->
     client.post(base + "/import", files=_upload("data.csv", PV))
     preview = client.get(base + "/preview").json()
     for index in (0, 1):
-        before = preview["rows"][index][:4]
+        before = preview["rows"][index][:6]
         response = client.patch(
             base + f"/rows/{index}",
             json={
@@ -210,7 +258,7 @@ def test_stale_version_rejected_even_for_an_unchanged_row(client: TestClient) ->
         )
         assert response.status_code == (204 if index == 0 else 409)
     latest = client.get(base + "/preview").json()
-    assert latest["rows"][0][3] == "88"
+    assert latest["rows"][0][5] == "88"
     assert latest["rows"][1] == preview["rows"][1]
 
 
@@ -231,12 +279,12 @@ def test_initial_data_repairs_legacy_workspace_once(tmp_path: Path) -> None:
 
     base = "/api/v1/datasets"
     with _client(tmp_path) as client:
-        assert client.get(base).json()["missing"] == ["geo"]
-        assert client.get(base + "/quotes/preview").json()["total"] == 6384
-        assert client.get(base + "/pv/preview").json()["total"] == 106
+        assert client.get(base).json()["missing"] == []
+        assert client.get(base + "/quotes/preview").json()["total"] == 5345
+        assert client.get(base + "/pv/preview").json()["total"] == 232
         assert client.delete(base + "/quotes").is_success
     with _client(tmp_path) as client:
-        assert set(client.get(base).json()["missing"]) == {"geo", "quotes"}
+        assert set(client.get(base).json()["missing"]) == {"quotes"}
         assert client.get(base + "/pv/preview").json()["version"] == 2
 
 
@@ -250,7 +298,7 @@ def test_temperature_dictionary_persistence_usage_and_isolation(tmp_path: Path) 
     url = "/api/v1/datasets/temperatures"
     with _client(tmp_path) as client:
         initial = client.get(url).json()
-        for values in ([], ["8-2℃"], ["常规"], [*initial, "2~8"], ["干冰", "-100至-20℃"]):
+        for values in ([], ["8-2℃"], ["常规"], [*initial, "2~8"], ["干冰", "干冰"]):
             assert client.put(url, json={"before": initial, "values": values}).status_code == 422
         saved = client.put(url, json={"before": initial, "values": [*initial, "-30~-20"]})
         assert saved.is_success, saved.text
@@ -266,20 +314,23 @@ def test_temperature_dictionary_persistence_usage_and_isolation(tmp_path: Path) 
         assert client.get(url).json() == zones
     with _client(tmp_path) as client:
         assert client.get(url).json() == zones
-        for kind in ("pv", "quotes"):
+        for kind in ("pv", "quotes", "geo"):
             assert client.delete(f"/api/v1/datasets/{kind}").is_success
         for kind, values in [
-            ("quotes", ["S1", zones[-1], "0-50", "苏州", "北京", "150"]),
-            ("geo", ["S1", "B1", "10", "200", "200", "200", zones[-1]]),
-            ("pv", ["X", "100", "100", "100"]),
+            ("quotes", ["S1", "苏州", "北京", zones[-1], "B1", "150", "24"]),
+            ("geo", ["S1", "B1", "200", "200", "200", zones[-1]]),
+            ("pv", ["X", "测试", zones[-1], "100", "100", "100"]),
             ("cap", ["S1", "B1", "X", "3"]),
         ]:
             path = "/api/v1/datasets/" + kind + "/rows"
-            data = {"expected_version": 0, "values": values}
+            version = 0 if kind == "cap" else 2
+            data = {"expected_version": version, "values": values}
             response = client.post(path, json=data)
             assert response.status_code == 204, response.text
             assert client.post(path, json=data).status_code == 409
-            assert client.post(path, json={**data, "expected_version": 1}).status_code == 422
+            assert (
+                client.post(path, json={**data, "expected_version": version + 1}).status_code == 422
+            )
         assert client.put(url, json={"before": zones, "values": initial}).status_code == 409
         row = dict(
             sample_orders()[0], zone_raw="-30至-20℃", drug_sap="X", qty=1, hospital_city="北京"
@@ -294,19 +345,27 @@ def test_temperature_dictionary_persistence_usage_and_isolation(tmp_path: Path) 
         response = client.put(url, json={"before": zones, "values": [*zones, "1-3℃"]})
         assert response.is_success, response.text
         assert client.get("/api/v1/simulations/" + body["simulation_id"]).json()["expired"]
-        for kind in ("geo", "quotes", "pv", "cap"):
+        for kind in ("quotes", "geo", "pv", "cap"):
             path = "/api/v1/datasets/" + kind
             preview = client.get(path + "/preview").json()
             before = preview["rows"][0][: len(FIELDS[kind])]
             assert (
                 client.request(
-                    "DELETE", path + "/rows/0", json={"expected_version": 2, "before": before}
+                    "DELETE",
+                    path + "/rows/0",
+                    json={"expected_version": preview["version"] + 1, "before": before},
                 ).status_code
                 == 409
             )
-            assert client.request(
-                "DELETE", path + "/rows/0", json={"expected_version": 1, "before": before}
-            ).is_success
+            removal = client.request(
+                "DELETE",
+                path + "/rows/0",
+                json={"expected_version": preview["version"], "before": before},
+            )
+            if kind == "pv":
+                assert removal.status_code == 422
+                continue
+            assert removal.is_success
             assert client.get(path + "/preview").status_code == 404
         assert (
             client.put(url, json={"before": response.json(), "values": initial}).status_code == 409
@@ -320,7 +379,8 @@ def test_temperature_template_long_list_and_file_import(client: TestClient) -> N
 
     url = "/api/v1/datasets/temperatures"
     initial = client.get(url).json()
-    assert client.delete("/api/v1/datasets/quotes").is_success
+    for table in ("quotes", "geo", "pv"):
+        assert client.delete("/api/v1/datasets/" + table).is_success
     zones = [f"{n}-{n + 1}℃" for n in range(60)]
     assert client.put(url, json={"before": initial, "values": zones}).json() == zones
     book = load_workbook(BytesIO(client.get("/api/v1/templates/quotes").content))
@@ -328,8 +388,8 @@ def test_temperature_template_long_list_and_file_import(client: TestClient) -> N
     assert book.defined_names["TemperatureOptions"].attr_text.endswith("$A$60")
     path = "/api/v1/datasets/quotes/import"
     imported = client.post(path, files=_upload("q.csv", _quote_csv("S")))
-    assert imported.json()["added_temperatures"] == ["2-8℃"]
-    assert client.get(url).json() == [*zones, "2-8℃"]
+    assert imported.status_code == 422
+    assert client.get(url).json() == zones
     updated = _quote_csv("S").decode().replace("2-8℃", "59-60℃").encode()
     assert client.post(path, files=_upload("q.csv", updated)).is_success
 
@@ -358,28 +418,32 @@ def test_quote_temperature_excel_and_csv_merge_on_import(client: TestClient) -> 
     before = client.get(base + "/temperatures").json()
     book = load_workbook(BytesIO(client.get("/api/v1/templates/quotes").content))
     sheet = book.worksheets[0]
-    assert not sheet.data_validations.dataValidation[0].showErrorMessage
-    sheet.append(["中集冷云", "−25至−15°C", "0-15", "苏州", "上海", 148.80])
-    sheet.append(["中集冷云", "-25℃~-15℃", "101–130", "苏州", "上海", 390.60])
-    sheet.append(["中集冷云", "－35 至 －20 °C", "0-15", "苏州", "上海", 290])
+    assert sheet.data_validations.dataValidation[0].showErrorMessage
+    sheet.append(["中集冷云", "苏州市", "上海市", "−25至−15°C", "新1", 148.80, 24])
+    sheet.append(["中集冷云", "苏州", "上海", "-25℃~-15℃", "新2", 390.60, 24])
+    sheet.append(["中集冷云", "苏州", "上海", "－35 至 －20 °C", "新3", 290, 24])
     file = BytesIO()
     book.save(file)
     csv = _quote_csv("S2").decode().replace("2-8℃", "负35～负20℃").encode()
     files = [("files", ("手填.xlsx", file.getvalue(), "application/octet-stream"))] + _upload(
         "q.csv", csv
     )
+    assert client.post(base + "/quotes/import", files=files).status_code == 422
+    assert client.put(
+        base + "/temperatures", json={"before": before, "values": [*before, "-35至-20℃"]}
+    ).is_success
     response = client.post(base + "/quotes/import", files=files)
     assert response.is_success, response.text
-    assert response.json()["added_temperatures"] == ["-35至-20℃"]
+    assert response.json()["added_temperatures"] == []
     assert response.json()["imported"] == 4
     assert client.get(base + "/temperatures").json() == [*before, "-35至-20℃"]
-    records = client.get(base + "/quotes/preview").json()["rows"]
-    assert [r[1] for r in records] == ["-25至-15℃"] * 2 + ["-35至-20℃"] * 2
-    assert records[1][2] == "101-130"
+    records = client.get(base + "/quotes/preview?offset=5345").json()["rows"]
+    assert [r[3] for r in records] == ["-25至-15℃"] * 2 + ["-35至-20℃"] * 2
+    assert records[0][1:3] == ["苏州", "上海"]
     assert client.post(base + "/quotes/import", files=files).json()["added_temperatures"] == []
     template = load_workbook(BytesIO(client.get("/api/v1/templates/geo").content))
     assert "-35至-20℃" in template.worksheets[0].data_validations.dataValidation[0].formula1
-    geo = ",".join(FIELDS["geo"]) + "\nS2,B1,10,200,200,200,-35至-20℃"
+    geo = ",".join(FIELDS["geo"]) + "\nS2,B1,200,200,200,-35至-20℃"
     assert client.post(base + "/geo/import", files=_upload("geo.csv", geo.encode())).is_success
     assert (
         client.post(
@@ -404,13 +468,12 @@ def test_failed_quote_batch_does_not_publish_temperatures(client: TestClient) ->
             path, files=_upload("a.csv", first.encode()) + _upload("b.csv", second.encode())
         )
         assert response.status_code == 422, response.text
-        if invalid != "5-15°C":
-            assert "b.csv 第 2 行" in response.json()["message"]
+        assert response.json()["code"] == "INVALID_MASTER"
         assert client.get(base + "/temperatures").json() == before
         assert client.get(base + "/quotes/preview").json() == old
 
 
-def test_quote_insert_error_rolls_back_new_temperatures(client: TestClient) -> None:
+def test_quote_insert_error_rolls_back_audit(client: TestClient) -> None:
     from sqlalchemy import event
 
     from alds.adapters.persistence.models import DatasetVersion
@@ -426,13 +489,14 @@ def test_quote_insert_error_rolls_back_new_temperatures(client: TestClient) -> N
 
     event.listen(DatasetVersion, "before_insert", fail_insert)
     try:
-        payload = _quote_csv("S").decode().replace("2-8℃", "1-3℃").encode()
+        payload = _quote_csv("S")
         result = client.post(base + "/quotes/import", files=_upload("test.csv", payload))
         assert result.json()["code"] == "TEST_INSERT_ERROR"
     finally:
         event.remove(DatasetVersion, "before_insert", fail_insert)
     assert client.get(base + "/temperatures").json() == initial
     assert client.get(base + "/quotes/preview").json() == snapshot
+    assert client.get("/api/v1/master/logs").json()["total"] == 0
 
 
 def test_product_metadata_import_and_dimension_update(client: TestClient) -> None:
@@ -440,9 +504,20 @@ def test_product_metadata_import_and_dimension_update(client: TestClient) -> Non
     full = (
         "物料编码,药品/物料名称,默认存储温区,长（mm）,宽（mm）,高（mm）\n001,物料甲,2-8℃,10,20,30"
     )
-    dims = "药物SAP编码,长度（mm）,宽度（mm）,高度（mm）\n001,11,20,30"
-    for data in (full, dims):
-        assert client.post(url, files=_upload("pv.csv", data.encode())).is_success
-        (row,) = client.get("/api/v1/master").json()["data"]["pv"]
-        assert (row["name"], row["temperature"]) == ("物料甲", "2-8℃")
-    assert row["length_mm"] == "11"
+    assert client.post(url, files=_upload("pv.csv", full.encode())).is_success
+    update = full.replace("10,20,30", "11,20,30")
+    result = client.post(url, files=_upload("pv.csv", update.encode()))
+    assert result.status_code == 409 and result.json()["code"] == "CONFIRM_UPDATE"
+    initial = client.get("/api/v1/master").json()
+    row = initial["data"]["pv"][-1]
+    assert row["length_mm"] == "10"
+    row["length_mm"] = "11"
+    initial["imported_keys"] = {"pv": ['["001"]']}
+    assert client.put("/api/v1/master", json=initial).is_success
+    log = client.get("/api/v1/master/logs?limit=1").json()
+    assert log["total"] == 2
+    change = log["items"][0]
+    assert change["action"] == "update" and change["source"] == "import"
+    assert change["before"]["length_mm"] == "10" and change["after"]["length_mm"] == "11"
+    assert client.post(url, files=_upload("pv.csv", update.encode())).json()["imported"] == 0
+    assert client.get("/api/v1/master/logs").json()["total"] == 2

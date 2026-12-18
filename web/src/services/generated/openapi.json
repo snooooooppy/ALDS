@@ -292,6 +292,23 @@
             ],
             "title": "Data"
           },
+          "imported_keys": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imported Keys"
+          },
           "revision": {
             "title": "Revision",
             "type": "string"
@@ -384,7 +401,7 @@
           "unit_price": {
             "anyOf": [
               {
-                "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+                "pattern": "^\\d+(?:\\.\\d{1,3})?$",
                 "type": "string"
               },
               {
@@ -677,6 +694,12 @@
       "DatasetStatus": {
         "additionalProperties": false,
         "properties": {
+          "blocked_count": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Blocked Count",
+            "type": "integer"
+          },
           "columns": {
             "items": {
               "type": "string"
@@ -805,6 +828,168 @@
           "missing"
         ],
         "title": "DatasetStatusResponse",
+        "type": "object"
+      },
+      "DimensionInput": {
+        "additionalProperties": false,
+        "properties": {
+          "height_mm": {
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Height Mm",
+            "type": "string"
+          },
+          "length_mm": {
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Length Mm",
+            "type": "string"
+          },
+          "width_mm": {
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Width Mm",
+            "type": "string"
+          }
+        },
+        "required": [
+          "length_mm",
+          "width_mm",
+          "height_mm"
+        ],
+        "title": "DimensionInput",
+        "type": "object"
+      },
+      "DimensionItem": {
+        "additionalProperties": false,
+        "properties": {
+          "conflict": {
+            "title": "Conflict",
+            "type": "boolean"
+          },
+          "height_mm": {
+            "title": "Height Mm",
+            "type": "string"
+          },
+          "known": {
+            "title": "Known",
+            "type": "boolean"
+          },
+          "length_mm": {
+            "title": "Length Mm",
+            "type": "string"
+          },
+          "line_numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Line Numbers",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sap_code": {
+            "title": "Sap Code",
+            "type": "string"
+          },
+          "temperature": {
+            "title": "Temperature",
+            "type": "string"
+          },
+          "temporary": {
+            "title": "Temporary",
+            "type": "boolean"
+          },
+          "ticket_count": {
+            "title": "Ticket Count",
+            "type": "integer"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "width_mm": {
+            "title": "Width Mm",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sap_code",
+          "name",
+          "temperature",
+          "unit",
+          "conflict",
+          "line_numbers",
+          "ticket_count",
+          "known",
+          "temporary",
+          "length_mm",
+          "width_mm",
+          "height_mm"
+        ],
+        "title": "DimensionItem",
+        "type": "object"
+      },
+      "DimensionUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "temporary",
+              "clear",
+              "publish"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "dimensions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DimensionInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "default": "",
+            "maxLength": 256,
+            "title": "Name",
+            "type": "string"
+          },
+          "product_version": {
+            "minimum": 0.0,
+            "title": "Product Version",
+            "type": "integer"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sap_code": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Sap Code",
+            "type": "string"
+          },
+          "temperature": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Temperature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "product_version",
+          "sap_code",
+          "action"
+        ],
+        "title": "DimensionUpdate",
         "type": "object"
       },
       "DiscardRequest": {
@@ -1030,6 +1215,10 @@
             "title": "Center Of Gravity Mm",
             "type": "array"
           },
+          "column_height_spread_mm": {
+            "title": "Column Height Spread Mm",
+            "type": "number"
+          },
           "compactness": {
             "title": "Compactness",
             "type": "number"
@@ -1056,6 +1245,10 @@
             },
             "title": "Layers",
             "type": "array"
+          },
+          "max_stack_layers": {
+            "title": "Max Stack Layers",
+            "type": "integer"
           },
           "offset_mm": {
             "title": "Offset Mm",
@@ -1275,6 +1468,17 @@
             "title": "Sap Code",
             "type": "string"
           },
+          "temporary_dimensions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DimensionInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "unit_id": {
             "maxLength": 128,
             "minLength": 1,
@@ -1301,10 +1505,22 @@
       "OrderListResponse": {
         "additionalProperties": false,
         "properties": {
+          "dimension_items": {
+            "items": {
+              "$ref": "#/components/schemas/DimensionItem"
+            },
+            "title": "Dimension Items",
+            "type": "array"
+          },
           "filename": {
             "default": "",
             "title": "Filename",
             "type": "string"
+          },
+          "product_version": {
+            "default": 0,
+            "title": "Product Version",
+            "type": "integer"
           },
           "revision": {
             "default": 0,
@@ -1407,6 +1623,14 @@
             "default": "",
             "title": "Hospital Name",
             "type": "string"
+          },
+          "manual_changes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "本票人工修改的字段及首次推荐值",
+            "title": "Manual Changes",
+            "type": "object"
           },
           "order_id": {
             "maxLength": 128,
@@ -2047,6 +2271,10 @@
             "title": "Center Of Gravity Mm",
             "type": "array"
           },
+          "column_height_spread_mm": {
+            "title": "Column Height Spread Mm",
+            "type": "number"
+          },
           "compactness": {
             "title": "Compactness",
             "type": "number"
@@ -2081,6 +2309,10 @@
             },
             "title": "Layers",
             "type": "array"
+          },
+          "max_stack_layers": {
+            "title": "Max Stack Layers",
+            "type": "integer"
           },
           "offset_mm": {
             "title": "Offset Mm",
@@ -2322,11 +2554,7 @@
           "rotations": {
             "default": [
               "XYZ",
-              "YXZ",
-              "XZY",
-              "ZXY",
-              "YZX",
-              "ZYX"
+              "YXZ"
             ],
             "items": {
               "enum": [
@@ -2457,6 +2685,11 @@
             "default": null,
             "title": "Box Id"
           },
+          "reset_price": {
+            "default": false,
+            "title": "Reset Price",
+            "type": "boolean"
+          },
           "unit_id": {
             "maxLength": 128,
             "minLength": 1,
@@ -2547,6 +2780,14 @@
             "title": "Editable",
             "type": "boolean"
           },
+          "manual_changes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "人工修改的字段及该承运商首次推荐值，单价按当前箱型合同价对比",
+            "title": "Manual Changes",
+            "type": "object"
+          },
           "manual_price": {
             "default": false,
             "title": "Manual Price",
@@ -2573,7 +2814,7 @@
           "unit_price": {
             "anyOf": [
               {
-                "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+                "pattern": "^\\d+(?:\\.\\d{1,3})?$",
                 "type": "string"
               },
               {
@@ -3863,6 +4104,64 @@
         ]
       }
     },
+    "/api/v1/master/logs": {
+      "get": {
+        "operationId": "master_logs_api_v1_master_logs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Master Logs Api V1 Master Logs Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Master Logs",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
     "/api/v1/master/{tab}/preview": {
       "post": {
         "operationId": "preview_center_api_v1_master__tab__preview_post",
@@ -3875,8 +4174,7 @@
               "enum": [
                 "quotes",
                 "geo",
-                "pv",
-                "zones"
+                "pv"
               ],
               "title": "Tab",
               "type": "string"
@@ -3940,8 +4238,7 @@
               "enum": [
                 "quotes",
                 "geo",
-                "pv",
-                "zones"
+                "pv"
               ],
               "title": "Tab",
               "type": "string"
@@ -4029,6 +4326,47 @@
           }
         },
         "summary": "Update Orders",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/v1/orders/dimensions": {
+      "put": {
+        "operationId": "set_dimensions_api_v1_orders_dimensions_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DimensionUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Dimensions",
         "tags": [
           "orders"
         ]

@@ -6,9 +6,11 @@ from collections import Counter
 from decimal import Decimal
 from typing import Any
 
+from alds.application.master_data import require_eligible
 from alds.application.packing_service import verify_proposal
 from alds.application.simulation_session import SimulationSession
 from alds.domain.costs import manual_ok
+from alds.domain.models import OrderRecalc
 from alds.shared.errors import AppError
 
 
@@ -101,6 +103,7 @@ def _check_capacity(
             bid, count = box["box_id"], int(box["n"])
             if (sid, bid) not in geo:
                 raise AppError("BOX_UNKNOWN", "当前供应商或温区无此箱型", 422)
+            require_eligible(ctx, unit, sid, bid)
             volume = geo[sid, bid]["usable_volume_l"]
             usable += volume * count
             for sap, size in volumes.items():
@@ -111,13 +114,10 @@ def _check_capacity(
 
 
 def verify_changes(
-    session: SimulationSession,
-    work: dict[str, Any],
-    oid: str,
-    repriced: bool,
-    *,
-    supplier_only: bool = False,
+    session: SimulationSession, work: dict[str, Any], oid: str, rec: OrderRecalc | None
 ) -> None:
+    # Only a contract recalculation changes competing quotes and the cost benchmark.
+    repriced = rec is not None and not rec.manual_quote
     mode = session.parameters.mode
     comparison = next(c for c in work["comparisons"] if c["order_id"] == oid)
     units = [u for u in work["units"] if u["order_id"] == oid]
@@ -126,15 +126,16 @@ def verify_changes(
         p for p in comparison["proposals"] if p["supplier_id"] == comparison["selected_supplier"]
     )
     if not selected.get("under_constraint", True) or selected.get("total_amount") is None:
-        raise AppError("INCOMPLETE_ORDER", "当前供应商无法按本票约束计价", 422)
+        message = selected.get("incomplete_reasons_cn") or "当前供应商无法按本票约束计价"
+        raise AppError("INCOMPLETE_ORDER", message, 422)
     proposals = comparison["proposals"] + work["_outside"][oid]
     for p in proposals:
         if p is not selected and (not repriced or not p.get("under_constraint", True)):
             continue
-        reuse = supplier_only and p.get("packing_status") == "FEASIBLE"
+        reuse = rec is None and p.get("packing_status") == "FEASIBLE"
         try:
             _check_capacity(session.context, indexed, p, oid)
-            if mode != "scalar" and not reuse:
+            if not reuse:
                 check = verify_proposal(session.context, units, p)
                 p["packing_status"] = check["status"]
                 if mode == "enforce_3d" and check["status"] != "FEASIBLE":

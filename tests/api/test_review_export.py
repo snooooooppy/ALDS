@@ -140,12 +140,21 @@ def test_invalid_excel_character_in_pending_row_does_not_block_shipment(client: 
     assert "SAP\ufffd123" in book["异常内容"]["H2"].value
 
 
-def test_manual_rate_keeps_original_issue_on_the_comparison(client: TestClient) -> None:
-    _seed_all(client)
-    sim = client.post(
-        "/api/v1/simulations",
-        json={"parameters": {"suppliers": ["S1"], "default_origin_city": "南京"}},
-    ).json()
+def test_manual_rate_does_not_release_a_ticket_without_a_route(client: TestClient) -> None:
+    _seed_datasets(client)
+    rows = [
+        {**_order_row("P001", "01", "1"), "医院所在城市": "苏州"},
+        _order_row("P002", "02", "3"),
+    ]
+    client.post(
+        "/api/v1/orders/import", files={"file": ("orders.csv", _order_csv(rows), "text/csv")}
+    ).raise_for_status()
+    sim = (
+        client.post("/api/v1/simulations", json={"parameters": {"suppliers": ["S1"]}})
+        .raise_for_status()
+        .json()
+    )
+    assert list(sim["pending_orders"]) == [_order_id("P001", "01")]
     sid = sim["simulation_id"]
     url = "/api/v1/simulations/" + sid
     oid = _order_id("P002", "02")
@@ -164,7 +173,8 @@ def test_manual_rate_keeps_original_issue_on_the_comparison(client: TestClient) 
     assert len(problems) == 1
     assert problems[0][0] == _order_id("P001", "01")
     assert problems[0][-4:] == (1, "SAP1", "供应商报价", "未发运")
-    assert "南京 至 北京" in problems[0][7]
+    assert "苏州 至 苏州" in problems[0][7]
     assert book["比价情况"].max_row == 2 and book["比价情况"]["A2"].value == oid
-    note = book["比价情况"]["J2"].value
-    assert "已人工补价" in note and "第 2 行 SAP SAP1" in note and "南京 至 北京" in note
+    assert book["比价情况"]["C2"].value == "人工指定·已计入"
+    assert book["比价情况"]["D2"].value == "123.45"
+    assert book["比价情况"]["J2"].value is None

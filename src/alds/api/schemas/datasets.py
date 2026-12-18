@@ -24,6 +24,7 @@ class DatasetStatus(ApiModel):
     required: bool = False
     loaded: bool = False
     row_count: int = Field(default=0, ge=0)
+    blocked_count: int = Field(default=0, ge=0)
     updated_at: str | None = None
     source: str | None = None
 

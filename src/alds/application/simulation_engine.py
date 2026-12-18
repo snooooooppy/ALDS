@@ -1,7 +1,4 @@
-"""模拟上下文与单范围运行（run_scope 的应用层移植）。
-
-领域算法全部来自 alds.domain，不引用 prototype。
-"""
+"""构建模拟上下文，按供应商和温区调用 Packvium 并汇总报价。"""
 
 from __future__ import annotations
 
@@ -12,6 +9,7 @@ from typing import Any
 from alds.adapters.persistence.repositories import DatasetSnapshot
 from alds.application import master_data
 from alds.application import packing_service as packing
+from alds.application.dimensions import AXES, Sizes, apply_sizes
 from alds.domain import capacity, master, pricing
 from alds.domain import packing as V
 from alds.domain import schema as SCH
@@ -85,8 +83,9 @@ def build_context(
     origin: str,
     alpha: str,
     temperatures: list[str],
+    temporary_sizes: Sizes | None = None,
 ) -> tuple[dict[str, Any], V.VolumeRuleConfig]:
-    missing = [kind for kind in master.CORE if kind not in datasets]
+    missing = [kind for kind in master.CORE if kind not in datasets or not datasets[kind].row_count]
     if missing:
         raise AppError(
             "DATASETS_MISSING",
@@ -102,13 +101,13 @@ def build_context(
 
     cfg = replace(
         V.VolumeRuleConfig(),
-        default_origin_city=origin,
+        default_origin_city=master.city(origin),
         load_threshold_T=SCH.FIXED_T,
+        engine_version=packing.ENGINE,
     )
 
     if len({datasets[k].source_file == "内置示例" for k in master.CORE}) > 1:
         raise AppError("MIXED_SAMPLE", "请完整导入三类正式主数据，不能与示例混用", 409)
-    cfg = replace(cfg, default_origin_city=master.city(origin), engine_version="alds-3d-1")
     data = {k: _rows(datasets, k) for k in datasets}
     if (
         "cap" in datasets
@@ -116,7 +115,10 @@ def build_context(
         and datasets["quotes"].source_file != "内置示例"
     ):
         data.pop("cap")
+    trace = apply_sizes(data["pv"], order_rows, temporary_sizes or {})
     ctx = master_data.prepare(data, orders_to_lines(order_rows), cfg, alpha_value, temperatures)
+    ctx["temporary_dimensions"] = trace
+    ctx["temporary_by_sap"] = {r["sap_code"]: {k: r[k] for k in AXES} for r in trace}
     ctx["raw_orders"] = order_rows
     return ctx, cfg
 
@@ -124,10 +126,9 @@ def build_context(
 def run_scope(
     ctx: dict[str, Any], scope: str, suppliers_override: list[str] | None = None
 ) -> dict[str, Any]:
-    """移植自 run_volume_sim.run_scope：任意供应商组合的分配模拟。"""
+    """按指定供应商范围生成整票推荐。"""
     cfg = ctx["cfg"]
     issues: list[Any] = []
-    rejects: list[Any] = []
     crosscheck: list[Any] = []
     if suppliers_override is None:
         mode, suppliers = capacity.resolve_scope(scope, ctx["suppliers"])
@@ -136,7 +137,7 @@ def run_scope(
         if unknown:
             raise AppError(
                 "SCOPE_SUPPLIER_UNKNOWN",
-                f"供应商不在报价清单中：{unknown}",
+                f"供应商不在箱型规格中：{unknown}",
                 422,
             )
         mode, suppliers = "multi", sorted(set(suppliers_override))
@@ -164,12 +165,8 @@ def run_scope(
             422,
             [{"row": int(n), "field": "order_id", "value": raw[n]["order_id"]} for n in missing],
         )
-    destinations: dict[str, str] = {}
     for row in raw.values():
         oid = row["order_id"]
-        dest = master.city(row["dest_city"])
-        if destinations.setdefault(oid, dest) != dest:
-            raise AppError("DESTINATION_CONFLICT", f"订单 {oid} 包含不同收货城市，请拆票", 422)
         if oid.count("|") != 2 or "/" in oid or "#" in oid:
             raise AppError("ORDER_ID_INVALID", f"订单 {oid} 的编号含保留字符 |、/ 或 #", 422)
     if any(len(unit["unit_id"]) > 128 for unit in units):
@@ -199,36 +196,22 @@ def run_scope(
                 geo = master_data.priced_boxes(ctx, unit, supplier_id, rate_index)
                 if not geo:
                     complete = False
-                    reasons.append(f"{unit['unit_id']}:NO_ROUTE_PRICE")
-                    # Keep an unpriced packing option for explicit manual release.
-                    geo = {
-                        key: spec
-                        for key, spec in ctx["geo_by_zone"][unit["zone_id"]].items()
-                        if key[0] == supplier_id
-                    }
-                    if not geo:
-                        continue
+                    problems = master_data.route_issues(
+                        ctx, supplier_id, unit["zone_id"], unit["origin_city"], unit["dest_city"]
+                    )
+                    detail = "；".join(problem.message for problem in problems)
+                    reasons.append(f"{unit['unit_id']}:{detail or '请维护供应商报价和线路时效'}")
+                    continue
                 caps = master_data.capacities(ctx, unit, supplier_id, geo)
                 crosscheck.extend(
                     capacity.capacity_volume_crosscheck(unit, caps, supplier_id, geo, cfg)
                 )
-                reason = "VOLUME_INFEASIBLE"
-                if ctx.get("mode") == "enforce_3d":
-                    plan, reason = packing.select_verified(
-                        ctx, unit, supplier_id, caps, geo, rate_index
-                    )
-                elif strategy != "boxes":
-                    plans = packing.ranked_plans(
-                        ctx, unit, supplier_id, caps, geo, rate_index, scalar=True
-                    )
-                    plan = plans[0] if plans else None
-                else:
-                    plan = capacity.choose_boxes_with_volume(
-                        unit, caps, supplier_id, geo, cfg, issues, rejects
-                    )
-                if plan is None:
+                plan, status = packing.select_verified(
+                    ctx, unit, supplier_id, caps, geo, rate_index
+                )
+                if plan is None or status != "FEASIBLE":
                     complete = False
-                    reasons.append(f"{unit['unit_id']}:{reason}")
+                    reasons.append(f"{unit['unit_id']}:{status}")
                     continue
                 line = pricing.price_unit(
                     unit, plan, supplier_id, ctx["volume_map"], rate_index, cfg, issues
@@ -277,15 +260,12 @@ def run_scope(
                     "lines": lines,
                 }
             )
-        if ctx.get("mode") == "enforce_3d":
-            # select_verified already checked each frozen segment before pricing.
+        if ctx.get("mode") in ("enforce_3d", "shadow_3d"):
+            # Every priced segment already has a verified Packvium layout.
             for p in proposals:
                 p["packing_status"] = (
                     "FEASIBLE" if len(p["lines"]) == len(order_units) else "UNKNOWN"
                 )
-        elif ctx.get("mode") == "shadow_3d":
-            for p in proposals:
-                p["packing_status"] = packing.verify_proposal(ctx, order_units, p)["status"]
         eligible = [proposal for proposal in proposals if proposal["complete"]]
         recommended = (
             min(
@@ -344,7 +324,7 @@ def run_scope(
         "dispatch": dispatch,
         "excluded": excluded,
         "issues": [asdict(issue) for issue in issues],
-        "rejects": rejects,
+        "rejects": [],
         "crosscheck": crosscheck,
         "product_volume_ref": sorted(pv.keys()),
         "box_geo_ref": sorted(f"{supplier}|{box}" for (supplier, box) in geo),

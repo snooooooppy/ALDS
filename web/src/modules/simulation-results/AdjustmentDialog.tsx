@@ -6,6 +6,8 @@ import {
   type OrderResult,
   type SegmentAdjustment,
 } from '@/services/api';
+import { useHeaderFilters } from '@/shared/components/TableFilters';
+import { changeMarker } from './selectors';
 import { Modal } from '@/shared/components/Modal';
 
 type Row = {
@@ -45,16 +47,47 @@ export function AdjustmentDialog({
       boxOptions: segment.box_options ?? [],
     }));
   const [rows, setRows] = useState<Row[]>(() => rowsFor(supplier));
+  const [editing, setEditing] = useState<Row | null>(null);
   const [preview, setPreview] = useState<AdjustmentResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  const [changed, setChanged] = useState(false);
+  const currentOrder = preview?.order ?? order;
+  const segments = new Map(
+    currentOrder.proposals
+      .find((p) => p.supplier_id === supplier)
+      ?.segments.map((s) => [s.unit_id, s]),
+  );
+  // Keep a filtered input visible through the last keystroke, even when the new
+  // value no longer matches the price, count or box filter.
+  const stable = (row: Row) => (editing?.unitId === row.unitId ? editing : row);
+  const table = useHeaderFilters(rows, {
+    zone: (row) => row.zoneLabel,
+    box: (row) => {
+      const { boxOptions, boxId } = stable(row);
+      return boxOptions.find((o) => o.box_id === boxId)?.label || boxId;
+    },
+    count: (row) => stable(row).boxCount,
+    price: (row) => {
+      const price = stable(row).unitPrice.trim();
+      return price ? Number(price) : null;
+    },
+  });
+
+  function edit(row: Row, patch: Partial<Row>) {
+    setError('');
+    setChanged(true);
+    setRows((current) => current.map((r) => (r.unitId === row.unitId ? { ...r, ...patch } : r)));
+  }
 
   const payload = (): SegmentAdjustment[] =>
     rows.map((row) => ({
       unit_id: row.unitId,
       box_id: row.boxId || null,
       box_count: Number(row.boxCount) || 0,
-      unit_price: row.unitPrice.trim() ? row.unitPrice.trim() : null,
+      unit_price: row.unitPrice.trim() || null,
+      reset_price: !row.unitPrice.trim() && !!segments.get(row.unitId)?.manual_price,
     }));
 
   const run = async (saved: boolean) => {
@@ -62,8 +95,8 @@ export function AdjustmentDialog({
     setError('');
     try {
       const body = {
-        supplier_id: supplier,
-        segments: payload(),
+        supplier_id: supplier === currentOrder.selected_supplier_id ? undefined : supplier,
+        segments: saved && preview && !changed ? [] : payload(),
         expected_revision: order.revision,
         draft_id: preview?.order.draft_id ?? order.draft_id,
       };
@@ -74,6 +107,7 @@ export function AdjustmentDialog({
         onApplied(result, true);
       } else {
         setPreview(result);
+        setChanged(false);
         onApplied(result, false);
       }
     } catch (caught) {
@@ -116,7 +150,10 @@ export function AdjustmentDialog({
             value={supplier}
             disabled={busy}
             onChange={(event) => {
+              setChanged(true);
+              setError('');
               setSupplier(event.target.value);
+              table.reset();
               setRows(rowsFor(event.target.value));
             }}
           >
@@ -129,99 +166,98 @@ export function AdjustmentDialog({
         </label>
       )}
       {rows.length === 0 ? <p className="hint">该订单暂无可调整的温区段。</p> : null}
+      <p className="hint">人工单价仅本票生效，最多两位小数。清空后按合同报价。</p>
+      {table.filtered && (
+        <div className="detail-filter-note">
+          显示 {table.rows.length} / {rows.length} 个温区，保存时包含全部温区。
+          <button type="button" className="plain" onClick={table.clearFilters}>
+            清空筛选
+          </button>
+        </div>
+      )}
       <div className="tblwrap">
-        <table>
+        <table className="adjustment-grid">
           <thead>
             <tr>
-              <th>温区</th>
-              <th>箱型</th>
-              <th>箱数</th>
-              <th>人工单价（可选）</th>
+              <th>{table.header('zone', '温区')}</th>
+              <th>{table.header('box', '箱型')}</th>
+              <th>{table.header('count', '箱数')}</th>
+              <th>{table.header('price', '人工单价（可选）')}</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, index) => (
-              <tr key={row.unitId}>
-                <td>{row.zoneLabel}</td>
-                <td>
-                  {row.boxOptions.length > 0 ? (
-                    <select
-                      className="input"
-                      value={row.boxId}
-                      onChange={(event) =>
-                        setRows((current) =>
-                          current.map((item, itemIndex) =>
-                            itemIndex === index ? { ...item, boxId: event.target.value } : item,
-                          ),
-                        )
-                      }
-                    >
-                      {!row.boxOptions.some((option) => option.box_id === row.boxId) &&
-                      row.boxId ? (
-                        <option value={row.boxId}>{row.boxId}</option>
-                      ) : null}
-                      {row.boxOptions.map((option) => (
-                        <option key={option.box_id} value={option.box_id}>
-                          {option.label || option.box_id}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
+            {table.rows.map((row) => {
+              const segment = segments.get(row.unitId);
+              const boxProps = {
+                className: 'input',
+                'aria-label': '箱型 ' + row.zoneLabel,
+                disabled: busy,
+                value: row.boxId,
+              };
+              return (
+                <tr
+                  key={row.unitId}
+                  onFocus={() => setEditing(row)}
+                  onBlur={() => setEditing(null)}
+                >
+                  <td {...changeMarker(segment, 'zone_id')}>{row.zoneLabel}</td>
+                  <td {...changeMarker(segment, 'box_id')}>
+                    {row.boxOptions.length > 0 ? (
+                      <select
+                        {...boxProps}
+                        onChange={(event) => edit(row, { boxId: event.target.value })}
+                      >
+                        {!row.boxOptions.some((option) => option.box_id === row.boxId) &&
+                        row.boxId ? (
+                          <option value={row.boxId}>{row.boxId}</option>
+                        ) : null}
+                        {row.boxOptions.map((option) => (
+                          <option key={option.box_id} value={option.box_id}>
+                            {option.label || option.box_id}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        {...boxProps}
+                        onChange={(event) => edit(row, { boxId: event.target.value })}
+                      />
+                    )}
+                  </td>
+                  <td {...changeMarker(segment, 'box_count')}>
                     <input
                       className="input"
-                      value={row.boxId}
-                      onChange={(event) =>
-                        setRows((current) =>
-                          current.map((item, itemIndex) =>
-                            itemIndex === index ? { ...item, boxId: event.target.value } : item,
-                          ),
-                        )
-                      }
+                      type="number"
+                      min={1}
+                      disabled={busy}
+                      aria-label={'箱数 ' + row.zoneLabel}
+                      value={row.boxCount}
+                      onChange={(event) => edit(row, { boxCount: Number(event.target.value) })}
                     />
-                  )}
-                </td>
-                <td>
-                  <input
-                    className="input"
-                    type="number"
-                    min={1}
-                    value={row.boxCount}
-                    onChange={(event) =>
-                      setRows((current) =>
-                        current.map((item, itemIndex) =>
-                          itemIndex === index
-                            ? { ...item, boxCount: Number(event.target.value) }
-                            : item,
-                        ),
-                      )
-                    }
-                  />
-                </td>
-                <td>
-                  <input
-                    className="input"
-                    placeholder="留空按报价"
-                    value={row.unitPrice}
-                    onChange={(event) =>
-                      setRows((current) =>
-                        current.map((item, itemIndex) =>
-                          itemIndex === index ? { ...item, unitPrice: event.target.value } : item,
-                        ),
-                      )
-                    }
-                  />
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td {...changeMarker(segment, 'unit_price')}>
+                    <input
+                      className="input"
+                      inputMode="decimal"
+                      disabled={busy}
+                      aria-label={'人工单价 ' + row.zoneLabel}
+                      placeholder="留空按报价"
+                      value={row.unitPrice}
+                      onChange={(event) => edit(row, { unitPrice: event.target.value })}
+                    />
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
       {error ? <p className="form-error">{error}</p> : null}
-      {preview ? (
+      {preview && !changed ? (
         <div className="notice">
           预览金额：<strong>{preview.order.current_amount ?? '—'}</strong> · 状态：
           {preview.order.status.text}
-          <div className="muted">预览不写入，保存后才生效。</div>
+          <div className="muted">当前为预览草稿，保存后生效。</div>
         </div>
       ) : null}
     </Modal>

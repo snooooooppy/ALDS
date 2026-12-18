@@ -105,6 +105,7 @@ class ReportArchive:
             "saving": summary["saving"],
             "comparable_count": summary["comparable_count"],
         }
+        orders = presenter.appointment_orders(batch)
         files = {
             "simulation": build_result_workbook(
                 batch.result,
@@ -112,8 +113,9 @@ class ReportArchive:
                 cost,
                 batch.names,
                 list(batch.context.get("capacity_notes") or []),
+                selected_orders=orders,
             ),
-            "appointment": build_appointment_workbook(presenter.appointment_orders(batch)),
+            "appointment": build_appointment_workbook(orders),
         }
         with self.lock:
             if source.expired:

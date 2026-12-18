@@ -295,3 +295,12 @@ export function reviewOrders(
     signal,
   });
 }
+
+export type DimensionItem = Schemas['DimensionItem'];
+export function saveDimensions(update: Schemas['DimensionUpdate'], workspace: string) {
+  return request<OrderListResponse>(API_PREFIX + '/orders/dimensions', {
+    method: 'PUT',
+    body: update,
+    headers: { 'X-ALDS-Workspace': workspace },
+  });
+}

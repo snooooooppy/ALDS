@@ -1,8 +1,9 @@
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
+import { useHeaderFilters } from '@/shared/components/TableFilters';
 import { packingApi, type PackingPlan as Plan } from '@/services/api';
-import { modes, selectLayout, timeline, type Mode } from './layouts';
+import { previewLayouts, timeline } from './layouts';
 import type { OrderResult } from '@/services/api';
 import { materialColors } from './colors';
 import Scene, { type Bin } from './Scene';
@@ -13,11 +14,17 @@ const labels: Record<string, string> = {
   bounds: '空间边界',
   collision: '货物碰撞',
   rotation: '允许方向',
+  same_sku_stack: '仅同款叠放',
+  single_support: '单盒完整承托',
+  top_loading: '从箱顶逐件装入',
   support: '底面支撑',
   weight: '最大载荷',
   center_of_gravity: '重心偏移',
   coolant: '顶部预留',
 };
+function centerName(bin: Bin) {
+  return bin.metrics.center_of_gravity_mm ? '重心' : '体积中心';
+}
 function utilization(plan: Plan) {
   const volumes = plan.bins.map((b) => b.inner_size_mm.reduce((x, y) => x * y, 1));
   return pct(
@@ -41,7 +48,6 @@ export default function PackingViewer({
   const [choice, choose] = useState('');
   const [group, setGroup] = useState(0);
   const [box, setBox] = useState(0);
-  const [preference, setPreference] = useState<Mode>('compact');
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const node = dialog.current!;
@@ -131,10 +137,6 @@ export default function PackingViewer({
     return [...result.values()];
   }, [details.data]);
   const originals = group === -1 ? details.data : groups[group];
-  const displayed = useMemo(
-    () => (originals?.length ? selectLayout(originals, preference) : null),
-    [originals, preference],
-  );
   const center = order.center_id;
   const issue =
     error ||
@@ -255,18 +257,13 @@ export default function PackingViewer({
         </aside>
         {issue ? (
           <p className="pv-message">{issue}</p>
-        ) : displayed && originals ? (
+        ) : originals?.length ? (
           <Inspection
             key={job + ':' + plan.plan_id + ':' + group}
             rows={order.rows}
-            bins={displayed.bins}
             originals={originals}
             box={box}
             setBox={setBox}
-            notice={displayed.notice}
-            canToggle={displayed.canToggle}
-            mode={displayed.mode}
-            change={setPreference}
           />
         ) : (
           <p className="pv-message">
@@ -282,29 +279,22 @@ export default function PackingViewer({
     document.body,
   );
 }
-function Inspection({
+export function Inspection({
   rows,
-  bins,
   originals,
   box,
   setBox,
-  canToggle,
-  mode,
-  notice,
-  change,
 }: {
   rows: OrderResult['rows'];
-  bins: Bin[];
   originals: Bin[];
   box: number;
   setBox: (index: number) => void;
-  canToggle: boolean;
-  mode: Mode;
-  notice: string;
-  change: (mode: Mode) => void;
 }) {
+  const { byBox, views, notice } = useMemo(() => previewLayouts(originals), [originals]);
+  const [mode, change] = useState(0);
+  const bins = views[mode];
   const bin = bins[box];
-  const originalMetrics = originals[box].metrics;
+  const options = byBox[box];
   const m = bin.metrics;
   const { items, starts, stops } = useMemo(() => timeline(bins), [bins]);
   const colors = useMemo(() => materialColors(rows.map((row) => row.sap_code)), [rows]);
@@ -345,11 +335,25 @@ function Inspection({
   }
   const duration = 500 / speed;
   const layers = useMemo(() => [...new Set(bin.placements.map((i) => i.position_mm[2]))], [bin]);
+  const groupedHeights = bins.some(
+    ({ metrics }) =>
+      metrics.max_stack_layers != null && (metrics.layer_count ?? 0) > metrics.max_stack_layers,
+  );
   const next = byLayer ? (stops.find((v) => v > step) ?? n) : Math.min(step + 1, n);
   const prev = byLayer
     ? (stops[stops.findIndex((v) => v >= step) - 1] ?? 0)
     : Math.max(step - 1, 0);
-  const skus = useMemo(() => [...new Set(items.map((i) => i.sap_code))], [items]);
+  // Keep the legend in the same order when the loading sequence changes.
+  const quantities = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const carton of originals) {
+      for (const { sap_code } of carton.placements) {
+        counts.set(sap_code, (counts.get(sap_code) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [originals]);
+  const skus = [...quantities.keys()];
   const volumes = useMemo(() => {
     const sums = [0];
     for (const i of bin.placements)
@@ -406,7 +410,7 @@ function Inspection({
           />
           <section className="pv-hud">
             <b>
-              箱型规格：{bin.box_type} ({bin.billing_volume_l} L)
+              箱型规格：{bin.box_type}（内体积 {bin.billing_volume_l} L）
             </b>
             <div>
               内径尺寸：{bin.inner_size_mm.map((d) => d / 10).join(' × ')} cm · 温区：
@@ -417,14 +421,22 @@ function Inspection({
           <section className="pv-modes" role="group" aria-label="摆放方式">
             <button
               className="active"
-              disabled={!canToggle}
-              title="切换摆放方式"
-              onClick={() => change(mode === 'compact' ? 'original' : 'compact')}
+              disabled={views.length === 1}
+              title={views.length === 1 ? notice : '切换到下一种摆放方式'}
+              onClick={() => change((i) => (i + 1) % views.length)}
             >
-              {modes[mode]} <span aria-hidden="true">⇄</span>
+              摆放方式 {mode + 1}/{views.length} <span aria-hidden="true">⇄</span>
+            </button>
+            <button
+              aria-label="还原摆放方式"
+              title="还原到打开预览时的摆放方式"
+              disabled={mode === 0}
+              onClick={() => change(0)}
+            >
+              还原 <span aria-hidden="true">↺</span>
             </button>
             {notice && <small role="status">{notice}</small>}
-          </section>{' '}
+          </section>
           <small className="pv-tip">左键旋转 · 滚轮缩放</small>
         </div>
         <div className="pv-controls pv-player">
@@ -440,7 +452,7 @@ function Inspection({
             }}
           >
             <option value="items">逐件演示</option>
-            <option value="layers">逐层演示</option>
+            <option value="layers">{groupedHeights ? '按高度演示' : '逐层演示'}</option>
           </select>
           <button aria-label="空箱" title="空箱" onClick={() => go(0)}>
             Ⅰ◀
@@ -483,7 +495,10 @@ function Inspection({
               onChange={(e) => go(byLayer ? stops[+e.target.value] : +e.target.value)}
             />
             {byLayer
-              ? stops.findIndex((v) => v >= step) + '/' + (stops.length - 1) + ' 层'
+              ? stops.findIndex((v) => v >= step) +
+                '/' +
+                (stops.length - 1) +
+                (groupedHeights ? ' 组' : ' 层')
               : step + ' / ' + n + ' 件'}
           </div>
           <select aria-label="播放速度" value={speed} onChange={(e) => rate(+e.target.value)}>
@@ -506,8 +521,7 @@ function Inspection({
             >
               <i style={{ background: colors.get(code) }} />
               <b>
-                {rows.find((row) => row.sap_code === code)?.drug_name} ×
-                {items.filter((item) => item.sap_code === code).length}
+                {rows.find((row) => row.sap_code === code)?.drug_name} ×{quantities.get(code)}
               </b>{' '}
               <small>{code}</small>
             </button>
@@ -546,7 +560,8 @@ function Inspection({
             <option value="">全部层</option>
             {layers.map((z, i) => (
               <option key={z} value={z}>
-                第 {i + 1} 层 · {z} mm
+                {groupedHeights ? '底面 ' : '第 ' + (i + 1) + ' 层 · '}
+                {z} mm
               </option>
             ))}
           </select>
@@ -574,20 +589,20 @@ function Inspection({
           {m.floor_count !== undefined && (
             <>
               <h4>最终摆放 · 静态估算</h4>
-              {mode !== 'original' && bin.layouts?.compact && (
-                <p className="pv-hint">同箱预览 · 未限方向时尝试六种朝向，报价不变。</p>
+              {options.length > 1 && (
+                <p className="pv-hint">切换摆法只影响预览，箱型、箱数和报价不变。</p>
               )}
               {m.layers && (
                 <>
                   <div className="pv-check">
-                    层数<strong>{m.layer_count} 层</strong>
+                    单列最多堆叠<strong>{m.max_stack_layers ?? m.layer_count} 层</strong>
                   </div>
                   <div className="pv-check" title="各层占地面积之和除以各层包围矩形面积之和">
                     层内空隙率<strong>{pct(1 - (m.compactness ?? 1))}</strong>
                   </div>
                   <details className="pv-layers">
-                    <summary>分层明细 · 点击俯视</summary>
-                    {m.layers.map((l, i) => (
+                    <summary>按底面高度分组 · 点击俯视</summary>
+                    {m.layers.map((l) => (
                       <button
                         type="button"
                         key={l.z_mm}
@@ -603,7 +618,7 @@ function Inspection({
                           camera('俯视:' + Date.now());
                         }}
                       >
-                        第 {i + 1} 层 · {l.count} 件 · {pct(l.coverage)}
+                        {l.z_mm} mm · {l.count} 件 · {pct(l.coverage)}
                       </button>
                     ))}
                   </details>
@@ -621,60 +636,50 @@ function Inspection({
               <div className="pv-check">
                 堆放高度<strong>{m.height_mm} mm</strong>
               </div>
+              {m.column_height_spread_mm !== undefined && (
+                <div className="pv-check" title="最高一列与最低一列货物的顶部高度之差，不计空地">
+                  柱顶高差<strong>{m.column_height_spread_mm} mm</strong>
+                </div>
+              )}
               <div className="pv-check">
-                {m.center_of_gravity_mm ? '重心' : '体积中心'}水平偏移
-                <strong>{m.offset_mm?.toFixed(1)} mm</strong>
-              </div>
-              <div className="pv-check">
-                {m.center_of_gravity_mm ? '重心' : '体积中心'}高度
+                {centerName(bin)}高度
                 <strong>{m.center_height_mm?.toFixed(1)} mm</strong>
               </div>
-              <p className="pv-caution">
-                {!m.center_of_gravity_mm && '重量不全，按体积估算。'}未模拟运输振动和滑移。
-              </p>
+              <div className="pv-check">
+                {centerName(bin)}水平偏移
+                <strong>{m.offset_mm?.toFixed(1)} mm</strong>
+              </div>
+              {!m.center_of_gravity_mm && <p className="pv-caution">重量不全，按体积估算。</p>}
             </>
           )}
-          {bin.layouts?.compact && (
+          {options.length > 1 && (
             <details className="pv-compare">
               <summary>同箱对比 · 毫米</summary>
-              <table>
-                <thead>
-                  <tr>
-                    <th>摆放</th>
-                    <th>层</th>
-                    <th>堆高</th>
-                    <th>偏移</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(['compact', 'original'] as const).map((k) => {
-                    const v = k === 'original' ? originalMetrics : bin.layouts?.[k]?.metrics;
-                    return (
-                      v && (
-                        <tr key={k} className={mode === k ? 'pv-chosen' : ''}>
-                          <td>方式 {k === 'compact' ? 1 : 2}</td>
-                          <td>{v.layer_count}</td>
-                          <td>{v.height_mm}</td>
-                          <td>{v.offset_mm?.toFixed(1)}</td>
-                        </tr>
-                      )
-                    );
-                  })}
-                </tbody>
-              </table>
+              {options.length < views.length && (
+                <p className="pv-hint">
+                  本箱共 {options.length} 种摆法，当前为方式 {(mode % options.length) + 1}。
+                </p>
+              )}
+              <LayoutComparison key={box} bin={bin} options={options} />
             </details>
           )}
         </details>
         <details className="pv-engineering">
           <summary>校验明细</summary>
-          {Object.entries(bin.checks).map(([k, v]) => (
-            <div className="pv-check" key={k}>
-              {labels[k] || k}
-              <span style={{ color: v === 'PASS' ? '#13765c' : '#996411' }}>
-                {v === 'PASS' ? '✓ 通过' : '未验证'}
-              </span>
-            </div>
-          ))}
+          <div className="pv-check">
+            装箱引擎<span>{bin.engine}</span>
+          </div>
+          {Object.entries(bin.checks)
+            .filter(([k]) => k !== 'uniform_rotation')
+            .map(([k, v]) => (
+              <div className="pv-check" key={k}>
+                {labels[k] || k}
+                <span style={{ color: v === 'PASS' ? '#13765c' : '#996411' }}>
+                  {v === 'PASS' ? '✓ 通过' : '未验证'}
+                </span>
+              </div>
+            ))}
+          <p className="pv-caution">静态校验未考虑手部操作空间、运输振动和滑移。</p>
           {bin.metrics.center_of_gravity_mm && (
             <label>
               <input type="checkbox" checked={cog} onChange={() => mark(!cog)} />
@@ -746,6 +751,57 @@ function Inspection({
           </details>
         </details>
       </aside>
+    </>
+  );
+}
+
+function LayoutComparison({ bin, options }: { bin: Bin; options: Bin[] }) {
+  const table = useHeaderFilters(
+    options.map((option, index) => ({ index, option })),
+    {
+      name: (r) => '方式 ' + (r.index + 1),
+      layers: (r) => r.option.metrics.max_stack_layers ?? r.option.metrics.layer_count,
+      height: (r) => r.option.metrics.height_mm,
+      spread: (r) => r.option.metrics.column_height_spread_mm,
+      center: (r) => r.option.metrics.center_height_mm?.toFixed(1),
+      offset: (r) => r.option.metrics.offset_mm?.toFixed(1),
+    },
+  );
+  return (
+    <>
+      <table>
+        <thead>
+          <tr>
+            <th>{table.header('name', '摆放')}</th>
+            <th>{table.header('layers', '叠层')}</th>
+            <th>{table.header('height', '堆高')}</th>
+            <th>{table.header('spread', '柱顶高差')}</th>
+            <th>{table.header('center', centerName(bin) + '高度')}</th>
+            <th>{table.header('offset', '偏移')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {table.rows.map(({ option, index }) => (
+            <tr
+              key={index}
+              aria-current={bin === option}
+              className={bin === option ? 'pv-chosen' : ''}
+            >
+              <td>方式 {index + 1}</td>
+              <td>{option.metrics.max_stack_layers ?? option.metrics.layer_count}</td>
+              <td>{option.metrics.height_mm}</td>
+              <td>{option.metrics.column_height_spread_mm ?? '—'}</td>
+              <td>{option.metrics.center_height_mm?.toFixed(1) ?? '—'}</td>
+              <td>{option.metrics.offset_mm?.toFixed(1)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {table.active && (
+        <button type="button" onClick={table.reset}>
+          清除列筛选和排序
+        </button>
+      )}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { DimensionDialog } from '@/modules/orders/DimensionDialog';
 import { ReviewNotice } from '@/modules/orders/ReviewNotice';
 import { useOrderReview } from '@/modules/orders/useOrderReview';
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
@@ -49,6 +50,7 @@ export function SimulationSettingsPage() {
   const [undo, setUndo] = useState<{ rows: Draft[]; dirty: boolean }>();
   const grid = useRef<ReviewHandle>(null);
   const [columns, setColumns] = useState(false);
+  const [sizes, setSizes] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
@@ -124,7 +126,27 @@ export function SimulationSettingsPage() {
         </p>
       </section>
     );
-  const save = async (run: boolean) => {
+  const items = source.dimension_items ?? [];
+  const temporaryCount = items.filter((item) => item.temporary).length;
+  const needsSizes =
+    (!dirty && items.some((item) => !item.temporary)) ||
+    review.issues.some((i) => i.master === 'pv');
+  const accept = (saved: OrderListResponse) => {
+    setSource(saved);
+    setUndo(undefined);
+    useDraft.setState({
+      key: data.workspace_id + ':' + saved.revision,
+      rows: saved.rows.map((r) => ({ ...r, qty: String(r.qty) })),
+      dirty: false,
+    });
+    // Reapplying identical temporary dimensions keeps the previous run valid.
+    if (saved.revision !== source.revision) useWorkbenchStore.setState({ simulationId: null });
+    // Publishing the first product can unblock both draft review and simulation.
+    if (data.missing.includes('pv') && saved.product_version !== source.product_version)
+      retry((n) => n + 1);
+    review.retry();
+  };
+  const save = async (run: boolean, openSizes = false) => {
     const problem = firstError(rows);
     if (problem) {
       setError(problem.message);
@@ -140,14 +162,12 @@ export function SimulationSettingsPage() {
           rows.map((r) => ({ ...r, qty: Number(r.qty) })),
           source.revision,
         );
-        setSource(saved);
-        setUndo(undefined);
-        useDraft.setState({
-          key: data.workspace_id + ':' + saved.revision,
-          rows: saved.rows.map((r) => ({ ...r, qty: String(r.qty) })),
-          dirty: false,
-        });
-        useWorkbenchStore.setState({ simulationId: null });
+        accept(saved);
+        if (openSizes) {
+          if (saved.dimension_items?.length) setSizes(true);
+          else showToast('当前订单无需补录尺寸', 'success');
+          return;
+        }
       }
       if (!run) {
         showToast('订单已保存', 'success');
@@ -223,6 +243,23 @@ export function SimulationSettingsPage() {
         </div>
         <ReviewNotice
           {...review}
+          dimensionLabel={
+            needsSizes || temporaryCount || items.length
+              ? (needsSizes ? '补录尺寸' : '临时尺寸') +
+                (temporaryCount ? ' · 已补 ' + temporaryCount + ' 个物料' : '')
+              : undefined
+          }
+          onDimensions={() => {
+            if (dirty) {
+              if (
+                window.confirm(
+                  '需先保存当前订单修改，再按最新物料编码和包装单位补录尺寸。保存并继续？',
+                )
+              )
+                void save(false, true);
+            } else if (items.length) setSizes(true);
+            else retry(attempt + 1);
+          }}
           download={review.hasReviewIssues ? downloadReview : undefined}
           rows={rows}
           jump={jump}
@@ -269,6 +306,22 @@ export function SimulationSettingsPage() {
           />
         </Suspense>
       </section>
+      {sizes && items.length > 0 && (
+        <DimensionDialog
+          source={source}
+          hasSimulation={!!store.simulationId}
+          workspace={data.workspace_id}
+          zones={data.temperatures}
+          onClose={() => setSizes(false)}
+          onSaved={(saved, message, run) => {
+            setSizes(false);
+            setError('');
+            accept(saved);
+            showToast(message, 'success');
+            if (run) void save(true);
+          }}
+        />
+      )}
       {columns && (
         <ColumnSettingsDialog
           hidden={hidden}

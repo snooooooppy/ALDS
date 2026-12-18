@@ -1,36 +1,57 @@
-import type { Bin } from './Scene';
+import type { Bin } from './sceneModel';
 
-export type Mode = 'compact' | 'original';
-export const modes = { compact: '摆放方式 1', original: '摆放方式 2' };
+const maxVariants = 10;
 
-export function selectLayout(source: Bin[], preference: Mode) {
-  const missing = source.filter((b) => !b.layouts?.compact || b.layout_warning);
-  const canToggle = missing.length < source.length;
-  const mode = canToggle ? preference : 'original';
-  const bins = source.map((b) => {
-    const v = b.layouts?.compact;
-    return v && !b.layout_warning && mode === 'compact'
-      ? { ...b, placements: v.placements, metrics: { ...b.metrics, ...v.metrics } }
-      : b;
+function optionsForBin(bin: Bin): Bin[] {
+  const layouts = bin.layouts;
+  if (!layouts || bin.layout_warning) return [bin];
+
+  function apply(layout: NonNullable<Bin['layouts']>[string]): Bin {
+    return {
+      ...bin,
+      placements: layout.placements,
+      metrics: { ...bin.metrics, ...layout.metrics },
+    };
+  }
+
+  // The server numbers distinct, verified layouts in presentation order.
+  // Legacy aliases such as compact and layered may reference the same result.
+  const options: Bin[] = [];
+  for (let i = 1; i <= maxVariants; i++) {
+    const layout = layouts[`variant_${i}`];
+    if (layout?.layout_source === 'packvium' && layout.placements.length === bin.placements.length)
+      options.push(apply(layout));
+  }
+  if (options.length) return options;
+
+  // Older bin details only supplied the recomputed and billed coordinates.
+  const compact = layouts.compact;
+  if (compact?.layout_source !== 'packvium' || compact.placements.length !== bin.placements.length)
+    return [bin];
+  const same = compact.placements.every((p, i) => {
+    const original = bin.placements[i];
+    return (
+      original.sap_code === p.sap_code &&
+      original.oriented_size_mm.every((v, d) => v === p.oriented_size_mm[d]) &&
+      original.position_mm.every((v, d) => v === p.position_mm[d])
+    );
   });
-  const same = source.every((b) =>
-    b.layouts?.compact?.placements.every((p, i) => {
-      const orig = b.placements[i];
-      return (
-        orig?.instance_id === p.instance_id &&
-        orig.rotation === p.rotation &&
-        orig.position_mm.every((v, d) => v === p.position_mm[d])
-      );
-    }),
+  return same ? [bin] : [apply(compact), bin];
+}
+
+export function previewLayouts(source: Bin[]) {
+  const byBox = source.map(optionsForBin);
+  const count = Math.max(1, ...byBox.map((options) => options.length));
+  // Cycle each carton independently. A carton with only one layout stays put.
+  const views = Array.from({ length: count }, (_, i) =>
+    byBox.map((options) => options[i % options.length]),
   );
-  const notice = !canToggle
-    ? '未取得方式 1 的有效布局，当前显示方式 2。'
-    : missing.length && mode === 'compact'
-      ? '第 ' + missing.map((b) => source.indexOf(b) + 1).join('、') + ' 箱暂用方式 2。'
-      : same
-        ? '两种方式的摆放结果相同。'
-        : '';
-  return { bins, mode, notice, canToggle };
+  const fixed = byBox.flatMap((options, i) => (options.length === 1 ? [i + 1] : []));
+  let notice = '';
+  if (count === 1) notice = '暂无其他可行摆法';
+  else if (fixed.length > 4) notice = fixed.length + ' 箱保持不变';
+  else if (fixed.length) notice = '第 ' + fixed.join('、') + ' 箱保持不变';
+  return { byBox, views, notice };
 }
 
 // Each bin retains its own coordinates, step numbers and support graph.

@@ -5,9 +5,11 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field
 
-from alds.shared.contracts import ApiModel
+from alds.shared.contracts import ApiModel, Identifier
 from alds.shared.contracts import OrderRow as OrderRow
 
 
@@ -26,7 +28,24 @@ class OrderRowsUpdate(ApiModel):
     rows: list[OrderRow] = Field(min_length=1)
 
 
+class DimensionItem(ApiModel):
+    sap_code: str
+    name: str
+    temperature: str
+    unit: str
+    conflict: bool
+    line_numbers: list[int]
+    ticket_count: int
+    known: bool
+    temporary: bool
+    length_mm: str
+    width_mm: str
+    height_mm: str
+
+
 class OrderListResponse(ApiModel):
+    product_version: int = 0
+    dimension_items: list[DimensionItem] = Field(default_factory=list)
     filename: str = ""
     revision: int = 0
     warnings: list[str] = Field(default_factory=list)
@@ -37,3 +56,19 @@ class OrderPatch(ApiModel):
     """单票编辑意图；后端校验后生成新的权威状态。"""
 
     values: dict[str, str | int] = Field(min_length=1)
+
+
+class DimensionInput(ApiModel):
+    length_mm: str = Field(min_length=1, max_length=20)
+    width_mm: str = Field(min_length=1, max_length=20)
+    height_mm: str = Field(min_length=1, max_length=20)
+
+
+class DimensionUpdate(ApiModel):
+    revision: int = Field(ge=1)
+    product_version: int = Field(ge=0)
+    sap_code: Identifier
+    action: Literal["temporary", "clear", "publish"]
+    dimensions: DimensionInput | None = None
+    name: str = Field(default="", max_length=256)
+    temperature: str = Field(default="", max_length=128)

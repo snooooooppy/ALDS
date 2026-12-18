@@ -23,7 +23,20 @@ class Workspace:
         store = SimulationStore()
         catalog = DatasetCatalog()
         self.orders = OrderSession(store.expire_all)
-        self.datasets = DatasetService(repository, catalog, on_change=store.expire_all)
+
+        def master_changed() -> None:
+            store.expire_all()
+            if self.orders.temporary_sizes() and (products := repository.latest("pv")):
+                self.orders.retire_completed_sizes(products.rows)
+
+        self.datasets = DatasetService(
+            repository,
+            catalog,
+            on_change=master_changed,
+            orders=self.orders.rows,
+            temporary_sizes=self.orders.temporary_sizes,
+            sample=engine is not None,
+        )
         if engine is not None:
             load_sample_datasets(repository, catalog)
             self.orders.replace(sample_orders())

@@ -1,7 +1,9 @@
 # -*- mode: python ; coding: utf-8 -*-
 from pathlib import Path
 
-ROOT = Path(SPECPATH).resolve().parents[2]
+from PyInstaller.utils.hooks import copy_metadata
+
+ROOT = Path(SPECPATH).resolve().parents[1]
 
 a = Analysis(
     [str(ROOT / "packaging" / "windows" / "entry.py")],
@@ -10,10 +12,9 @@ a = Analysis(
     datas=[
         (str(ROOT / "web" / "dist"), "web/dist"),
         (str(ROOT / "src" / "alds" / "resources"), "alds/resources"),
+        *copy_metadata("packvium"),
     ],
     hiddenimports=[
-        "packingsolver.box",
-        "packingsolver._packingsolver",
         "uvicorn.logging",
         "uvicorn.loops.auto",
         "uvicorn.protocols.http.auto",

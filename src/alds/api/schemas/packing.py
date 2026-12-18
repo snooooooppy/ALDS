@@ -37,11 +37,13 @@ class LayerSummary(TypedDict):
 class LayoutMetrics(TypedDict, total=False):
     layers: list[LayerSummary]
     layer_count: int
+    max_stack_layers: int
     compactness: float
     uneven_heights: int
     floor_count: int
     floor_ratio: float
     height_mm: float
+    column_height_spread_mm: float
     offset_mm: float
     center_height_mm: float
     center_of_gravity_mm: Vec

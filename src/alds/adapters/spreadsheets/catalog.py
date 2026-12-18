@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from alds.domain.master import FIELDS
+from alds.domain.master import FIELDS, KEYS
 from alds.shared.dataset_kinds import DatasetKind
 from alds.shared.errors import AppError
 
@@ -21,9 +21,7 @@ class DatasetSpec:
     duplicate_key: tuple[str, ...]
 
 
-def _core(
-    kind: DatasetKind, label: str, required: bool, duplicate_key: tuple[str, ...]
-) -> DatasetSpec:
+def _core(kind: DatasetKind, label: str, required: bool) -> DatasetSpec:
     labels = FIELDS[kind.value]
     columns = tuple(labels)
     return DatasetSpec(
@@ -33,21 +31,16 @@ def _core(
         columns=columns,
         labels=labels,
         aliases={**{k: k for k in labels}, **{v: k for k, v in labels.items()}},
-        duplicate_key=duplicate_key,
+        duplicate_key=KEYS[kind.value],
     )
 
 
 def _build_specs() -> dict[DatasetKind, DatasetSpec]:
     specs = [
-        _core(
-            DatasetKind.QUOTES,
-            "供应商报价",
-            True,
-            ("supplier_id", "temperature", "volume_range", "origin_city", "dest_city"),
-        ),
-        _core(DatasetKind.GEO, "箱型规格", True, ("supplier_id", "box_id", "temperature")),
-        _core(DatasetKind.PV, "产品尺寸", True, ("sap_code",)),
-        _core(DatasetKind.CAP, "装箱数量限制", False, ("supplier_id", "box_id", "sap_code")),
+        _core(DatasetKind.QUOTES, "供应商报价", True),
+        _core(DatasetKind.GEO, "箱型规格", True),
+        _core(DatasetKind.PV, "产品主数据", True),
+        _core(DatasetKind.CAP, "装箱数量限制", False),
     ]
     return {spec.kind: spec for spec in specs}
 

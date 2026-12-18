@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { ORDER_COLUMNS } from '@/config/orderColumns';
 import { getTemperatures, type OrderRow } from '@/services/api';
+import { useHeaderFilters, type ColumnReader } from '@/shared/components/TableFilters';
 import { Modal } from '@/shared/components/Modal';
 
 type OrderTableDialogProps = {
@@ -27,6 +28,17 @@ export function OrderTableDialog({
   const visible = ORDER_COLUMNS.filter((column) => !hidden.includes(column.key));
   // Retain every field even when the user reorders or hides columns mid-edit.
   const [draft, setDraft] = useState(() => rows.map((row) => ({ ...row, qty: String(row.qty) })));
+  const [editing, setEditing] = useState<{ index: number; row: (typeof draft)[number] } | null>(
+    null,
+  );
+  const readers: Record<string, ColumnReader<number>> = { line: (i) => i + 1 };
+  for (const { key } of visible) {
+    readers[key] = (i) => (i === editing?.index ? editing.row : draft[i])[key];
+  }
+  const table = useHeaderFilters(
+    draft.map((_, i) => i),
+    readers,
+  );
   const change = (rowIndex: number, key: keyof OrderRow, value: string) => {
     setDraft((current) =>
       current.map((row, index) => (index === rowIndex ? { ...row, [key]: value } : row)),
@@ -53,6 +65,11 @@ export function OrderTableDialog({
         全部 {ORDER_COLUMNS.length} 列均可输入并保存；当前显示 {visible.length}{' '}
         列（可在「列设置」调整）。
       </p>
+      {table.active && (
+        <button type="button" className="btn sm" onClick={table.reset}>
+          清除列筛选和排序
+        </button>
+      )}
       <datalist id="order-zones">
         {zones.map((t) => (
           <option key={t} value={t} />
@@ -62,14 +79,14 @@ export function OrderTableDialog({
         <table>
           <thead>
             <tr>
-              <th>行</th>
+              <th>{table.header('line', '行')}</th>
               {visible.map((column) => (
-                <th key={column.key}>{column.label}</th>
+                <th key={column.key}>{table.header(column.key, column.label)}</th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {rows.map((_row, rowIndex) => (
+            {table.rows.map((rowIndex) => (
               <tr key={rowIndex}>
                 <td>{rowIndex + 1}</td>
                 {visible.map((column) => (
@@ -79,6 +96,8 @@ export function OrderTableDialog({
                       className="input"
                       style={{ minWidth: 130 }}
                       value={draft[rowIndex]?.[column.key] ?? ''}
+                      onFocus={() => setEditing({ index: rowIndex, row: draft[rowIndex] })}
+                      onBlur={() => setEditing(null)}
                       onChange={(event) => change(rowIndex, column.key, event.target.value)}
                     />
                   </td>

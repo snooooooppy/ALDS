@@ -9,13 +9,129 @@ from openpyxl import load_workbook
 from alds.application.simulation_presenter import cost
 
 from .test_simulations import (
-    QUOTE_COLUMNS,
-    _csv,
+    _order_csv,
     _order_id,
+    _order_row,
     _path_order_id,
+    _replace_master,
     _seed_all,
-    _upload,
 )
+
+
+def _two_zone_quotes(client: TestClient, suppliers: list[str]) -> tuple[dict, str]:
+    # Both carriers quote the same boxes in the first zone, different boxes in the second.
+    offers = [
+        ("S1", "2-8℃", "B1", "100"),
+        ("S2", "2-8℃", "B1", "120"),
+        ("S1", "2-8℃", "B3", "160"),
+        ("S2", "2-8℃", "B3", "180"),
+        ("S1", "15-25℃", "B1", "100"),
+        ("S2", "15-25℃", "B2", "120"),
+    ]
+    _replace_master(
+        client,
+        pv=[["SAP1", "药品", "2-8℃", "100", "100", "100"]],
+        geo=[
+            [sid, box, "200", "200", "300" if box == "B3" else "200", zone]
+            for sid, zone, box, _ in offers
+        ],
+        quotes=[[sid, "苏州", "北京", zone, box, price, "24"] for sid, zone, box, price in offers],
+    )
+    rows = [{**_order_row("P", "01", "2"), "运输温区": zone} for zone in ("2-8℃", "15-25℃")]
+    client.post(
+        "/api/v1/orders/import", files={"file": ("orders.csv", _order_csv(rows), "text/csv")}
+    ).raise_for_status()
+    sim = (
+        client.post("/api/v1/simulations", json={"parameters": {"suppliers": suppliers}})
+        .raise_for_status()
+        .json()
+    )
+    oid = sim["orders"][0]["order_id"]
+    return sim, f"/api/v1/simulations/{sim['simulation_id']}/orders/{_path_order_id(oid)}"
+
+
+@pytest.mark.parametrize("suppliers", [["S1", "S2"], ["S1"]])
+def test_price_reset_restores_independent_quotes(client: TestClient, suppliers: list[str]) -> None:
+    sim, path = _two_zone_quotes(client, suppliers)
+    order = sim["orders"][0]
+    assert sim["cost_summary"]["worst"] == "240.00"
+    segment = {"unit_id": order["order_id"] + "#2-8℃", "box_id": "B1", "box_count": 1}
+    client.patch(
+        path, json={"expected_revision": 0, "segments": [{**segment, "unit_price": "45"}]}
+    ).raise_for_status()
+    draft = (
+        client.post(
+            path + "/preview",
+            json={"expected_revision": 1, "segments": [{**segment, "reset_price": True}]},
+        )
+        .raise_for_status()
+        .json()
+    )
+    assert draft["cost_summary"] == sim["cost_summary"]
+    saved = (
+        client.patch(path, json={"expected_revision": 1, "draft_id": draft["order"]["draft_id"]})
+        .raise_for_status()
+        .json()
+    )
+    assert saved["order"]["proposals"] == order["proposals"]
+    assert saved["cost_summary"] == sim["cost_summary"]
+
+
+@pytest.mark.parametrize(
+    ("box", "count", "current", "worst"),
+    [("B1", 2, "300.00", "360.00"), ("B3", 1, "260.00", "300.00")],
+)
+def test_price_reset_reprices_only_changed_packing(
+    client: TestClient, box: str, count: int, current: str, worst: str
+) -> None:
+    sim, path = _two_zone_quotes(client, ["S1", "S2"])
+    oid = sim["orders"][0]["order_id"]
+    segment = {"unit_id": oid + "#15-25℃", "box_id": "B1", "box_count": 1}
+    client.patch(
+        path, json={"expected_revision": 0, "segments": [{**segment, "unit_price": "45"}]}
+    ).raise_for_status()
+    change = {"unit_id": oid + "#2-8℃", "box_id": box, "box_count": count}
+    client.patch(path, json={"expected_revision": 1, "segments": [change]}).raise_for_status()
+    result = (
+        client.patch(
+            path, json={"expected_revision": 2, "segments": [{**segment, "reset_price": True}]}
+        )
+        .raise_for_status()
+        .json()
+    )
+    assert result["order"]["current_amount"] == current
+    assert result["cost_summary"]["worst"] == worst
+    assert result["cost_summary"]["orders"][0]["n_complete"] == 2
+
+
+def test_price_reset_keeps_another_carriers_override(client: TestClient) -> None:
+    sim, path = _two_zone_quotes(client, ["S1", "S2"])
+    oid = sim["orders"][0]["order_id"]
+    segment = {"unit_id": oid + "#2-8℃", "box_id": "B1", "box_count": 1}
+    for revision, sid in enumerate(("S2", "S1")):
+        client.patch(
+            path,
+            json={
+                "expected_revision": revision,
+                "supplier_id": sid,
+                "segments": [{**segment, "unit_price": "45"}],
+            },
+        ).raise_for_status()
+    restored = (
+        client.patch(
+            path, json={"expected_revision": 2, "segments": [{**segment, "reset_price": True}]}
+        )
+        .raise_for_status()
+        .json()
+    )
+    assert restored["order"]["proposals"][1]["total_amount"] == "165.00"
+    assert restored["cost_summary"] == sim["cost_summary"]
+    switched = (
+        client.patch(path, json={"expected_revision": 3, "supplier_id": "S2"})
+        .raise_for_status()
+        .json()
+    )
+    assert switched["order"]["current_amount"] == "165.00"
 
 
 @pytest.mark.parametrize(
@@ -65,10 +181,9 @@ def test_subset_uses_all_tariffs_without_inviting_other_carriers(
     assert appointment.active["D2"].value == "P002"
 
 
-@pytest.mark.parametrize("has_tariff", [True, False])
-def test_manual_amount_never_becomes_the_benchmark(client: TestClient, has_tariff: bool) -> None:
+def test_manual_amount_never_becomes_the_benchmark(client: TestClient) -> None:
     _seed_all(client)
-    params = {"suppliers": ["S1"], "default_origin_city": "苏州" if has_tariff else "南京"}
+    params = {"suppliers": ["S1"], "default_origin_city": "苏州"}
     run = client.post("/api/v1/simulations", json={"parameters": params}).json()
     url = "/api/v1/simulations/" + run["simulation_id"]
     oid = _order_id("P002", "02")
@@ -84,24 +199,36 @@ def test_manual_amount_never_becomes_the_benchmark(client: TestClient, has_tarif
     batch = client.post(url + "/shipment?confirm=true", json={"revisions": {oid: 1}}).json()
     amounts = batch["cost"]
     assert amounts["current"] == "75.01"
-    assert amounts["comparable"] is has_tariff
-    assert batch["comparable_count"] == int(has_tariff)
-    assert batch["saving"] == ("24.99" if has_tariff else "0.00")
-    assert amounts["gap"] == ("-14.99" if has_tariff else "0.00")
+    assert amounts["comparable"] is True
+    assert batch["comparable_count"] == 1
+    assert batch["saving"] == "24.99"
+    assert amounts["gap"] == "-14.99"
     workbook = load_workbook(BytesIO(client.get(url + "/exports/simulation").content))
     assert workbook["成本汇总"]["B3"].value == "75.01"
-    assert workbook["成本汇总"]["B5"].value == ("-14.99" if has_tariff else "不可比")
-    if has_tariff:
-        assert (amounts["best"], amounts["worst"]) == ("90.00", "100.00")
-    else:
-        assert amounts["orders"][0]["best"] is amounts["orders"][0]["worst"] is None
-        assert workbook["成本最优"]["C2"].value == "无可比方案"
+    assert workbook["成本汇总"]["B5"].value == "-14.99"
+    assert (amounts["best"], amounts["worst"]) == ("90.00", "100.00")
+
+
+def test_manual_rate_cannot_create_a_missing_benchmark(client: TestClient) -> None:
+    _seed_all(client)
+    params = {"suppliers": ["S1"], "default_origin_city": "南京"}
+    response = client.post("/api/v1/simulations", json={"parameters": params})
+    assert response.status_code == 422
+    assert response.json()["code"] == "ORDER_LINES_EXCLUDED"
+    assert "南京 至 北京" in response.json()["message"]
+    assert client.get("/api/v1/reports").json() == []
 
 
 def test_tied_carriers_are_reported_once_per_ticket(client: TestClient) -> None:
     _seed_all(client)
-    rows = [[s, "2-8℃", "0-100", "苏州", "北京", "110.00"] for s in ("S1", "S2")]
-    _upload(client, "quotes", _csv(QUOTE_COLUMNS, rows))
+    _replace_master(
+        client,
+        quotes=[
+            [supplier, "苏州", "北京", "2-8℃", box, "110.00", "24"]
+            for supplier in ("S1", "S2")
+            for box in ("B1", "B2")
+        ],
+    )
     run = client.post("/api/v1/simulations", json={"parameters": {"suppliers": ["S1"]}}).json()
     url = "/api/v1/simulations/" + run["simulation_id"]
     oid = _order_id("P002", "02")

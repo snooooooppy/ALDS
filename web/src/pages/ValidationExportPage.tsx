@@ -86,7 +86,7 @@ export function ExportDialog({
               </details>
             )}
             <div className="dispatch-row">
-              人工调整或重算<b>{review.manual} 票</b>
+              人工调整<b>{review.manual} 票</b>
             </div>
             <div className="dispatch-row">
               与全部供应商最低价差额（{batch.comparable_count} 票可比）<b>{gapText(batch.cost)}</b>

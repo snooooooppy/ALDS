@@ -5,12 +5,13 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from alds.application.master_data import require_eligible
 from alds.application.simulation_session import SimulationSession
 from alds.domain import pricing
 from alds.domain.adjustments import MANUAL_SOURCE_PRICE
 from alds.domain.comparison import build_dispatch
 from alds.domain.errors import RecalcRejected
-from alds.domain.models import ManualSpec
+from alds.domain.models import ManualSpec, OrderRecalc
 from alds.shared.errors import AppError
 
 
@@ -20,7 +21,8 @@ def apply_adjustment(
     oid: str,
     segments: Sequence[dict[str, Any]],
     supplier_id: str | None = None,
-) -> Any:
+) -> OrderRecalc | None:
+    """Return the recalculation, or None when selecting or restoring a frozen offer."""
     if supplier_id:
         _switch_supplier(session, work, oid, supplier_id)
     if not segments:
@@ -42,13 +44,20 @@ def apply_adjustment(
     )
     if selected is None:
         raise AppError("PROPOSAL_NOT_FOUND", "请先选择供应商", 422)
+    units = {unit["unit_id"]: unit for unit in work["units"] if unit["order_id"] == oid}
+    for segment in segments:
+        if segment.get("reset_price") and segment.get("unit_price") is not None:
+            raise AppError("INVALID_PRICE", "恢复合同单价时请清空人工单价", 422)
+        unit = units.get(segment["unit_id"])
+        if unit and segment.get("box_id"):
+            require_eligible(session.context, unit, selected["supplier_id"], segment["box_id"])
     manual = selected.get("manual_quote") or {}
     use_manual = any(segment.get("unit_price") is not None for segment in segments) or bool(
         manual.get("released")
     )
     try:
-        if use_manual:
-            specs = _manual_specs(selected, segments, manual)
+        specs = _manual_specs(selected, segments, manual) if use_manual else []
+        if any(spec.unit_price for spec in specs):
             # Manual rates belong only to the selected supplier. Keep competitors'
             # amounts and dispatch inputs paired with their own unchanged lines.
             if not manual.get("released"):
@@ -72,14 +81,30 @@ def apply_adjustment(
             comparison["proposals"] = proposals
             _carry_box_options(session, work, oid)
             return rec
-        payload = [
-            {
-                "unit_id": str(segment.get("unit_id") or ""),
-                "box_id": str(segment.get("box_id") or ""),
-                "n_boxes": segment.get("box_count"),
-            }
-            for segment in segments
-        ]
+        if specs:
+            # Restore just this carrier's contract. The dialog sends every zone,
+            # but only packing changes since the override constrain other offers.
+            original = work["_before_manual"][oid].pop(selected["supplier_id"])
+            selected.clear()
+            selected.update(original)
+            boxes = {line["unit_id"]: line["boxes"] for line in selected["lines"]}
+            payload = [
+                {"unit_id": spec.unit_id, "box_id": spec.box_id, "n_boxes": spec.n_boxes}
+                for spec in specs
+                if boxes[spec.unit_id] != [{"box_id": spec.box_id, "n": spec.n_boxes}]
+            ]
+            if not payload:
+                _refresh_dispatch(session, work, comparison)
+                return None
+        else:
+            payload = [
+                {
+                    "unit_id": str(segment.get("unit_id") or ""),
+                    "box_id": str(segment.get("box_id") or ""),
+                    "n_boxes": segment.get("box_count"),
+                }
+                for segment in segments
+            ]
         # A new tariff comparison supersedes any competing manual override.
         for index, proposal in enumerate(comparison["proposals"]):
             original = (
@@ -137,8 +162,14 @@ def _switch_supplier(
     comparison["selected_complete"] = bool(proposal.get("complete"))
     for item in comparison.get("proposals") or []:
         item["is_selected"] = item.get("supplier_id") == supplier_id
+    _refresh_dispatch(session, work, comparison)
+
+
+def _refresh_dispatch(
+    session: SimulationSession, work: dict[str, Any], comparison: dict[str, Any]
+) -> None:
     work["dispatch"] = [
-        row for row in work.get("dispatch") or [] if row.get("order_id") != oid
+        row for row in work.get("dispatch") or [] if row.get("order_id") != comparison["order_id"]
     ] + build_dispatch(comparison, session.cfg)
 
 
@@ -152,20 +183,16 @@ def _manual_specs(
     changes = {segment["unit_id"]: segment for segment in segments}
     if len(changes) != len(segments) or not changes.keys() <= lines.keys():
         raise AppError("UNIT_INVALID", "温区段重复或不存在", 422)
-    for key, line in lines.items():
-        if key not in changes:
+    for uid, line in lines.items():
+        segment = changes.get(uid)
+        if segment is None:
             boxes = line.get("boxes") or []
             if len(boxes) != 1:
                 raise AppError("MANUAL_BOX_REQUIRED", "请明确指定混箱温区的箱型和箱数", 422)
-            changes[key] = dict(unit_id=key, box_id=boxes[0]["box_id"], box_count=boxes[0]["n"])
-    for segment in changes.values():
-        uid = str(segment.get("unit_id") or "")
-        line = lines.get(uid)
-        if line is None:
-            raise AppError("UNIT_NOT_FOUND", "未找到该温区段，请重新模拟", 422)
+            segment = dict(unit_id=uid, box_id=boxes[0]["box_id"], box_count=boxes[0]["n"])
         zone = str(line.get("zone_id") or "")
         price = segment.get("unit_price")
-        if price is None:
+        if price is None and not segment.get("reset_price"):
             for old in manual.get("segments") or []:
                 if old.get("zone_id") == zone and old.get("source") == MANUAL_SOURCE_PRICE:
                     price = old.get("unit_price")

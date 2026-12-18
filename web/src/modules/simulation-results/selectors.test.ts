@@ -1,8 +1,12 @@
 import { expect, it } from 'vitest';
 import type { OrderResult } from '@/services/api';
 import {
+  changeMarker,
+  groupedLines,
+  modified,
   displayOrder,
   initialPackingFilters,
+  money,
   overload,
   packingMatches,
   peakUtilization,
@@ -97,4 +101,52 @@ it('异常优先时组内保留导入顺序，恢复排序不改变原测算结�
   expect(
     displayOrder([ticket(['A'], []), ticket(['B'], [])], false, alerts)[0].rows[0].sap_code,
   ).toBe('A');
+});
+
+it('显示单价的第三位小数，整票金额仍保留两位', () => {
+  expect(money('624.575')).toBe('¥624.575');
+  expect(money('1249.15')).toBe('¥1,249.15');
+  expect(money('20')).toBe('¥20.00');
+});
+
+it('人工调整只看选中方案和首次推荐的差异，恢复后不按版本或草稿号误判', () => {
+  const order = ticket(['A'], ['0.1']);
+  order.revision = 4;
+  order.draft_id = 'preview';
+  order.proposals[0].segments[0].manual_changes = { box_count: '1' };
+  expect(modified(order)).toBe(false);
+  order.manual_changes = { supplier_id: '原供应商' };
+  expect(modified(order)).toBe(true);
+  order.manual_changes = {};
+  const segment = proposalOf(order)!.segments[0];
+  segment.manual_changes = { box_id: '28L' };
+  expect(modified(order)).toBe(true);
+  expect(changeMarker(segment, 'box_id')).toMatchObject({
+    'data-manual-change': 'box_id',
+    title: '人工调整 · 箱型原为 28L',
+  });
+  expect(changeMarker(segment, 'unit_price')).toEqual({});
+  segment.manual_changes = { unit_price: '123.45' };
+  expect(changeMarker(segment, 'unit_price')).toMatchObject({
+    title: '人工调整 · 当前箱型合同单价 123.45',
+  });
+  segment.manual_changes = {};
+  expect(modified(order)).toBe(false);
+});
+
+it('按可见明细重建箱组，排序后相同温区仍合并且保留原行标识', () => {
+  const rows = [
+    { unit_id: 'B', index: 4 },
+    { unit_id: 'A', index: 2 },
+    { unit_id: 'B', index: 3 },
+  ];
+  expect(groupedLines(rows)).toEqual([
+    { row: rows[0], span: 2 },
+    { row: rows[2], span: 0 },
+    { row: rows[1], span: 1 },
+  ]);
+  expect(groupedLines(rows.slice(1))).toEqual([
+    { row: rows[1], span: 1 },
+    { row: rows[2], span: 1 },
+  ]);
 });

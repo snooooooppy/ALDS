@@ -1,4 +1,4 @@
-"""Smoke-test the packaged native worker with an isolated sample database."""
+"""Verify Packvium in the packaged worker with an isolated sample database."""
 
 import json
 import os
@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 from typing import Any
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 
@@ -43,10 +44,31 @@ def main() -> None:
                 "simulations",
                 {"parameters": {"suppliers": call("datasets/suppliers"), "mode": "shadow_3d"}},
             )
-            if not any(
-                p["packing_status"] == "FEASIBLE" for o in results["orders"] for p in o["proposals"]
-            ):
-                raise RuntimeError("no verified native packing result")
+            order = next(
+                (
+                    o
+                    for o in results["orders"]
+                    if any(p["packing_status"] == "FEASIBLE" for p in o["proposals"])
+                ),
+                None,
+            )
+            if order is None:
+                raise RuntimeError("no verified packing result")
+            oid = quote(order["order_id"], safe="")
+            path = f"simulations/{results['simulation_id']}/orders/{oid}"
+            job = call(f"{path}/packing-jobs?revision={order['revision']}", {})
+            url = f"packing-jobs/{job['job_id']}"
+            for _ in range(300):
+                status = call(url)
+                if status["status"] != "RUNNING":
+                    break
+                time.sleep(0.1)
+            if status["status"] != "DONE":
+                raise RuntimeError(f"packing job failed or timed out: {status}")
+            plan = next(p for p in call(f"{url}/plans") if p["bins"])
+            detail = call(f"{url}/plans/{plan['plan_id']}/bins/{plan['bins'][0]['bin_id']}")
+            if detail["engine"] != "Packvium 1.13.0" or not detail["placements"]:
+                raise RuntimeError(f"expected Packvium 1.13.0 placements, got {detail['engine']}")
             call("shutdown", {})
             proc.wait(timeout=15)
         finally:

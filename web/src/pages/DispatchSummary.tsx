@@ -83,11 +83,13 @@ export function DispatchSummary({
                 <small>
                   {!status?.loaded
                     ? '待导入'
-                    : kind === 'quotes'
-                      ? supplierCount + ' 家承运商'
-                      : kind === 'geo'
-                        ? data.box_count + ' 款箱型'
-                        : data.sap_count + ' 个 SAP 码'}
+                    : status.blocked_count
+                      ? `${(status.row_count ?? 0) - status.blocked_count} / ${status.row_count} 条可用`
+                      : kind === 'quotes'
+                        ? supplierCount + ' 家承运商'
+                        : kind === 'geo'
+                          ? data.box_count + ' 款箱型'
+                          : data.sap_count + ' 个 SAP 码'}
                 </small>
               </Link>
             );

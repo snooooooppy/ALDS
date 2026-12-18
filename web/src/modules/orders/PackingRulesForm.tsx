@@ -37,7 +37,8 @@ export function PackingRulesForm({
   const form = Form.useFormInstance();
   return (
     <div className="body">
-      <p>保存后对所有新测算生效。未填写的限制使用默认值。</p>
+      <p>保存后对所有新测算生效。最大层位按产品设置，留空时不额外限制层数。</p>
+      <p>XYZ 和 YXZ 保持直立。仅在包装允许侧放时勾选其他方向。</p>
       <Form.List name="products">
         {(fields, { add, remove }) => (
           <>
@@ -72,7 +73,7 @@ export function PackingRulesForm({
               onClick={() =>
                 add({
                   sap: undefined,
-                  directions: [...rotations],
+                  directions: ['XYZ', 'YXZ'],
                   weight: '',
                   above: '',
                   layers: '',

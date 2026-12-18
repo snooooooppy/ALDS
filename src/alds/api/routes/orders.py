@@ -11,12 +11,15 @@ from fastapi.responses import StreamingResponse
 from alds.adapters.spreadsheets.templates import build_template
 from alds.api.dependencies import get_dataset_service, get_order_session
 from alds.api.schemas.orders import (
+    DimensionItem,
+    DimensionUpdate,
     OrderImportResult,
     OrderListResponse,
     OrderRow,
     OrderRowsUpdate,
 )
 from alds.application.datasets import DatasetService
+from alds.application.dimensions import dimension_items, product_version, update_dimensions
 from alds.application.orders import OrderSession
 from alds.domain import schema
 
@@ -53,7 +56,9 @@ def load_sample_orders(request: Request) -> OrderImportResult:
 @router.delete("/orders/sample", response_model=OrderListResponse)
 def exit_sample(request: Request) -> OrderListResponse:
     request.app.state.workspaces.switch(False)
-    return list_orders(request.app.state.workspaces.original.orders)
+    return list_orders(
+        request.app.state.workspaces.original.orders, request.app.state.workspaces.original.datasets
+    )
 
 
 @router.post("/orders/import", response_model=OrderImportResult)
@@ -67,18 +72,51 @@ async def import_orders(
 
 
 @router.get("/orders", response_model=OrderListResponse)
-def list_orders(session: OrderSession = Depends(get_order_session)) -> OrderListResponse:
-    rows, filename, revision, warnings = session.snapshot()
+def list_orders(
+    session: OrderSession = Depends(get_order_session),
+    service: DatasetService = Depends(get_dataset_service),
+) -> OrderListResponse:
+    rows, filename, revision, warnings, temporary = session.snapshot()
+    products = service.repository.latest("pv")
+    items = dimension_items(rows, temporary, products.rows if products else ())
     return OrderListResponse(
-        rows=_to_models(rows), filename=filename, revision=revision, warnings=warnings
+        rows=_to_models(rows),
+        filename=filename,
+        revision=revision,
+        warnings=warnings,
+        product_version=product_version(products),
+        dimension_items=[DimensionItem.model_validate(item) for item in items],
     )
 
 
 @router.put("/orders", response_model=OrderListResponse)
 def update_orders(
     payload: OrderRowsUpdate,
+    service: DatasetService = Depends(get_dataset_service),
     session: OrderSession = Depends(get_order_session),
 ) -> OrderListResponse:
     rows = [{key: str(value) for key, value in row.model_dump().items()} for row in payload.rows]
     session.replace(rows, payload.revision)
-    return list_orders(session)
+    return list_orders(session, service)
+
+
+@router.put("/orders/dimensions", response_model=OrderListResponse)
+def set_dimensions(
+    request: Request,
+    payload: DimensionUpdate,
+    service: DatasetService = Depends(get_dataset_service),
+    session: OrderSession = Depends(get_order_session),
+) -> OrderListResponse:
+    update_dimensions(
+        session,
+        service.repository,
+        revision=payload.revision,
+        product_version_expected=payload.product_version,
+        sap_code=payload.sap_code,
+        action=payload.action,
+        dimensions=payload.dimensions.model_dump() if payload.dimensions else None,
+        name=payload.name,
+        temperature=payload.temperature,
+        sample=request.state.workspace is not request.app.state.workspaces.original,
+    )
+    return list_orders(session, service)

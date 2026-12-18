@@ -1,8 +1,11 @@
+import { useHeaderFilters } from '@/shared/components/TableFilters';
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { OrderResult, SegmentResult } from '@/services/api';
 import {
   available,
   boxLabel,
+  changeMarker,
+  groupedLines,
   money,
   proposalOf,
   rowsOf,
@@ -76,6 +79,21 @@ export function OrderDetail({
   changeCount: (segment: SegmentResult, count: string) => void;
 }) {
   const segments = new Map(proposalOf(order)?.segments.map((s) => [s.unit_id, s]));
+  const lines = rowsOf(order).map((row, index) => ({
+    ...row,
+    index,
+    segment: segments.get(row.unit_id),
+  }));
+  const table = useHeaderFilters(lines, {
+    sap: (r) => r.sap_code,
+    drug: (r) => r.drug_name,
+    qty: (r) => (r.qty ? Number(r.qty) : null),
+    zone: (r) => r.zone_label || r.segment?.zone_label,
+    box: ({ segment }) =>
+      segment?.box_parts?.length ? segment.box_parts.map((b) => b.box_id) : segment?.box_id,
+    count: (r) => r.segment?.box_count,
+    amount: (r) => (r.segment?.amount == null ? null : Number(r.segment.amount)),
+  });
   return (
     <tr>
       <td colSpan={9} className="order-detail">
@@ -103,41 +121,58 @@ export function OrderDetail({
             })}
             <div className="detail-actions">{actions}</div>
           </div>
+          {table.filtered && (
+            <div className="detail-filter-note">
+              显示 {table.rows.length} / {lines.length} 行，箱数与金额按完整箱组计算。
+              <button type="button" className="plain" onClick={table.clearFilters}>
+                清空明细筛选
+              </button>
+            </div>
+          )}
           <table className="box-detail" aria-label={'箱组明细 ' + order.order_id}>
             <colgroup>
               <col style={{ width: '16%' }} />
               <col />
-              <col style={{ width: 58 }} />
+              <col style={{ width: 84 }} />
               <col style={{ width: '12%' }} />
               <col style={{ width: '19%' }} />
-              <col style={{ width: 86 }} />
+              <col style={{ width: 90 }} />
               <col style={{ width: 'var(--amount)' }} />
             </colgroup>
             <thead>
               <tr>
-                {['SAP 编码', '药品名称', '数量', '温区', '推荐箱型', '箱数', '箱组金额'].map(
-                  (h) => (
-                    <th key={h}>{h}</th>
-                  ),
-                )}
+                <th>{table.header('sap', 'SAP 编码')}</th>
+                <th>{table.header('drug', '药品名称')}</th>
+                <th>{table.header('qty', '数量')}</th>
+                <th>{table.header('zone', '温区')}</th>
+                <th>{table.header('box', '推荐箱型')}</th>
+                <th>{table.header('count', '箱数')}</th>
+                <th>{table.header('amount', '箱组金额')}</th>
               </tr>
             </thead>
             <tbody>
-              {rowsOf(order).map((row, index) => {
-                const s = segments.get(row.unit_id);
-                const span = row.row_span;
+              {groupedLines(table.rows).map(({ row, span }) => {
+                const s = row.segment;
+                const size = row.temporary_dimensions;
                 return (
-                  <tr key={row.unit_id + ':' + index}>
-                    <td className="code">{row.sap_code}</td>
+                  <tr key={row.unit_id + ':' + row.index}>
+                    <td className="code">
+                      {row.sap_code}
+                      {size && (
+                        <small className="temporary-size" title="仅用于本批次，未写入产品主数据">
+                          临时尺寸 {size.length_mm} × {size.width_mm} × {size.height_mm} mm
+                        </small>
+                      )}
+                    </td>
                     <td className="drug-name" title={row.drug_name}>
                       {row.drug_name}
                     </td>
                     <td className="num">
                       <b>{row.qty}</b>
                     </td>
-                    {row.row_start === index + 1 && (
+                    {span > 0 && (
                       <>
-                        <td rowSpan={span}>
+                        <td rowSpan={span} {...changeMarker(s, 'zone_id')}>
                           <span className="temp-dot">{row.zone_label || s?.zone_label || '—'}</span>
                           {s && (
                             <small title="该温区货物总体积占箱组有效容积的比例">
@@ -147,7 +182,7 @@ export function OrderDetail({
                         </td>
                         {s ? (
                           <>
-                            <td rowSpan={span}>
+                            <td rowSpan={span} {...changeMarker(s, 'box_id')}>
                               {s.editable && s.box_options?.length ? (
                                 <select
                                   aria-label="推荐箱型"
@@ -167,7 +202,11 @@ export function OrderDetail({
                                 s.box_id || '待指定'
                               )}
                             </td>
-                            <td className="box-count" rowSpan={span}>
+                            <td
+                              className="box-count"
+                              rowSpan={span}
+                              {...changeMarker(s, 'box_count')}
+                            >
                               {s.editable ? (
                                 <CountInput segment={s} readOnly={readOnly} change={changeCount} />
                               ) : (
@@ -176,7 +215,7 @@ export function OrderDetail({
                             </td>
                             <td className="num" rowSpan={span}>
                               <b>{money(s.amount)}</b>
-                              <small>
+                              <small {...changeMarker(s, 'unit_price')}>
                                 单价{' '}
                                 {s.box_parts?.length
                                   ? s.box_parts.map((p) => money(p.unit_price)).join(' / ')

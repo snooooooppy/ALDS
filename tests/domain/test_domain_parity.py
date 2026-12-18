@@ -1,139 +1,165 @@
-"""关键纯函数的逐输入新旧对照。"""
+"""非装箱规则的回归样本，预期值取自迁移前的 2ce7a18。"""
 
 from __future__ import annotations
 
-import csv
-import sys
-from dataclasses import asdict
-from pathlib import Path
+from decimal import Decimal
 from typing import Any
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
-PROTOTYPE = ROOT / "prototype"
-if str(PROTOTYPE) not in sys.path:
-    sys.path.insert(0, str(PROTOTYPE))
-
-import boxrec as proto_engine  # noqa: E402
-import v5_schema as proto_schema  # noqa: E402
-import volume_sim as proto_packing  # noqa: E402
-
-from alds.domain import engine, packing, schema  # noqa: E402
-
-
-def _read_csv(name: str) -> list[dict[str, str]]:
-    path = PROTOTYPE / "data" / name
-    with path.open(encoding="utf-8-sig", newline="") as handle:
-        return list(csv.DictReader(handle))
-
-
-def _outcome(func: Any, *args: Any) -> tuple[Any, ...]:
-    try:
-        return ("ok", func(*args))
-    except Exception as exc:  # noqa: BLE001 - 对照的是两侧异常文本
-        return ("error", type(exc).__name__, str(exc))
-
-
-@pytest.mark.parametrize("qty", range(1, 31))
-def test_choose_boxes_matches(qty: int) -> None:
-    capacities = {"B_S": 6, "B_M": 12, "B_L": 20}
-
-    old = proto_engine.choose_boxes(qty, capacities, proto_engine.RuleConfig())
-    new = engine.choose_boxes(qty, capacities, engine.RuleConfig())
-
-    assert old == new
-
-
-@pytest.mark.parametrize("qty", [1, 5, 12, 25, 40])
-def test_select_boxes_matches(qty: int) -> None:
-    capacities = {"B1": 5, "B2": 11, "B3": 30}
-
-    old = proto_engine.select_boxes(qty, capacities, proto_engine.RuleConfig())
-    new = engine.select_boxes(qty, capacities, engine.RuleConfig())
-
-    assert old == new
+from alds.domain import engine, packing, schema
 
 
 @pytest.mark.parametrize(
-    "raw",
+    ("raw", "expected"),
     [
-        "2~8℃",
-        "2-8",
-        " 15～25℃ ",
-        "-25~-15℃",
-        "0~30",
-        "-100~-20",
-        "（含温度记录）2~8",
-        "整车温控",
-        "abc",
+        ("2~8℃", "2~8"),
+        ("2-8", "2~8"),
+        (" 15～25℃ ", "15~25"),
+        ("-25~-15℃", None),
+        ("0~30", "0~30"),
+        ("-100~-20", None),
+        ("（含温度记录）2~8", "2~8"),
+        ("整车温控", None),
+        ("abc", None),
     ],
 )
-def test_zone_key_matches(raw: str) -> None:
-    assert _outcome(proto_engine.zone_key_from_raw, raw) == _outcome(engine.zone_key_from_raw, raw)
+def test_zone_key_matches(raw: str, expected: str | None) -> None:
+    assert engine.zone_key_from_raw(raw) == expected
 
 
-@pytest.mark.parametrize("raw", ["北京", "北京市", "苏州市", "苏州", "江苏省", "", "未知城市"])
-def test_norm_city_matches(raw: str) -> None:
+@pytest.mark.parametrize(
+    ("raw", "city", "code"),
+    [
+        ("北京", "北京", None),
+        ("北京市", "北京", None),
+        ("苏州市", "苏州", None),
+        ("苏州", "苏州", None),
+        ("江苏省", None, "PROVINCE_LEVEL_NOT_CITY"),
+        ("", None, "CITY_EMPTY"),
+        ("未知城市", None, "CITY_UNMAPPED"),
+    ],
+)
+def test_norm_city_matches(raw: str, city: str | None, code: str | None) -> None:
     region = {"北京": "北京", "苏州市": "苏州", "苏州": "苏州"}
-
-    old_city, old_issue = proto_engine.norm_city(raw, region)
-    new_city, new_issue = engine.norm_city(raw, region)
-
-    assert old_city == new_city
-    assert (old_issue is None) == (new_issue is None)
-    if old_issue is not None and new_issue is not None:
-        assert asdict(old_issue) == asdict(new_issue)
+    result, issue = engine.norm_city(raw, region)
+    assert result == city
+    if code is None:
+        assert issue is None
+    else:
+        assert (issue.code, issue.severity, issue.raw) == (code, "FATAL", raw)
 
 
-def test_order_key_matches() -> None:
-    rows = [
-        {
-            "方案编号": "P001",
-            "中心编号（如：01， 02）": "01",
-            "收货中心SAP编号": "0010000709",
-        },
-        {
-            "方案编号": "P002",
-            "中心编号（如：01， 02）": "",
-            "收货中心SAP编号": "0010000710",
-        },
-    ]
-
-    for row in rows:
-        assert proto_schema.order_key(row) == schema.order_key(row)
+@pytest.mark.parametrize(
+    ("plan", "center", "sap", "expected"),
+    [
+        ("P001", "01", "0010000709", "P001|01|0010000709"),
+        ("P002", "", "0010000710", "P002||0010000710"),
+    ],
+)
+def test_order_key_matches(plan: str, center: str, sap: str, expected: str) -> None:
+    row = {"方案编号": plan, "中心编号（如：01， 02）": center, "收货中心SAP编号": sap}
+    assert schema.order_key(row) == expected
 
 
-@pytest.mark.parametrize("case", proto_schema.BACKUP_CASES, ids=lambda case: case["id"])
+@pytest.mark.parametrize("case", schema.BACKUP_CASES, ids=lambda case: case["id"])
 def test_split_backup_matches(case: dict[str, Any]) -> None:
+    expected = schema.BackupSplit(
+        case["name_expected"], case["contact_expected"], case["need_review"]
+    )
     for raw in case["raws"]:
-        assert asdict(proto_schema.split_backup(raw)) == asdict(schema.split_backup(raw))
+        assert schema.split_backup(raw) == expected
 
 
-@pytest.mark.parametrize("value", ["0.80", "1", "0.01", "0", "1.1", "-0.1", "abc", "", None, 0.5])
+@pytest.mark.parametrize("value", ["0.80", "1", "0.01", 0.5])
 def test_validate_alpha_matches(value: object) -> None:
-    assert _outcome(proto_schema.validate_alpha, value) == _outcome(schema.validate_alpha, value)
+    assert schema.validate_alpha(value) == str(value)
 
 
-def test_product_volume_index_matches() -> None:
-    rows = _read_csv("产品体积主数据.csv")
-    old_issues: list[Any] = []
-    new_issues: list[Any] = []
+@pytest.mark.parametrize("value", ["0", "1.1", "-0.1", "abc", "", None])
+def test_invalid_alpha_message_matches(value: object) -> None:
+    if value in ("", None):
+        message = "不能为空（取值 0<α≤1，默认 0.80）"
+    elif value == "abc":
+        message = "必须是数字：abc"
+    else:
+        message = f"超出范围（0<α≤1）：{value}"
+    with pytest.raises(ValueError) as exc:
+        schema.validate_alpha(value)
+    assert str(exc.value) == "箱型容积折减系数 α " + message
 
-    old = proto_packing.build_product_volume_index(rows, old_issues)
-    new = packing.build_product_volume_index(rows, new_issues)
 
-    assert old == new
-    assert [asdict(issue) for issue in old_issues] == [asdict(issue) for issue in new_issues]
+@pytest.mark.parametrize(
+    ("length", "width", "height", "calculated", "override"),
+    [
+        (100, 80, 60, "0.4800", None),
+        (150, 100, 80, "1.2000", None),
+        (90, 70, 50, "0.3150", None),
+        (200, 150, 100, "3.0000", None),
+        (120, 90, 70, "0.7560", None),
+        (180, 120, 90, "1.9440", None),
+        (250, 180, 120, "5.4000", None),
+        (110, 85, 65, "0.6078", "0.6500"),
+    ],
+)
+def test_product_volume_index_matches(
+    length: int, width: int, height: int, calculated: str, override: str | None
+) -> None:
+    row = {
+        "sap_code": "A",
+        "dim_unit": "mm",
+        "length_mm": str(length),
+        "width_mm": str(width),
+        "height_mm": str(height),
+        "volume_l_per_unit": override or calculated,
+        "volume_source": "manual" if override else "calc",
+        "override_reason": "含内置蓄冷片" if override else "",
+    }
+    issues: list[engine.Issue] = []
+    result = packing.build_product_volume_index([row], issues)["A"]
+    assert result["dim_volume_l_calc"] == Decimal(calculated)
+    assert result["v"] == Decimal(override or calculated)
+    assert result["volume_source"] == row["volume_source"]
+    assert result["override_reason"] == row["override_reason"]
+    assert not issues
 
 
 def test_box_geo_index_matches() -> None:
-    rows = _read_csv("箱型几何规格.csv")
-    old_issues: list[Any] = []
-    new_issues: list[Any] = []
-
-    old = proto_packing.build_box_geo_index(rows, old_issues)
-    new = packing.build_box_geo_index(rows, new_issues)
-
-    assert old == new
-    assert [asdict(issue) for issue in old_issues] == [asdict(issue) for issue in new_issues]
+    # 同名箱型在不同供应商下分别保留系数及其确认状态。
+    specs = {
+        28: (304, "22.48"),
+        56: (383, "44.95"),
+        70: (412, "55.95"),
+        97: (459, "77.36"),
+        130: (507, "104.26"),
+        290: (662, "232.09"),
+    }
+    rows = []
+    expected = {}
+    for supplier, volumes in [
+        ("S1", [28, 56, 70, 97, 130, 290]),
+        ("S2", [28, 56, 70, 130]),
+        ("S3", [56, 97, 130, 290]),
+    ]:
+        for volume in volumes:
+            size, usable = specs[volume]
+            confirmed = (supplier, volume) != ("S2", 130)
+            box = f"BX{volume}"
+            rows.append(
+                {
+                    "supplier_id": supplier,
+                    "box_id": box,
+                    "nominal_volume_l": str(volume),
+                    "inner_l_mm": str(size),
+                    "inner_w_mm": str(size),
+                    "inner_h_mm": str(size),
+                    "volume_threshold_factor": "0.80" if confirmed else "",
+                    "effective_volume_l": usable if confirmed else "",
+                }
+            )
+            expected[supplier, box] = Decimal(usable) if confirmed else None
+    issues: list[engine.Issue] = []
+    index = packing.build_box_geo_index(rows, issues)
+    assert {key: spec["usable_volume_l"] for key, spec in index.items()} == expected
+    assert not index["S2", "BX130"]["volume_check_ok"]
+    assert [(i.row, i.code, i.severity) for i in issues] == [(11, "ALPHA_UNCONFIRMED", "WARN")]

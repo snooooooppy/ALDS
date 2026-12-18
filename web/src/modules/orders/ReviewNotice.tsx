@@ -14,6 +14,8 @@ export function ReviewNotice({
   retry,
   missing,
   download,
+  dimensionLabel,
+  onDimensions,
 }: {
   issues: Issue[];
   rows: Draft[];
@@ -24,6 +26,8 @@ export function ReviewNotice({
   retry: () => void;
   missing: string[];
   download?: () => void;
+  dimensionLabel?: string;
+  onDimensions: () => void;
 }) {
   const [limit, setLimit] = useState(1);
   const count = new Set(issues.map((i) => orderKey(rows[i.index]))).size;
@@ -53,6 +57,11 @@ export function ReviewNotice({
               </button>
             )}
           </>
+        )}
+        {dimensionLabel && (
+          <button type="button" className="plain" disabled={busy} onClick={onDimensions}>
+            {dimensionLabel}
+          </button>
         )}
         {download && (
           <button

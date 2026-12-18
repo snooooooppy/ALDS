@@ -51,6 +51,7 @@ def list_datasets(
                 required=status.required,
                 loaded=status.loaded,
                 row_count=status.row_count,
+                blocked_count=status.blocked_count,
                 updated_at=status.updated_at,
                 source=status.source,
             )
@@ -243,24 +244,42 @@ def master_center(
     )
 
 
+@router.get("/master/logs")
+def master_logs(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    service: DatasetService = Depends(get_dataset_service),
+) -> dict[str, object]:
+    return service.repository.change_log(limit, offset)
+
+
 @router.put("/master")
 def save_center(
     request: Request,
     revision: str = Body(...),
     data: center.Tables | None = Body(None),
+    imported_keys: dict[str, list[str]] | None = Body(None),
     settings: CalculationSettings | None = Body(None),
     orders: OrderSession = Depends(get_order_session),
     service: DatasetService = Depends(get_dataset_service),
 ) -> dict[str, object]:
-    center.save(
+    if (
+        settings
+        and not service.repository.calculation_settings()
+        and settings == CalculationSettings()
+        and data is not None
+    ):
+        settings = None
+    if center.save(
         service.repository,
         revision,
         data,
         orders.rows(),
         request.state.workspace is not request.app.state.workspaces.original,
         settings.model_dump(mode="json") if settings else None,
-    )
-    service.invalidate()
+        imported_keys,
+    ):
+        service.invalidate()
     return master_center(request, service)
 
 
@@ -274,18 +293,8 @@ def center_template(
     tab: center.Tab, service: DatasetService = Depends(get_dataset_service)
 ) -> Response:
     labels = center.COLUMNS[tab]
-    fields = {
-        (
-            "label"
-            if k == "temperature" and tab == "zones"
-            else "price"
-            if k == "unit_price"
-            else k
-        ): v
-        for k, v in labels.items()
-    }
     return Response(
-        build_template("基础主数据", list(fields), fields, temperatures=service.temperatures()),
+        build_template("基础主数据", list(labels), labels, temperatures=service.temperatures()),
         media_type=_XLSX,
         headers={"Content-Disposition": f"attachment; filename=ALDS-{tab}.xlsx"},
     )
