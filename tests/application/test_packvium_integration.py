@@ -290,7 +290,7 @@ def test_free_turns_cannot_discard_a_manually_billed_carton() -> None:
     assert {box["box_type"] for box in fixed["bins"]} == {"A", "B"}
 
 
-def test_packvium_sees_the_whole_catalog_and_assigns_order_lines_once() -> None:
+def test_single_carton_failure_keeps_whole_catalog_for_multi_carton_search() -> None:
     """Splitting the two A items leaves 60 mm of height, too little for B or C."""
     from unittest.mock import patch
 
@@ -313,7 +313,13 @@ def test_packvium_sees_the_whole_catalog_and_assigns_order_lines_once() -> None:
     )
     with patch.object(Packer, "pack", autospec=True, side_effect=Packer.pack) as native:
         result = solve(req)
-    native.assert_called_once()
+    # Only the large carton passes the volume screen. Its geometry fails,
+    # so both sizes must still be available to the multi-carton search.
+    single_trials = native.call_args_list[:-1]
+    assert single_trials
+    for call in single_trials:
+        assert call.args[0].config.max_containers == 1
+        assert [b.id for b in call.args[2]] == ["large"]
     packer, products, catalog = native.call_args.args
     assert packer.config.max_containers == 5
     assert packer.config.objective == "lowest_cost"
@@ -402,11 +408,16 @@ def test_packvium_can_open_a_second_carton_for_a_uniform_stack_limit() -> None:
 
 
 @pytest.mark.parametrize(
-    ("strategy", "expected"),
-    [("cost", ["small", "small"]), ("balanced", ["small", "small"]), ("boxes", ["large"])],
+    ("strategy", "compare", "expected"),
+    [
+        ("cost", False, ["large"]),
+        ("cost", True, ["small", "small"]),
+        ("balanced", False, ["small", "small"]),
+        ("boxes", False, ["large"]),
+    ],
 )
-def test_mixed_order_can_trade_one_expensive_carton_for_two_cheaper_ones(
-    strategy: str, expected: list[str]
+def test_mixed_order_compares_two_cheaper_cartons_only_under_the_selected_policy(
+    strategy: str, compare: bool, expected: list[str]
 ) -> None:
     items = [
         dict(line=sap, sap_code=sap, size=(10000,) * 3, qty=4, rotations=["XYZ"])
@@ -423,6 +434,7 @@ def test_mixed_order_can_trade_one_expensive_carton_for_two_cheaper_ones(
             alpha="0.8",
             temperature="T",
             strategy=strategy,
+            compare_multi_box_cost=compare,
             max_containers=5,
         )
     )

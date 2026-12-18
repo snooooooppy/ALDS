@@ -1,4 +1,4 @@
-"""Translate a shipment into one Packvium request and verify its result before billing."""
+"""Translate shipment requirements for Packvium and verify the result before billing."""
 
 from collections import Counter
 from collections.abc import Iterator
@@ -15,9 +15,11 @@ from alds.domain.packing3d.geometry import (
     Size,
     balance,
     box_requires_weight,
+    fits,
     load_ok,
     mass_center,
     metrics,
+    oriented,
     placement_profile,
     validate,
     within_offset,
@@ -87,7 +89,9 @@ def problem(
     )
     if rates is not None:
         request.update(
-            max_containers=ctx["cfg"].max_boxes_per_order, strategy=ctx.get("strategy", "boxes")
+            max_containers=ctx["cfg"].max_boxes_per_order,
+            strategy=ctx.get("strategy", "boxes"),
+            compare_multi_box_cost=ctx.get("compare_multi_box_cost", False),
         )
     return request
 
@@ -100,8 +104,71 @@ class _UnbalancedCarton(NamedTuple):
     box_type: str
 
 
+def _single_candidates(req: Row) -> list[Row]:
+    """Necessary conditions for one carton. Never reduce multi-carton stock."""
+    items = req["items"]
+    alpha = Decimal(req["alpha"])
+    volume = sum(prod(i["size"]) * i["qty"] for i in items)
+    weight = sum((i.get("weight_g") or 0) * i["qty"] for i in items)
+    unweighed = any(not i.get("weight_g") for i in items)
+    counts: Counter[str] = Counter()
+    for i in items:
+        counts[i["sap_code"]] += i["qty"]
+
+    def eligible(box: Row) -> bool:
+        size, rule = box["size"], box["rule"]
+        # problem() has already deducted the reserved top clearance.
+        if volume > alpha * prod(size) or (unweighed and box_requires_weight(rule)):
+            return False
+        if rule.get("max_payload_g") is not None and weight > rule["max_payload_g"]:
+            return False
+        if any(n is not None and counts[sap] > n for sap, n in box["limits"].items()):
+            return False
+        return all(any(fits(oriented(i["size"], r), size) for r in i["rotations"]) for i in items)
+
+    return sorted(
+        filter(eligible, req["bins"]),
+        key=lambda b: (b.get("cost_minor", 0), prod(b["size"]), b["box_type"]),
+    )
+
+
 def solve(req: Row, seconds: float = 2) -> Row:
     deadline = monotonic() + seconds
+    if not req or not req["bins"] or not req["items"]:
+        return failure("INVALID_INPUT", "箱型、尺寸或货物缺失")
+    if sum(i["qty"] for i in req["items"]) > PACKING_ITEM_LIMIT:
+        return failure("UNKNOWN", f"单温区超过 {PACKING_ITEM_LIMIT} 件")
+    if req.get("strategy") != "cost" or "max_containers" not in req:
+        return _solve_catalog(req, deadline)
+
+    candidates = _single_candidates(req)
+    for index, box in enumerate(candidates):
+        # Share one worker deadline and leave a turn for the full catalog.
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            break
+        budget = remaining / (len(candidates) - index + 1)
+        single = _solve_once(dict(req, bins=[box], max_containers=1), budget)
+        if isinstance(single, _UnbalancedCarton) or single["status"] != "FEASIBLE":
+            continue
+        if not req.get("compare_multi_box_cost") or req["max_containers"] == 1:
+            return single
+        costs = {b["box_type"]: b.get("cost_minor", 0) for b in req["bins"]}
+        single_price = costs[box["box_type"]]
+        if 2 * min(costs.values()) >= single_price or monotonic() >= deadline:
+            return single
+        other = _solve_catalog(req, deadline)
+        if (
+            other["status"] == "FEASIBLE"
+            and sum(costs[b["box_type"]] for b in other["bins"]) < single_price
+        ):
+            return other
+        return single
+    return _solve_catalog(req, deadline)
+
+
+def _solve_catalog(req: Row, deadline: float) -> Row:
+    seconds = deadline - monotonic()
     while True:
         result = _solve_once(req, seconds)
         if not isinstance(result, _UnbalancedCarton):
@@ -119,13 +186,8 @@ def solve(req: Row, seconds: float = 2) -> Row:
 
 
 def _solve_once(req: Row, seconds: float) -> Row | _UnbalancedCarton:
-    if not req or not req["bins"] or not req["items"]:
-        return failure("INVALID_INPUT", "箱型、尺寸或货物缺失")
     items = req["items"]
     alpha = Decimal(req["alpha"])
-    count = sum(x["qty"] for x in items)
-    if count > PACKING_ITEM_LIMIT:
-        return failure("UNKNOWN", f"单温区超过 {PACKING_ITEM_LIMIT} 件")
     fixed = "max_containers" not in req
     maximum = req.get("max_containers", len(req["bins"]))
     catalog = {b["box_type"]: b for b in req["bins"]}
@@ -140,7 +202,7 @@ def _solve_once(req: Row, seconds: float) -> Row | _UnbalancedCarton:
     ):
         return failure("INVALID_INPUT", "启用重量约束后必须提供同箱所有货物的单件重量")
 
-    if fixed and count < maximum:
+    if fixed and sum(i["qty"] for i in items) < maximum:
         return failure("INFEASIBLE", "货物件数少于指定箱数")
     boxes = [dict(b, quantity=stock[bid]) for bid, b in catalog.items()]
     status, packed = pack_containers(

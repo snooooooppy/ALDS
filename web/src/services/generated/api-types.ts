@@ -899,6 +899,12 @@ export interface components {
              */
             alpha: number | string;
             /**
+             * Compare Multi Box Cost
+             * @description 成本优先时，允许用更便宜的多箱方案替代可行单箱
+             * @default false
+             */
+            compare_multi_box_cost: boolean;
+            /**
              * Mode
              * @default enforce_3d
              * @enum {string}
@@ -1990,6 +1996,12 @@ export interface components {
              */
             alpha: number | string;
             /**
+             * Compare Multi Box Cost
+             * @description 成本优先时，允许用更便宜的多箱方案替代可行单箱
+             * @default false
+             */
+            compare_multi_box_cost: boolean;
+            /**
              * Default Origin City
              * @default 苏州
              */
@@ -2018,6 +2030,12 @@ export interface components {
              */
             alpha: number | string;
             /**
+             * Compare Multi Box Cost
+             * @description 成本优先时，允许用更便宜的多箱方案替代可行单箱
+             * @default false
+             */
+            compare_multi_box_cost: boolean;
+            /**
              * Default Origin City
              * @default 苏州
              */
@@ -2045,6 +2063,12 @@ export interface components {
              * @default 0.80
              */
             alpha: string;
+            /**
+             * Compare Multi Box Cost
+             * @description 成本优先时，允许用更便宜的多箱方案替代可行单箱
+             * @default false
+             */
+            compare_multi_box_cost: boolean;
             /**
              * Default Origin City
              * @default 苏州

@@ -270,7 +270,11 @@ def run_scope(
         recommended = (
             min(
                 eligible,
-                key=lambda proposal: proposal_key(proposal, strategy),
+                key=lambda proposal: proposal_key(
+                    proposal,
+                    strategy,
+                    compare_multi_box_cost=ctx.get("compare_multi_box_cost", False),
+                ),
             )["supplier_id"]
             if eligible
             else None

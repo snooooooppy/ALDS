@@ -1,4 +1,4 @@
-import { Form, Select, InputNumber, type FormInstance } from 'antd';
+import { Checkbox, Form, Select, InputNumber, type FormInstance } from 'antd';
 import type { CalculationSettings } from '@/services/api';
 import { PackingRulesForm } from '@/modules/orders/PackingRulesForm';
 import type { SettingsDraft } from '@/modules/orders/packingRules';
@@ -25,6 +25,8 @@ export function CalculationForm({
   const mode = Form.useWatch('mode', form) ?? initial.mode;
   const strategy: CalculationSettings['strategy'] =
     Form.useWatch('strategy', form) ?? initial.strategy;
+  const compareMultiBox =
+    Form.useWatch('compare_multi_box_cost', form) ?? initial.compare_multi_box_cost;
   return (
     <Form
       className="mc-calculation"
@@ -69,7 +71,19 @@ export function CalculationForm({
         </Form.Item>
       </div>
       <div>
-        <p className="hint">{strategies[strategy].hint}</p>
+        <Form.Item
+          name="compare_multi_box_cost"
+          valuePropName="checked"
+          hidden={strategy !== 'cost'}
+          style={{ marginBottom: 0 }}
+        >
+          <Checkbox>允许多箱比价</Checkbox>
+        </Form.Item>
+        <p className="hint">
+          {strategy === 'cost' && compareMultiBox
+            ? strategies.cost.multiBoxHint
+            : strategies[strategy].hint}
+        </p>
         <p className="hint">
           所有模式均由 Packvium 按三维规则自动选箱。
           {mode === 'enforce_3d'

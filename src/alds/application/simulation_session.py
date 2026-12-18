@@ -21,6 +21,7 @@ class SimulationParametersView:
     mode: str
     strategy: str
     rules: dict[str, Any]
+    compare_multi_box_cost: bool = False
 
     def payload(self) -> dict[str, Any]:
         return {
@@ -29,6 +30,7 @@ class SimulationParametersView:
             "alpha": self.alpha,
             "mode": self.mode,
             "strategy": self.strategy,
+            "compare_multi_box_cost": self.compare_multi_box_cost,
             "rules": self.rules,
         }
 

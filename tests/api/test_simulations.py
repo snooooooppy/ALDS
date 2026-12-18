@@ -858,17 +858,22 @@ def test_selection_strategies_choose_different_boxes_and_keep_freight(client: Te
         ],
     )
     for mode in ("scalar", "preview_3d", "shadow_3d", "enforce_3d"):
-        for strategy, bid, n, price in [
-            ("boxes", "B3", 1, "380.00"),
-            ("cost", "B1", 2, "180.00"),
-            ("balanced", "B2", 1, "200.00"),
+        for strategy, compare, bid, n, price in [
+            ("boxes", False, "B3", 1, "380.00"),
+            ("cost", False, "B2", 1, "200.00"),
+            ("cost", True, "B1", 2, "180.00"),
+            ("balanced", False, "B2", 1, "200.00"),
         ]:
             params = {"suppliers": ["S1"], "mode": mode, "strategy": strategy}
+            if compare:
+                params["compare_multi_box_cost"] = True
             response = client.post("/api/v1/simulations", json={"parameters": params})
             assert response.is_success, response.text
             sim = response.json()
             base = "/api/v1/simulations/" + sim["simulation_id"]
-            assert client.get(base).json()["parameters"]["strategy"] == strategy
+            saved = client.get(base).json()["parameters"]
+            assert saved["strategy"] == strategy
+            assert saved["compare_multi_box_cost"] is compare
             order = sim["orders"][0]
             proposal = order["proposals"][0]
             segment = proposal["segments"][0]
@@ -886,6 +891,34 @@ def test_selection_strategies_choose_different_boxes_and_keep_freight(client: Te
         ).status_code
         == 422
     )
+
+
+def test_cost_preserves_single_carton_across_suppliers_until_comparison_enabled(
+    client: TestClient,
+) -> None:
+    _seed_all(client)
+    _replace_master(
+        client,
+        quotes=[
+            ["S1", "苏州", "北京", "2-8℃", "B2", "200", "24"],
+            ["S2", "苏州", "北京", "2-8℃", "B1", "90", "24"],
+        ],
+    )
+    for compare, supplier, price in [(False, "S1", "200.00"), (True, "S2", "180.00")]:
+        params = dict(suppliers=["S1", "S2"], strategy="cost", compare_multi_box_cost=compare)
+        result = (
+            client.post("/api/v1/simulations", json={"parameters": params})
+            .raise_for_status()
+            .json()
+        )
+        order = result["orders"][0]
+        assert order["selected_supplier_id"] == supplier
+        assert order["current_amount"] == price
+        assert {p["supplier_id"]: p["segments"][0]["box_count"] for p in order["proposals"]} == {
+            "S1": 1,
+            "S2": 2,
+        }
+        assert result["orders"][1]["selected_supplier_id"] == "S2"
 
 
 def test_balanced_can_prefer_higher_freight_with_better_utilization(client: TestClient) -> None:
@@ -984,9 +1017,11 @@ def test_master_calculation_settings_survive_restart_and_isolate_sample(tmp_path
         _seed_all(client)
         initial = client.get(url).json()
         assert initial["settings"]["alpha"] == "0.80"
+        assert initial["settings"]["compare_multi_box_cost"] is False
         settings = {
             "alpha": "0.65",
             "strategy": "cost",
+            "compare_multi_box_cost": True,
             "mode": "enforce_3d",
             "rules": {
                 "products": {"SAP1": {"rotations": ["XYZ"], "max_layers": 2}},
@@ -1013,5 +1048,6 @@ def test_master_calculation_settings_survive_restart_and_isolate_sample(tmp_path
         _seed_all(client)
         parameters = _create(client)["parameters"]
         assert parameters["alpha"] == "0.65"
+        assert parameters["compare_multi_box_cost"] is True
         assert parameters["rules"]["products"]["SAP1"]["rotations"] == ["XYZ"]
         assert parameters["rules"]["boxes"][0]["reserved_height_mm"] == 5

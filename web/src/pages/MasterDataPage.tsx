@@ -205,6 +205,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
         settings = {
           alpha: values.alpha,
           strategy: values.strategy,
+          compare_multi_box_cost: values.compare_multi_box_cost,
           mode: values.mode,
           rules: buildRules(values),
         };

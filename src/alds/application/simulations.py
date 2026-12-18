@@ -102,9 +102,17 @@ class SimulationService:
         )
         mode = parameters.get("mode", "enforce_3d")
         strategy = parameters.get("strategy", "boxes")
+        compare_multi_box_cost = parameters.get("compare_multi_box_cost", False)
         rules = parameters.get("rules", {})
         cfg = replace(cfg, volume_sim_mode=mode)
-        ctx.update(cfg=cfg, worker=self.worker, mode=mode, strategy=strategy, rules=rules)
+        ctx.update(
+            cfg=cfg,
+            worker=self.worker,
+            mode=mode,
+            strategy=strategy,
+            rules=rules,
+            compare_multi_box_cost=compare_multi_box_cost,
+        )
         # Rules may reference pending rows. Only their own tickets need maintenance.
         saps = {p["sap_code"] for p in datasets["pv"].rows}
         specs = {master.business_key("geo", b) for b in datasets["geo"].rows}
@@ -219,6 +227,7 @@ class SimulationService:
                 alpha=ctx["alpha"],
                 mode=mode,
                 strategy=strategy,
+                compare_multi_box_cost=compare_multi_box_cost,
                 rules=rules,
             ),
             raw_orders=raw_orders,

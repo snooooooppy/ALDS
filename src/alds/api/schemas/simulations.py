@@ -76,6 +76,9 @@ class PackingRules(ApiModel):
 
 class CalculationSettings(ApiModel):
     strategy: Strategy = "boxes"
+    compare_multi_box_cost: bool = Field(
+        default=False, description="成本优先时，允许用更便宜的多箱方案替代可行单箱"
+    )
     mode: Literal["scalar", "preview_3d", "shadow_3d", "enforce_3d"] = "enforce_3d"
     rules: PackingRules = Field(default_factory=PackingRules)
     alpha: Decimal = Field(default=Decimal("0.80"), gt=0, le=1)

@@ -498,6 +498,12 @@
             "default": "0.80",
             "title": "Alpha"
           },
+          "compare_multi_box_cost": {
+            "default": false,
+            "description": "成本优先时，允许用更便宜的多箱方案替代可行单箱",
+            "title": "Compare Multi Box Cost",
+            "type": "boolean"
+          },
           "mode": {
             "default": "enforce_3d",
             "enum": [
@@ -2998,6 +3004,12 @@
             "default": "0.80",
             "title": "Alpha"
           },
+          "compare_multi_box_cost": {
+            "default": false,
+            "description": "成本优先时，允许用更便宜的多箱方案替代可行单箱",
+            "title": "Compare Multi Box Cost",
+            "type": "boolean"
+          },
           "default_origin_city": {
             "default": "苏州",
             "maxLength": 128,
@@ -3063,6 +3075,12 @@
             "default": "0.80",
             "title": "Alpha"
           },
+          "compare_multi_box_cost": {
+            "default": false,
+            "description": "成本优先时，允许用更便宜的多箱方案替代可行单箱",
+            "title": "Compare Multi Box Cost",
+            "type": "boolean"
+          },
           "default_origin_city": {
             "default": "苏州",
             "maxLength": 128,
@@ -3118,6 +3136,12 @@
             "default": "0.80",
             "title": "Alpha",
             "type": "string"
+          },
+          "compare_multi_box_cost": {
+            "default": false,
+            "description": "成本优先时，允许用更便宜的多箱方案替代可行单箱",
+            "title": "Compare Multi Box Cost",
+            "type": "boolean"
           },
           "default_origin_city": {
             "default": "苏州",

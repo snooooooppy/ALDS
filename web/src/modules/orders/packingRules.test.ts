@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { buildRules, type RuleDraft } from './packingRules';
+import type { CalculationSettings } from '@/services/api';
+import { buildRules, settingsDraft, type RuleDraft } from './packingRules';
 
 const product: RuleDraft['products'][number] = {
   sap: ' 001 ',
@@ -9,6 +10,15 @@ const product: RuleDraft['products'][number] = {
   layers: '1',
 };
 const box = { supplier: 'A', box: 'B', zone: '冷藏', payload: '100', height: '', offset: '0' };
+
+it('旧设置默认关闭多箱比价，其他策略也保留已保存的开关', () => {
+  const legacy = { alpha: '0.8', mode: 'enforce_3d', strategy: 'cost' } as CalculationSettings;
+  expect(settingsDraft(legacy).compare_multi_box_cost).toBe(false);
+  for (const strategy of ['boxes', 'cost', 'balanced'] as const) {
+    const draft = settingsDraft({ ...legacy, strategy, compare_multi_box_cost: true });
+    expect(draft.compare_multi_box_cost).toBe(true);
+  }
+});
 
 it('保留编码前导零，区分未设限和零载荷', () => {
   const result = buildRules({ products: [product], boxes: [box] });

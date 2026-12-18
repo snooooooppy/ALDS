@@ -13,6 +13,7 @@
 
 ## 当次订单与测算
 
+- `settings.compare_multi_box_cost` 和测算参数 `parameters.compare_multi_box_cost` 是布尔值，缺省为 `false`。仅在 `strategy=cost` 时生效。关闭时优先采用各温区均为单箱的可行方案，开启时允许更便宜的多箱方案替代单箱。新测算优先使用工作区已保存的设置，回放保留该次测算的参数。
 - `GET /orders`、`PUT /orders` 返回订单版本 `revision`、产品版本 `product_version` 和按物料编码归集的 `dimension_items`。待补项含原始行号、票数、包装单位、单位冲突和临时补录状态。
 - `PUT /orders/dimensions` 携带 `X-ALDS-Workspace`、上述两项版本和 `sap_code`。订单或产品版本过期返回 409。响应结构与 `GET /orders` 一致。
 - `action=temporary` 传入 `dimensions`，其中 `length_mm`、`width_mm`、`height_mm` 为大于零且不超过 100000 的十进制字符串，最多两位小数。`action=clear` 撤销该物料本批次的补录。
