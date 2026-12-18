@@ -666,7 +666,7 @@ test('shows merged groups, switches whole offers and reprices box selections', a
   await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
   await page.getByRole('button', { name: /开始执行测算/ }).click();
   const first = page.locator('#order-block-0');
-  await expect(page.locator('.result-table > thead th')).toHaveCount(9);
+  await expect(page.locator('.result-table > thead th')).toHaveCount(8);
   await expect(page.locator('.cost-strip > div')).toHaveCount(4);
   await page.getByRole('button', { name: '展开全部' }).click();
   await expect(page.locator('#order-block-1 .box-detail')).toBeVisible();
@@ -677,18 +677,20 @@ test('shows merged groups, switches whole offers and reprices box selections', a
   await first.getByRole('button', { name: /展开明细/ }).click();
   await expect(first.locator('.box-detail th')).toHaveText([
     'SAP 编码',
-    '药品名称',
+    '药品名称与温区',
     '数量',
-    '温区',
     '推荐箱型',
     '箱数',
     '箱组金额',
   ]);
-  await expect(first.locator('.box-detail td[rowspan="3"]')).toHaveCount(4);
+  await expect(first.locator('.box-detail td[rowspan="3"]')).toHaveCount(3);
   await expect(first.locator('.order-state')).toHaveText('正常可发');
   await search.fill('P101');
   await first.getByRole('button', { name: /展开明细/ }).click();
-  await first.locator('.offer-strip button').filter({ hasText: '生生物流' }).click();
+  const offers = first.locator('.offer-strip > button');
+  await expect(offers.first()).toContainText('最低');
+  await expect(offers.filter({ hasText: '生生物流' })).toContainText('+¥21.00');
+  await offers.filter({ hasText: '生生物流' }).click();
   await expect(first.getByLabel(/承运供应商/)).toHaveValue('生生物流');
   await expect(first.locator('.order-cost b')).toHaveText('¥300.00');
   await expect(first.locator('.offer-strip [aria-pressed=true]')).toContainText('生生物流');

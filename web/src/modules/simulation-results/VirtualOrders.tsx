@@ -6,7 +6,7 @@ function Spacer({ height }: { height: number }) {
   return height > 0 ? (
     <tbody aria-hidden="true">
       <tr>
-        <td colSpan={9} style={{ height, padding: 0, border: 0 }} />
+        <td colSpan={8} style={{ height, padding: 0, border: 0 }} />
       </tr>
     </tbody>
   ) : null;
@@ -27,7 +27,7 @@ export function VirtualOrders({
   const virtual = useVirtualizer({
     count: orders.length,
     getScrollElement: () => scroll.current,
-    estimateSize: () => 58,
+    estimateSize: () => 71,
     getItemKey,
     overscan: 7,
     // The box editor commits on blur. Keep its DOM node alive while scrolling.

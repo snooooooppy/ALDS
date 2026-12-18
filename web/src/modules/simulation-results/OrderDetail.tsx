@@ -94,17 +94,23 @@ export function OrderDetail({
     count: (r) => r.segment?.box_count,
     amount: (r) => (r.segment?.amount == null ? null : Number(r.segment.amount)),
   });
+  const offers = order.proposals
+    .map((p) => {
+      const selected = p.supplier_id === order.selected_supplier_id;
+      const priced =
+        available(p) || (selected && order.status.manual_released && p.total_amount != null);
+      return { p, selected, price: priced ? Number(p.total_amount) : Infinity };
+    })
+    .sort((a, b) => a.price - b.price);
+  const lowest = offers[0]?.price;
   return (
     <tr>
-      <td colSpan={9} className="order-detail">
+      <td colSpan={8} className="order-detail">
         <div className="detail-body">
           <div className="offer-strip">
-            <b>整票报价</b>
-            {order.proposals.map((p) => {
-              const selected = p.supplier_id === order.selected_supplier_id;
-              const priced =
-                available(p) ||
-                (selected && order.status.manual_released && p.total_amount != null);
+            <b title="比较本次所选承运商的有效报价">整票比价</b>
+            {offers.map(({ p, selected, price }) => {
+              const priced = Number.isFinite(price);
               return (
                 <button
                   key={p.supplier_id}
@@ -113,9 +119,14 @@ export function OrderDetail({
                   disabled={readOnly || !priced}
                   onClick={() => switchTo(p.supplier_id)}
                 >
-                  {p.supplier_name || p.supplier_id}{' '}
-                  <span>{priced ? money(p.total_amount) : '不可用'}</span>
-                  {selected ? ' · 当前' : ''}
+                  {p.supplier_name || p.supplier_id}
+                  <strong>{priced ? money(p.total_amount) : '不可用'}</strong>
+                  {priced &&
+                    (price === lowest ? (
+                      <span className="lowest">最低</span>
+                    ) : (
+                      <span>+{money(String(price - lowest))}</span>
+                    ))}
                 </button>
               );
             })}
@@ -131,23 +142,25 @@ export function OrderDetail({
           )}
           <table className="box-detail" aria-label={'箱组明细 ' + order.order_id}>
             <colgroup>
-              <col style={{ width: '16%' }} />
+              <col style={{ width: 170 }} />
               <col />
-              <col style={{ width: 84 }} />
-              <col style={{ width: '12%' }} />
-              <col style={{ width: '19%' }} />
-              <col style={{ width: 90 }} />
+              <col style={{ width: 88 }} />
+              <col style={{ width: 176 }} />
+              <col style={{ width: 88 }} />
               <col style={{ width: 'var(--amount)' }} />
             </colgroup>
             <thead>
               <tr>
                 <th>{table.header('sap', 'SAP 编码')}</th>
-                <th>{table.header('drug', '药品名称')}</th>
-                <th>{table.header('qty', '数量')}</th>
-                <th>{table.header('zone', '温区')}</th>
+                <th>
+                  <div className="drug-header">
+                    {table.header('drug', '药品名称')}与{table.header('zone', '温区')}
+                  </div>
+                </th>
+                <th className="align-end">{table.header('qty', '数量')}</th>
                 <th>{table.header('box', '推荐箱型')}</th>
-                <th>{table.header('count', '箱数')}</th>
-                <th>{table.header('amount', '箱组金额')}</th>
+                <th className="align-center">{table.header('count', '箱数')}</th>
+                <th className="align-end">{table.header('amount', '箱组金额')}</th>
               </tr>
             </thead>
             <tbody>
@@ -164,72 +177,71 @@ export function OrderDetail({
                         </small>
                       )}
                     </td>
-                    <td className="drug-name" title={row.drug_name}>
-                      {row.drug_name}
+                    <td>
+                      <div className="drug-name">
+                        <b>{row.drug_name}</b>
+                        <span className="temp-dot" {...changeMarker(s, 'zone_id')}>
+                          {row.zone_label || s?.zone_label || '—'}
+                        </span>
+                      </div>
                     </td>
                     <td className="num">
                       <b>{row.qty}</b>
                     </td>
-                    {span > 0 && (
-                      <>
-                        <td rowSpan={span} {...changeMarker(s, 'zone_id')}>
-                          <span className="temp-dot">{row.zone_label || s?.zone_label || '—'}</span>
-                          {s && (
-                            <small title="该温区货物总体积占箱组有效容积的比例">
-                              装载率 {utilizationText(utilization(s))}
-                            </small>
-                          )}
-                        </td>
-                        {s ? (
-                          <>
-                            <td rowSpan={span} {...changeMarker(s, 'box_id')}>
-                              {s.editable && s.box_options?.length ? (
-                                <select
-                                  aria-label="推荐箱型"
-                                  disabled={readOnly}
-                                  value={s.box_id ?? ''}
-                                  onChange={(e) => changeBox(s, e.target.value)}
-                                >
-                                  {s.box_options.map((o) => (
-                                    <option key={o.box_id} value={o.box_id}>
-                                      {o.label || o.box_id}
-                                    </option>
-                                  ))}
-                                </select>
-                              ) : s.box_parts?.length ? (
-                                boxLabel(s)
-                              ) : (
-                                s.box_id || '待指定'
-                              )}
-                            </td>
-                            <td
-                              className="box-count"
-                              rowSpan={span}
-                              {...changeMarker(s, 'box_count')}
-                            >
-                              {s.editable ? (
-                                <CountInput segment={s} readOnly={readOnly} change={changeCount} />
-                              ) : (
-                                s.box_count
-                              )}
-                            </td>
-                            <td className="num" rowSpan={span}>
-                              <b>{money(s.amount)}</b>
-                              <small {...changeMarker(s, 'unit_price')}>
-                                单价{' '}
-                                {s.box_parts?.length
-                                  ? s.box_parts.map((p) => money(p.unit_price)).join(' / ')
-                                  : money(s.unit_price)}
+                    {span > 0 &&
+                      (s ? (
+                        <>
+                          <td rowSpan={span} {...changeMarker(s, 'box_id')}>
+                            {s.editable && s.box_options?.length ? (
+                              <select
+                                aria-label="推荐箱型"
+                                disabled={readOnly}
+                                value={s.box_id ?? ''}
+                                onChange={(e) => changeBox(s, e.target.value)}
+                              >
+                                {s.box_options.map((o) => (
+                                  <option key={o.box_id} value={o.box_id}>
+                                    {o.label || o.box_id}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : s.box_parts?.length ? (
+                              boxLabel(s)
+                            ) : (
+                              s.box_id || '待指定'
+                            )}
+                            {order.rows.length > 1 && (
+                              <small title="该温区货物总体积占箱组有效容积的比例">
+                                装载率 {utilizationText(utilization(s))}
                               </small>
-                            </td>
-                          </>
-                        ) : (
-                          <td colSpan={3} rowSpan={span}>
-                            暂无可用箱型
+                            )}
                           </td>
-                        )}
-                      </>
-                    )}
+                          <td
+                            className="box-count"
+                            rowSpan={span}
+                            {...changeMarker(s, 'box_count')}
+                          >
+                            {s.editable ? (
+                              <CountInput segment={s} readOnly={readOnly} change={changeCount} />
+                            ) : (
+                              s.box_count
+                            )}
+                          </td>
+                          <td className="num" rowSpan={span}>
+                            <b>{money(s.amount)}</b>
+                            <small {...changeMarker(s, 'unit_price')}>
+                              单价{' '}
+                              {s.box_parts?.length
+                                ? s.box_parts.map((p) => money(p.unit_price)).join(' / ')
+                                : money(s.unit_price)}
+                            </small>
+                          </td>
+                        </>
+                      ) : (
+                        <td colSpan={3} rowSpan={span}>
+                          暂无可用箱型
+                        </td>
+                      ))}
                   </tr>
                 );
               })}

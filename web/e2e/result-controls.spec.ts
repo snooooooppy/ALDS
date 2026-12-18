@@ -26,15 +26,21 @@ test('结果表按整票筛选排序，明细按可见行合并，发运范围�
   await choices.getByRole('button', { name: '确定' }).click();
   await expect(page.locator('.packing-filters output')).toHaveText('显示 1 / 50 票');
   await expect(first.getByLabel(/^发运 P122/)).toBeChecked();
+  const selectMatches = page.getByLabel('全选当前筛选结果');
+  await selectMatches.uncheck();
+  await expect(page.locator('.portal-footer')).toContainText('49 / 50');
+  await selectMatches.check();
+  await expect(page.locator('.portal-footer')).toContainText('50 / 50');
   await first.getByRole('button', { name: /展开明细/ }).click();
-  await expect(first.locator('.box-detail td[rowspan="3"]')).toHaveCount(4);
+  await expect(first.locator('.box-detail td[rowspan="3"]')).toHaveCount(3);
+  await expect(first.locator('.drug-name .temp-dot')).toHaveCount(3);
   await first.getByRole('button', { name: '筛选SAP 编码' }).click();
   const drugs = page.getByRole('group', { name: 'SAP 编码筛选选项' });
   await drugs.getByRole('checkbox').first().check();
   await drugs.getByRole('button', { name: '确定' }).click();
-  await expect(first.locator('.box-detail td[rowspan="1"]')).toHaveCount(4);
+  await expect(first.locator('.box-detail td[rowspan="1"]')).toHaveCount(3);
   await first.getByRole('button', { name: '清空明细筛选' }).click();
-  await expect(first.locator('.box-detail td[rowspan="3"]')).toHaveCount(4);
+  await expect(first.locator('.box-detail td[rowspan="3"]')).toHaveCount(3);
   await expect(total).toHaveText(amount);
 });
 

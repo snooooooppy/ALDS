@@ -83,7 +83,8 @@ it('组合筛选采用全量最低价，排序或清空筛选不会重新发起�
     fireEvent.change(screen.getByLabelText('筛选测算结果'), { target: { value: 'premium' } });
     expect(shown()).toEqual(['发运 A']);
     expect(screen.getByText('最低 ¥90.00')).toBeInTheDocument();
-    expect(screen.getByText('装载率 91%')).toBeInTheDocument();
+    expect(screen.getByText('91.0%')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: '装载率' })).toHaveAttribute('value', '0.91');
     fireEvent.change(screen.getByLabelText('装载率大于百分之'), { target: { value: '91' } });
     expect(screen.getByText('显示 0 / 2 票')).toBeInTheDocument();
     fireEvent.click(screen.getByText('清空筛选'));

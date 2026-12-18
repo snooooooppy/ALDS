@@ -1,7 +1,8 @@
 import { useHeaderFilters } from '@/shared/components/TableFilters';
 import { VirtualOrders } from '@/modules/simulation-results/VirtualOrders';
 import { lazy, Suspense } from 'react';
-import { Modal } from 'antd';
+import { Dropdown, Modal } from 'antd';
+import { DownOutlined, MoreOutlined, RightOutlined } from '@ant-design/icons';
 import { PendingOrders } from '@/modules/simulation-results/PendingOrders';
 import { strategies } from '@/modules/simulation-results/strategies';
 
@@ -224,6 +225,15 @@ export function SimulationResultsPage() {
     resetScroll,
   );
   const matches = table.rows;
+  const selectedMatches = matches.filter((o) => includedSet.has(o.order_id)).length;
+  function selectMatches(checked: boolean) {
+    const next = new Set(included);
+    for (const { order_id } of matches) {
+      if (checked) next.add(order_id);
+      else next.delete(order_id);
+    }
+    setIncluded([...next]);
+  }
 
   if (!simulationId) {
     return (
@@ -569,7 +579,7 @@ export function SimulationResultsPage() {
               </button>
             ))}
           </div>
-          <label title="同一票中含两个或以上不同的 SAP 编码">
+          <label className="packing-chip" title="同一票中含两个或以上不同的 SAP 编码">
             <input
               type="checkbox"
               checked={packing.multipleDrugs}
@@ -580,7 +590,7 @@ export function SimulationResultsPage() {
             />
             一票多药
           </label>
-          <label title="按当前方案合计各温区的箱数">
+          <label className="packing-chip" title="按当前方案合计各温区的箱数">
             <input
               type="checkbox"
               checked={packing.multipleBoxes}
@@ -644,30 +654,45 @@ export function SimulationResultsPage() {
         <div className="portal-scroll decision-scroll" ref={scroll}>
           <table className="result-table">
             <colgroup>
-              {[
-                78,
-                '11%',
-                '9%',
-                180,
-                undefined,
-                104,
-                'var(--amount)',
-                'var(--boxes)',
-                'var(--tools)',
-              ].map((width, i) => (
-                <col key={i} style={{ width }} />
-              ))}
+              <col style={{ width: '5%' }} />
+              <col style={{ width: '13.5%' }} />
+              <col style={{ width: '21%' }} />
+              <col style={{ width: '13%' }} />
+              <col style={{ width: '15%' }} />
+              <col style={{ width: '11%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '11.5%' }} />
             </colgroup>
             <thead>
               <tr>
-                <th>{table.header('ship', '发运')}</th>
-                <th>{table.header('supplier', '承运供应商')}</th>
-                <th>{table.header('applicant', '申请人')}</th>
+                <th>
+                  <div className="ship-header">
+                    <input
+                      type="checkbox"
+                      aria-label="全选当前筛选结果"
+                      disabled={readOnly || !matches.length}
+                      checked={matches.length > 0 && selectedMatches === matches.length}
+                      ref={(node) => {
+                        if (node)
+                          node.indeterminate =
+                            selectedMatches > 0 && selectedMatches < matches.length;
+                      }}
+                      onChange={(e) => selectMatches(e.target.checked)}
+                    />
+                    {table.header('ship', null, '发运')}
+                  </div>
+                </th>
                 <th>{table.header('plan', '方案 / 明细')}</th>
-                <th>{table.header('center', '收货中心')}</th>
-                <th>{table.header('status', '状态')}</th>
-                <th>{table.header('amount', '整票金额')}</th>
-                <th>{table.header('boxes', '箱型 / 箱数')}</th>
+                <th>
+                  <div className="receiver-header">
+                    {table.header('center', '收货信息')}
+                    {table.header('applicant', '申请人')}
+                  </div>
+                </th>
+                <th>{table.header('supplier', '承运商')}</th>
+                <th>{table.header('boxes', '箱型 / 装载率')}</th>
+                <th className="align-end">{table.header('amount', '整票金额')}</th>
+                <th className="align-center">{table.header('status', '状态')}</th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -678,6 +703,12 @@ export function SimulationResultsPage() {
                   pending = !!order.draft_id,
                   open = expanded.has(id);
                 const summaryText = boxSummary(proposal?.segments);
+                const loadRate = peakUtilization(proposal?.segments);
+                const best = bestQuotes.get(id);
+                const optimal =
+                  best != null &&
+                  order.current_amount != null &&
+                  Number(order.current_amount) === Number(best);
                 const quantity = order.rows.reduce((n, row) => n + Number(row.qty), 0);
                 const zones = new Set(order.rows.map((r) => r.unit_id)).size;
                 const rejection = warnings[id];
@@ -693,7 +724,7 @@ export function SimulationResultsPage() {
                 const offerOrder = { ...order, proposals: offers };
                 return (
                   <>
-                    <tr>
+                    <tr className={open ? 'order-row expanded' : 'order-row'}>
                       <td>
                         <input
                           aria-label={'发运 ' + id}
@@ -709,33 +740,7 @@ export function SimulationResultsPage() {
                           }
                         />
                       </td>
-                      <td {...changeMarker(order, 'supplier_id')}>
-                        <select
-                          aria-label={'承运供应商 ' + id}
-                          disabled={readOnly}
-                          value={order.selected_supplier_id ?? ''}
-                          onChange={(e) => void switchSupplier(order, e.target.value)}
-                        >
-                          {!order.selected_supplier_id && (
-                            <option value="" disabled>
-                              待指定
-                            </option>
-                          )}
-                          {offers.map((p) => (
-                            <option
-                              key={p.supplier_id}
-                              value={p.supplier_id}
-                              disabled={!available(p)}
-                            >
-                              {p.supplier_name || p.supplier_id}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="applicant" title={order.applicant}>
-                        {order.applicant}
-                      </td>
-                      <td className="code">
+                      <td className="order-plan">
                         <button
                           className="plain expand-order"
                           title={order.plan_no || id}
@@ -743,20 +748,82 @@ export function SimulationResultsPage() {
                           aria-expanded={open}
                           onClick={() => toggle(id)}
                         >
-                          <i aria-hidden="true">▶</i>
+                          <RightOutlined aria-hidden />
                           <span>{order.plan_no || id}</span>
                         </button>
                         <small className="order-qty">
-                          共 {quantity.toLocaleString('zh-CN')} 件 · {order.rows.length} 行
+                          {quantity.toLocaleString('zh-CN')}件 · {order.rows.length}行
                         </small>
                       </td>
-                      <td title={id}>
-                        <b>
-                          {order.center_id} ({order.hospital_name})
-                        </b>
-                        <small>目的城市：{order.hospital_city}</small>
+                      <td className="receiver" title={id}>
+                        <div>
+                          <b>{order.hospital_name}</b> <span>{order.center_id}</span>
+                        </div>
+                        <small>
+                          {order.hospital_city} · 申请人：{order.applicant || '—'}
+                        </small>
+                      </td>
+                      <td {...changeMarker(order, 'supplier_id')}>
+                        <div className="carrier-select">
+                          <select
+                            aria-label={'承运供应商 ' + id}
+                            disabled={readOnly}
+                            value={order.selected_supplier_id ?? ''}
+                            onChange={(e) => void switchSupplier(order, e.target.value)}
+                          >
+                            {!order.selected_supplier_id && (
+                              <option value="" disabled>
+                                待指定
+                              </option>
+                            )}
+                            {offers.map((p) => (
+                              <option
+                                key={p.supplier_id}
+                                value={p.supplier_id}
+                                disabled={!available(p)}
+                              >
+                                {p.supplier_name || p.supplier_id}
+                              </option>
+                            ))}
+                          </select>
+                          <DownOutlined aria-hidden />
+                        </div>
                       </td>
                       <td>
+                        <button
+                          className="plain box-summary"
+                          data-manual-summary={changedBox || undefined}
+                          aria-expanded={open}
+                          title={changedBox ? summaryText + ' · 展开查看人工修改' : summaryText}
+                          aria-label={'查看箱组 ' + id}
+                          onClick={() => toggle(id)}
+                        >
+                          {summaryText}
+                        </button>
+                        <div
+                          className={
+                            'load-rate' + (loadRate != null && loadRate < 0.3 ? ' low' : '')
+                          }
+                          title={'按温区计算，最高装载率 ' + utilizationText(loadRate)}
+                        >
+                          {loadRate != null && (
+                            <progress aria-label="装载率" max={1} value={Math.min(1, loadRate)} />
+                          )}
+                          {zones > 1 && '最高 '}
+                          {loadRate == null ? '—' : (loadRate * 100).toFixed(1) + '%'}
+                        </div>
+                        {zones > 1 && <small>{zones} 个温区 · 分箱发运</small>}
+                      </td>
+                      <td className="order-cost">
+                        <b>{money(order.current_amount)}</b>
+                        <small
+                          className={best != null && !optimal ? 'price-gap' : undefined}
+                          title={'全部供应商的可比整票最低报价 ' + money(best)}
+                        >
+                          {optimal ? '已最优' : '最低 ' + money(best)}
+                        </small>
+                      </td>
+                      <td className="align-center">
                         <span
                           title={warning || proposal?.reasons?.join('；')}
                           className={'order-state' + (anomaly(order) ? ' warning' : '')}
@@ -777,30 +844,6 @@ export function SimulationResultsPage() {
                           <small>已保存</small>
                         ) : null}
                       </td>
-                      <td className="order-cost">
-                        <b>{money(order.current_amount)}</b>
-                        <small title="全部供应商的可比整票最低报价">
-                          最低 {money(bestQuotes.get(id))}
-                        </small>
-                      </td>
-
-                      <td>
-                        <button
-                          className="plain"
-                          data-manual-summary={changedBox || undefined}
-                          aria-expanded={open}
-                          title={changedBox ? summaryText + ' · 展开查看人工修改' : summaryText}
-                          aria-label={'查看箱组 ' + id}
-                          onClick={() => toggle(id)}
-                        >
-                          {summaryText}
-                        </button>
-                        <small title="按温区计算，展示最高的箱组有效容积装载率">
-                          {zones > 1 ? '最高装载率 ' : '装载率 '}
-                          {utilizationText(peakUtilization(proposal?.segments))}
-                        </small>
-                        {zones > 1 && <small>{zones} 个温区 · 分箱发运</small>}
-                      </td>
                       <td className="order-tools">
                         <button
                           disabled={
@@ -818,12 +861,40 @@ export function SimulationResultsPage() {
                         >
                           3D 预览
                         </button>
-                        <button
-                          disabled={readOnly || pending}
-                          onClick={() => setResetTarget(order)}
-                        >
-                          恢复系统推荐
-                        </button>
+                        {modified(order) ? (
+                          <button
+                            className="reset-order"
+                            aria-label="恢复系统推荐"
+                            title="恢复系统推荐"
+                            disabled={readOnly || pending}
+                            onClick={() => setResetTarget(order)}
+                          >
+                            重置
+                          </button>
+                        ) : (
+                          <Dropdown
+                            trigger={['click']}
+                            menu={{
+                              items: [
+                                {
+                                  key: 'detail',
+                                  label: open ? '收起明细' : '展开明细',
+                                  onClick: () => toggle(id),
+                                },
+                                {
+                                  key: 'reset',
+                                  label: '恢复系统推荐',
+                                  disabled: readOnly || pending,
+                                  onClick: () => setResetTarget(order),
+                                },
+                              ],
+                            }}
+                          >
+                            <button className="more-actions" aria-label={'更多操作 ' + id}>
+                              <MoreOutlined />
+                            </button>
+                          </Dropdown>
+                        )}
                       </td>
                     </tr>
                     {open && (
