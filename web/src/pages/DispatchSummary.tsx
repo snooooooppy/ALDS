@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
   ArrowRightOutlined,
@@ -11,73 +12,133 @@ import {
   RightOutlined,
 } from '@ant-design/icons';
 import { reports, reportUrl, type DatasetStatusResponse, type Shipment } from '@/services/api';
-import { LoadingState } from '@/shared/components/AsyncState';
+import { LoadingState, PackingLoader } from '@/shared/components/AsyncState';
 import { DownloadLink } from '@/shared/components/DownloadLink';
 
 const currency = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' });
 const timestamp = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
 
-function RecentBatches() {
-  const [batches, setBatches] = useState<Shipment[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let disposed = false;
-    void reports()
-      .then((data) => {
-        if (!disposed) setBatches(Array.isArray(data) ? data : []);
-      })
-      .catch(() => {
-        if (!disposed) setFailed(true);
-      });
-    return () => {
-      disposed = true;
+function BatchRow({ batch }: { batch: Shipment }) {
+  return (
+    <div className="dispatch-batch">
+      <div className="dispatch-row">
+        <b>
+          {batch.origin}仓 → {batch.destination}
+        </b>
+        <b>{currency.format(Number(batch.cost.current))}</b>
+      </div>
+      <small>
+        {batch.order_ids.length} 票订单 · {batch.boxes.reduce((n, b) => n + b.count, 0)} 箱 ·{' '}
+        {[...new Set(batch.boxes.map((b) => b.supplier))].join('、')}
+      </small>
+      <small>
+        {batch.simulation_id.slice(0, 8)}
+        {batch.committed_at && ' · ' + timestamp.format(new Date(batch.committed_at))}
+      </small>
+      <div className="prep-downloads">
+        <DownloadLink href={reportUrl(batch.simulation_id, 'simulation')}>
+          <DownloadOutlined aria-hidden />
+          模拟结果
+        </DownloadLink>
+        <DownloadLink href={reportUrl(batch.simulation_id, 'appointment')}>
+          <DownloadOutlined aria-hidden />
+          预约单
+        </DownloadLink>
+      </div>
+    </div>
+  );
+}
+
+function RecentBatches({ workspace }: { workspace: string }) {
+  const list = useRef<HTMLDivElement>(null);
+  const firstPage = useRef<HTMLDivElement>(null);
+  const { data, isPending, isError, isFetchingNextPage, hasNextPage, fetchNextPage, refetch } =
+    useInfiniteQuery({
+      queryKey: ['recent-batches', workspace],
+      initialPageParam: null as string | null,
+      queryFn: ({ pageParam, signal }) => reports(pageParam, signal),
+      getNextPageParam: (page) => page.next,
+      retry: false,
+      gcTime: 0,
+      staleTime: Infinity,
+    });
+  const first = data?.pages[0];
+  useLayoutEffect(() => {
+    const viewport = list.current;
+    const page = firstPage.current;
+    if (!viewport || !page) return;
+    const resize = () => {
+      viewport.style.maxHeight = Math.ceil(page.getBoundingClientRect().height) + 'px';
     };
-  }, []);
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(page);
+    return () => observer.disconnect();
+  }, [first]);
+
   return (
     <section className="dispatch-panel prep-recent">
-      <h2>
+      <h2 id="recent-batches">
         <HistoryOutlined aria-hidden /> 近期已确认批次
       </h2>
-      {batches?.map((batch) => (
-        <div className="dispatch-batch" key={batch.simulation_id}>
-          <div className="dispatch-row">
-            <b>
-              {batch.origin}仓 → {batch.destination}
-            </b>
-            <b>{currency.format(Number(batch.cost.current))}</b>
-          </div>
-          <small>
-            {batch.order_ids.length} 票订单 · {batch.boxes.reduce((n, b) => n + b.count, 0)} 箱 ·{' '}
-            {[...new Set(batch.boxes.map((b) => b.supplier))].join('、')}
-          </small>
-          <small>
-            {batch.simulation_id.slice(0, 8)}
-            {batch.committed_at && ' · ' + timestamp.format(new Date(batch.committed_at))}
-          </small>
-          <div className="prep-downloads">
-            <DownloadLink href={reportUrl(batch.simulation_id, 'simulation')}>
-              <DownloadOutlined aria-hidden />
-              模拟结果
-            </DownloadLink>
-            <DownloadLink href={reportUrl(batch.simulation_id, 'appointment')}>
-              <DownloadOutlined aria-hidden />
-              预约单
-            </DownloadLink>
-          </div>
-        </div>
-      ))}
-      {failed ? (
-        <p role="alert">部分批次无法读取，请检查本地服务或刷新页面。</p>
-      ) : !batches ? (
+      {isPending ? (
         <LoadingState label="正在读取已确认批次…" />
+      ) : !data ? (
+        <button className="plain" onClick={() => void refetch()}>
+          批次读取失败，点击重试
+        </button>
+      ) : !first?.batches.length ? (
+        <div className="prep-empty">
+          <InboxOutlined aria-hidden />
+          <b>暂无已确认批次</b>
+          <p>确认发运方案后，可在这里下载模拟结果和预约单。</p>
+        </div>
       ) : (
-        !batches.length && (
-          <div className="prep-empty">
-            <InboxOutlined aria-hidden />
-            <b>暂无已确认批次</b>
-            <p>确认发运方案后，可在这里下载模拟结果和预约单。</p>
-          </div>
-        )
+        <div
+          className="batch-scroll"
+          ref={list}
+          role="region"
+          aria-labelledby="recent-batches"
+          tabIndex={0}
+          onScroll={({ currentTarget: el }) => {
+            if (
+              hasNextPage &&
+              !isFetchingNextPage &&
+              !isError &&
+              el.scrollTop > 0 &&
+              el.scrollHeight - el.scrollTop - el.clientHeight < 32
+            ) {
+              void fetchNextPage({ cancelRefetch: false });
+            }
+          }}
+        >
+          {data.pages.map((page, index) => (
+            <div
+              className="batch-page"
+              key={page.batches[0]?.simulation_id ?? 'empty'}
+              ref={index === 0 ? firstPage : undefined}
+            >
+              {page.batches.map((batch) => (
+                <BatchRow key={batch.simulation_id} batch={batch} />
+              ))}
+            </div>
+          ))}
+          {hasNextPage && (
+            <button
+              className="plain batch-more"
+              disabled={isFetchingNextPage}
+              onClick={() => void fetchNextPage({ cancelRefetch: false })}
+            >
+              {isFetchingNextPage ? (
+                <PackingLoader label="正在读取更早批次…" />
+              ) : isError ? (
+                '读取失败，点击重试'
+              ) : (
+                '加载更早批次'
+              )}
+            </button>
+          )}
+        </div>
       )}
     </section>
   );
@@ -128,7 +189,7 @@ export function DispatchSummary({ data }: { data: DatasetStatusResponse }) {
           })}
         </div>
       </section>
-      <RecentBatches />
+      <RecentBatches workspace={data.workspace_id} />
     </aside>
   );
 }

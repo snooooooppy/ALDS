@@ -265,7 +265,14 @@ export function shipment(sid: string, orders: OrderResult[], confirm = false) {
     timeoutMs: LONG_TIMEOUT_MS,
   });
 }
-export const reports = () => request<Shipment[]>(API_PREFIX + '/reports');
+export async function reports(before: string | null, signal: AbortSignal) {
+  const query = before ? '?before=' + encodeURIComponent(before) : '';
+  const { data, headers } = await request<{ data: Shipment[]; headers: Headers }>(
+    API_PREFIX + '/reports' + query,
+    { signal, responseType: 'jsonWithHeaders' },
+  );
+  return { batches: data, next: headers.get('X-Reports-Before') };
+}
 export const reportUrl = (sid: string, kind: 'appointment' | 'simulation') =>
   API_PREFIX + '/reports/' + sid + '/' + kind;
 export const restoreRecommendation = (sid: string, o: OrderResult) =>

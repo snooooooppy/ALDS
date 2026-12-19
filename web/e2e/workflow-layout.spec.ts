@@ -1,0 +1,45 @@
+import { expect, test, type Page } from '@playwright/test';
+import { runSample } from './runSample';
+
+async function checkLayout(page: Page) {
+  const footer = page.locator('.portal-footer');
+  const sheet = page.locator('.portal-sheet');
+  const table = page.locator('.review-grid, .decision-scroll');
+  await expect(footer.getByRole('button').last()).toBeInViewport({ ratio: 1 });
+  await expect(table).toBeInViewport({ ratio: 1 });
+  const bounds = (await table.boundingBox())!;
+  const actions = (await footer.boundingBox())!;
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(actions.y);
+  expect(actions.y + actions.height).toBeCloseTo(page.viewportSize()!.height, 0);
+  expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    page.viewportSize()!.width,
+  );
+  return bounds;
+}
+
+test('核对与测算页的表格在桌面端对齐，窄屏底栏也不遮挡表格', async ({ page }) => {
+  const desktop = { width: 1366, height: 768 };
+  const mobile = { width: 390, height: 844 };
+  await page.setViewportSize(desktop);
+  await page.goto('/data-preparation');
+  await page.getByRole('button', { name: '载入示例' }).click();
+  await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
+  await expect(page.getByText('订单字段与主数据校验通过')).toBeVisible();
+  const review = await checkLayout(page);
+  await page.setViewportSize(mobile);
+  await checkLayout(page);
+  await runSample(page);
+  await expect(page.locator('.freight-total')).toContainText('¥');
+  await checkLayout(page);
+  const sort = await page.getByRole('group', { name: '订单排序' }).boundingBox();
+  const expand = await page.getByRole('button', { name: '展开全部' }).boundingBox();
+  expect(Math.abs(sort!.y - expand!.y)).toBeLessThan(2);
+  await page.setViewportSize({ width: 800, height: 844 });
+  await checkLayout(page);
+  await page.setViewportSize(desktop);
+  const results = await checkLayout(page);
+  expect(results.y).toBeCloseTo(review.y, 0);
+  expect(results.x).toBeCloseTo(review.x, 0);
+  expect(results.width).toBeCloseTo(review.width, 0);
+});

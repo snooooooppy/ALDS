@@ -314,10 +314,7 @@ class SimulationService:
         session = self._store.get(sid)
         with session.lock:
             if session.shipment_ids is not None:
-                for report in self.archive.recent():
-                    if report["simulation_id"] == sid:
-                        return report
-                raise AppError("REPORT_MISSING", "报表已过期", 404)
+                return self.archive.summary(sid)
             self._ensure_active(session)
             batch = shipment(session, revisions)
             summary = totals(batch)

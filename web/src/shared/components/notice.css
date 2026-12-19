@@ -5,10 +5,6 @@
   position: relative;
   margin-bottom: 0;
 }
-.pending-notice > strong {
-  display: block;
-  padding-right: 32px;
-}
 .notice-close {
   position: absolute;
   right: -4px;
@@ -30,8 +26,4 @@
 }
 .notice-close:hover {
   background: #91451412;
-}
-.portal-page .plain.notice-reopen {
-  color: #914514;
-  white-space: nowrap;
 }

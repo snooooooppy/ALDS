@@ -237,9 +237,14 @@ def recalculate(
 
 @router.get("/reports")
 def recent_reports(
+    response: Response,
+    before: int | None = Query(None, ge=0),
     service: SimulationService = Depends(get_simulation_service),
 ) -> list[ShipmentSummary]:
-    return [ShipmentSummary.model_validate(item) for item in service.archive.recent()]
+    reports, cursor = service.archive.recent(before)
+    if cursor:
+        response.headers["X-Reports-Before"] = str(cursor)
+    return [ShipmentSummary.model_validate(item) for item in reports]
 
 
 @router.get("/reports/{simulation_id}/{kind}")

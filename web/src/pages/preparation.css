@@ -1,16 +1,3 @@
-.landing:has(.preparation) {
-  --brand: #006ba6;
-  --ink: #112d4e;
-  --ink2: #536d88;
-  --line: #dbe5f0;
-  --soft: #ebf6ff;
-  --surface: white;
-  --tray: #f6fbff;
-  --edge: #b2d2ed;
-  --ease: cubic-bezier(0.21, 0.75, 0.23, 1);
-  min-height: 100dvh;
-  background: linear-gradient(#e9f4ff 0, #f4f8fc 350px);
-}
 .dispatch-main:has(.preparation) {
   width: min(1144px, 100% - 72px);
   padding-block: clamp(10px, 3dvh, 40px) 24px;
@@ -399,14 +386,82 @@ button.dispatch-next {
 .prep-empty p {
   font-size: 12px;
 }
+.batch-scroll {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #91b7d5 #f0f6fb;
+  scrollbar-gutter: stable;
+  padding-right: 8px;
+  margin-right: -12px;
+}
+@supports selector(::-webkit-scrollbar) {
+  .batch-scroll {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  .batch-scroll::-webkit-scrollbar {
+    width: 6px;
+  }
+  .batch-scroll::-webkit-scrollbar-track {
+    background: #f0f6fb;
+    border-radius: 6px;
+  }
+  .batch-scroll::-webkit-scrollbar-thumb {
+    background: #91b7d5;
+    border-radius: 6px;
+  }
+  .batch-scroll::-webkit-scrollbar-thumb:hover {
+    background: #508ab8;
+  }
+}
+.batch-scroll .batch-more {
+  width: 100%;
+  min-height: 40px;
+  color: var(--brand);
+  border-top: 1px solid var(--line);
+}
 .dispatch-batch {
   padding: 16px 0;
   overflow-wrap: anywhere;
 }
-.dispatch-batch + .dispatch-batch {
+.dispatch-batch + .batch-scroll {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #91b7d5 #f0f6fb;
+  scrollbar-gutter: stable;
+  padding-right: 8px;
+  margin-right: -12px;
+}
+@supports selector(::-webkit-scrollbar) {
+  .batch-scroll {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  .batch-scroll::-webkit-scrollbar {
+    width: 6px;
+  }
+  .batch-scroll::-webkit-scrollbar-track {
+    background: #f0f6fb;
+    border-radius: 6px;
+  }
+  .batch-scroll::-webkit-scrollbar-thumb {
+    background: #91b7d5;
+    border-radius: 6px;
+  }
+  .batch-scroll::-webkit-scrollbar-thumb:hover {
+    background: #508ab8;
+  }
+}
+.batch-scroll .batch-more {
+  width: 100%;
+  min-height: 40px;
+  color: var(--brand);
   border-top: 1px solid var(--line);
 }
-.dispatch-batch:last-child {
+.dispatch-batch {
+  border-top: 1px solid var(--line);
+}
+.batch-page:only-child .dispatch-batch:last-child {
   padding-bottom: 0;
 }
 .dispatch-batch small {

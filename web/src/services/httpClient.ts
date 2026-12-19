@@ -12,7 +12,7 @@ export type RequestOptions = {
   signal?: AbortSignal;
   timeoutMs?: number;
   headers?: Record<string, string>;
-  responseType?: 'json' | 'blob' | 'download';
+  responseType?: 'json' | 'blob' | 'download' | 'jsonWithHeaders';
 };
 
 const SAFE_METHODS = new Set<string>(['GET', 'HEAD', 'OPTIONS']);
@@ -131,6 +131,9 @@ async function execute<T>(
         blob: await response.blob(),
         disposition: response.headers.get('Content-Disposition') ?? '',
       } as T;
+    }
+    if (options.responseType === 'jsonWithHeaders') {
+      return { data: await response.json(), headers: response.headers } as T;
     }
     return (await response.json()) as T;
   } catch (error) {

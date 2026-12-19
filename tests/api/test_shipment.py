@@ -34,9 +34,14 @@ def test_confirmed_subset_and_archive(client: TestClient) -> None:
         confirmed = response.json()
         assert confirmed["cost"] == preview["cost"]
         assert client.post(url + "/orders/" + oid + "/recalculate?revision=1").status_code == 409
-    recent = client.get("/api/v1/reports").json()
+    first = client.get("/api/v1/reports")
+    recent = first.json()
     assert [r["simulation_id"] for r in recent] == ids[:0:-1]
-    assert client.get("/api/v1/reports/" + ids[0] + "/simulation").status_code == 404
+    earlier = client.get("/api/v1/reports", params={"before": first.headers["X-Reports-Before"]})
+    assert [r["simulation_id"] for r in earlier.json()] == ids[:1]
+    assert "X-Reports-Before" not in earlier.headers
+    assert client.get("/api/v1/reports/" + ids[0] + "/simulation").is_success
+    assert client.get("/api/v1/reports/missing/simulation").status_code == 404
     for kind in ("appointment", "simulation"):
         data = client.get("/api/v1/reports/" + ids[1] + "/" + kind)
         assert data.is_success

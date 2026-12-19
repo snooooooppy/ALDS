@@ -1,3 +1,11 @@
+import {
+  AimOutlined,
+  EditOutlined,
+  LeftOutlined,
+  RightOutlined,
+  SearchOutlined,
+  UndoOutlined,
+} from '@ant-design/icons';
 import { useMemo, useState } from 'react';
 import { ORDER_COLUMNS } from '@/config/orderColumns';
 import type { OrderRow } from '@/services/api';
@@ -67,21 +75,24 @@ export function OrderFinder({
   }
   return (
     <div className="order-finder">
-      <input
-        type="search"
-        aria-label="在订单中查找"
-        className="compact-search"
-        placeholder="查找方案、中心、药品等字段"
-        value={text}
-        onChange={(e) => {
-          find(e.target.value);
-          move({ kind: '', index: -1 });
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.nativeEvent.isComposing && !busy)
-            visit('hits', e.shiftKey ? -1 : 1);
-        }}
-      />
+      <label className="workflow-search">
+        <SearchOutlined aria-hidden />
+        <input
+          type="search"
+          aria-label="在订单中查找"
+          className="compact-search"
+          placeholder="查找方案、中心、药品等字段"
+          value={text}
+          onChange={(e) => {
+            find(e.target.value);
+            move({ kind: '', index: -1 });
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && !busy)
+              visit('hits', e.shiftKey ? -1 : 1);
+          }}
+        />
+      </label>
       {text.trim() && (
         <>
           <output>
@@ -91,37 +102,42 @@ export function OrderFinder({
             {index.hits.length} 处
           </output>
           <button
-            className="plain"
+            className="workflow-button subtle"
             disabled={busy || !index.hits.length}
             onClick={() => visit('hits', -1)}
           >
+            <LeftOutlined aria-hidden />
             上一处
           </button>
           <button
-            className="plain"
+            className="workflow-button subtle"
             disabled={busy || !index.hits.length}
             onClick={() => visit('hits')}
           >
             下一处
+            <RightOutlined aria-hidden />
           </button>
         </>
       )}
       <button
-        className="plain"
+        className="workflow-button subtle"
         disabled={busy || !index.errors.length}
         onClick={() => visit('errors')}
       >
+        <AimOutlined aria-hidden />
         定位错误 ({index.errors.length})
       </button>
       <button
-        className="plain"
+        className="workflow-button subtle"
         disabled={busy || !index.changes.length}
         onClick={() => visit('changes')}
       >
+        <EditOutlined aria-hidden />
         定位修改 ({index.changes.length})
       </button>
       {undo && (
-        <button className="plain" disabled={busy} onClick={undo}>
+        <button className="workflow-button subtle" disabled={busy} onClick={undo}>
+          <UndoOutlined aria-hidden />
           撤销粘贴
         </button>
       )}

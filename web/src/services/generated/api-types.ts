@@ -3269,7 +3269,9 @@ export interface operations {
     };
     recent_reports_api_v1_reports_get: {
         parameters: {
-            query?: never;
+            query?: {
+                before?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3283,6 +3285,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ShipmentSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

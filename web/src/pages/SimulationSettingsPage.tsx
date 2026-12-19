@@ -1,3 +1,17 @@
+import {
+  ArrowRightOutlined,
+  ControlOutlined,
+  DeleteOutlined,
+  EnvironmentOutlined,
+  ExclamationCircleOutlined,
+  FileExcelOutlined,
+  FileTextOutlined,
+  ProfileOutlined,
+  SaveOutlined,
+  SlidersOutlined,
+  TruckOutlined,
+} from '@ant-design/icons';
+import { WorkflowPage } from './WorkflowPage';
 import { DimensionDialog } from '@/modules/orders/DimensionDialog';
 import { ReviewNotice } from '@/modules/orders/ReviewNotice';
 import { useOrderReview } from '@/modules/orders/useOrderReview';
@@ -23,7 +37,12 @@ import {
   type OrderListResponse,
   type DatasetStatusResponse,
 } from '@/services/api';
-import { LoadingState, ErrorState, PackingLoader } from '@/shared/components/AsyncState';
+import {
+  EmptyState,
+  LoadingState,
+  ErrorState,
+  PackingLoader,
+} from '@/shared/components/AsyncState';
 import { useToast } from '@/shared/hooks/useToast';
 
 const ReviewGrid = lazy(async () => ({
@@ -128,20 +147,24 @@ export function SimulationSettingsPage() {
       active = false;
     };
   }, [attempt]);
-  if (!source || !data)
-    return error ? (
-      <ErrorState message={error} onRetry={reload} />
-    ) : (
-      <LoadingState label="正在读取订单和发运配置…" />
-    );
-  if (!rows.length)
+  if (!source || !data || !rows.length)
     return (
-      <section className="dispatch-panel">
-        <h1>订单明细核对</h1>
-        <p>
-          尚未导入订单。<Link to="/data-preparation">返回发运配置首页导入文件 →</Link>
-        </p>
-      </section>
+      <WorkflowPage step="review">
+        {!source || !data ? (
+          error ? (
+            <ErrorState message={error} onRetry={reload} />
+          ) : (
+            <LoadingState label="正在读取订单和发运配置…" />
+          )
+        ) : (
+          <div className="dispatch-panel workflow-empty">
+            <EmptyState title="尚未导入订单。" />
+            <Link className="workflow-button primary" to="/data-preparation">
+              返回发运配置首页导入文件 →
+            </Link>
+          </div>
+        )}
+      </WorkflowPage>
     );
   const items = source.dimension_items ?? [];
   const temporaryCount = items.filter((item) => item.temporary).length;
@@ -223,30 +246,80 @@ export function SimulationSettingsPage() {
   };
   const blocked = !suppliers.length || data.missing.length > 0;
   return (
-    <section className="portal-page">
-      <div className="dispatch-panel portal-line file-info">
-        <strong>{source.filename?.toLowerCase().endsWith('.csv') ? 'CSV' : 'XLS'}</strong>
-        <div>
-          <b>{source.filename || (data.sample_mode ? '示例发运订单.xlsx' : '当次发运订单')}</b>{' '}
-          <span className="tag-ok">共 {rows.length} 条商品行</span>
-          <p>
-            始发地：<b>{warehouse(store.origin)}</b> · 参选供应商：
-            <b>{suppliers.join('、') || '未配置'}</b>
-          </p>
-        </div>
-        <Link className="portal-btn" to="/data-preparation">
+    <WorkflowPage
+      step="review"
+      meta={
+        <>
+          <span>
+            {source.filename?.toLowerCase().endsWith('.csv') ? (
+              <FileTextOutlined aria-hidden />
+            ) : (
+              <FileExcelOutlined aria-hidden />
+            )}
+            <b className="workflow-filename" title={source.filename ?? undefined}>
+              {source.filename || (data.sample_mode ? '示例发运订单.xlsx' : '当次发运订单')}
+            </b>
+          </span>
+          <span>
+            <EnvironmentOutlined aria-hidden />
+            始发地：{warehouse(store.origin)}
+          </span>
+          <span>
+            <TruckOutlined aria-hidden />
+            参选供应商：{suppliers.join('、') || '未配置'}
+          </span>
+        </>
+      }
+      summary={
+        <Link className="workflow-button change-dispatch" to="/data-preparation">
           ← 修改始发地/供应商
         </Link>
-      </div>
+      }
+      footer={
+        <>
+          {error ? (
+            <span role="alert">{error}</span>
+          ) : blocked ? (
+            <Link to="/master-data">请补齐报价与必需主数据</Link>
+          ) : (
+            <div className="workflow-counts">
+              <span>
+                <ProfileOutlined aria-hidden />共 <b>{ticketCount}</b> 票
+              </span>
+              <span className="calculation-note">
+                <SlidersOutlined aria-hidden />
+                按已保存的全局设置测算
+              </span>
+            </div>
+          )}
+          <button
+            className="workflow-button primary order-action"
+            disabled={busy || blocked}
+            aria-busy={action === 'simulate'}
+            onClick={() => void save(true)}
+          >
+            {action === 'simulate' ? (
+              <PackingLoader label={phase} />
+            ) : (
+              <>
+                开始执行测算
+                <ArrowRightOutlined aria-hidden />
+              </>
+            )}
+          </button>
+        </>
+      }
+    >
       {source.warnings?.map((w, i) => (
         <div className="notice notice--warn" key={i}>
           {w}
         </div>
       ))}
       <section className="dispatch-panel portal-sheet">
-        <div className="portal-line sheet-title">
-          <b>当次发运订单明细</b>
+        <div className="sheet-title">
+          <h2>当次发运订单明细</h2>
           <small>
+            共 {rows.length} 条商品行 ·{' '}
             {action === 'refresh' ? (
               <PackingLoader label="正在更新订单和主数据…" />
             ) : (
@@ -256,80 +329,92 @@ export function SimulationSettingsPage() {
           {reviewHidden && (
             <button
               type="button"
-              className="plain notice-reopen"
+              className="workflow-button notice-reopen"
               autoFocus
               onClick={() => setDismissedIssues(undefined)}
             >
+              <ExclamationCircleOutlined aria-hidden />
               查看核对提示
             </button>
           )}
           {Object.keys(filters).length > 0 && (
-            <button className="plain" onClick={() => setFilters({})}>
+            <button className="workflow-button subtle" onClick={() => setFilters({})}>
+              <DeleteOutlined aria-hidden />
               清除列筛选
             </button>
           )}
-          <button className="plain" disabled={busy} onClick={() => setColumns(true)}>
+          <button className="workflow-button" disabled={busy} onClick={() => setColumns(true)}>
+            <ControlOutlined aria-hidden />
             列设置
           </button>
           <button
-            className="plain order-action"
+            className="workflow-button accent order-action"
             disabled={busy}
             aria-busy={action === 'save'}
             onClick={() => void save(false)}
           >
-            {action === 'save' ? <PackingLoader label={phase} /> : '保存订单' + (dirty ? ' *' : '')}
+            {action === 'save' ? (
+              <PackingLoader label={phase} />
+            ) : (
+              <>
+                <SaveOutlined aria-hidden />
+                保存订单{dirty ? ' *' : ''}
+              </>
+            )}
           </button>
         </div>
         <Suspense fallback={<LoadingState label="正在加载订单表格…" />}>
-          <ReviewNotice
-            {...review}
-            hidden={reviewHidden}
-            onClose={() => setDismissedIssues(review.issues)}
-            dimensionLabel={
-              needsSizes || temporaryCount || items.length
-                ? (needsSizes ? '补录尺寸' : '临时尺寸') +
-                  (temporaryCount ? ' · 已补 ' + temporaryCount + ' 个物料' : '')
-                : undefined
-            }
-            onDimensions={() => {
-              if (dirty) {
-                if (
-                  window.confirm(
-                    '需先保存当前订单修改，再按最新物料编码和包装单位补录尺寸。保存并继续？',
+          <div className="review-toolbar">
+            <OrderFinder
+              errors={review.issues}
+              rows={rows}
+              original={source.rows}
+              busy={busy}
+              undo={
+                undo
+                  ? () => {
+                      useDraft.setState(undo);
+                      setUndo(undefined);
+                      setError('');
+                    }
+                  : undefined
+              }
+              jump={jump}
+            />
+            <ReviewNotice
+              {...review}
+              hidden={reviewHidden}
+              onClose={() => setDismissedIssues(review.issues)}
+              dimensionLabel={
+                needsSizes || temporaryCount || items.length
+                  ? (needsSizes ? '补录尺寸' : '临时尺寸') +
+                    (temporaryCount ? ' · 已补 ' + temporaryCount + ' 个物料' : '')
+                  : undefined
+              }
+              onDimensions={() => {
+                if (dirty) {
+                  if (
+                    window.confirm(
+                      '需先保存当前订单修改，再按最新物料编码和包装单位补录尺寸。保存并继续？',
+                    )
                   )
-                )
-                  void save(false, true);
-              } else if (items.length) setSizes(true);
-              else reload();
-            }}
-            download={review.hasReviewIssues ? downloadReview : undefined}
-            downloading={action === 'download'}
-            rows={rows}
-            jump={jump}
-            busy={busy || sizes || columns}
-            missing={[
-              ...data.missing.map(
-                (kind) => data.datasets.find((d) => d.kind === kind)?.label ?? kind,
-              ),
-              ...(!suppliers.length && !data.missing.includes('quotes') ? ['供应商报价'] : []),
-            ]}
-          />
-          <OrderFinder
-            errors={review.issues}
-            rows={rows}
-            original={source.rows}
-            busy={busy}
-            undo={
-              undo
-                ? () => {
-                    useDraft.setState(undo);
-                    setUndo(undefined);
-                    setError('');
-                  }
-                : undefined
-            }
-            jump={jump}
-          />
+                    void save(false, true);
+                } else if (items.length) setSizes(true);
+                else reload();
+              }}
+              download={review.hasReviewIssues ? downloadReview : undefined}
+              downloading={action === 'download'}
+              rows={rows}
+              jump={jump}
+              busy={busy || sizes || columns}
+              missing={[
+                ...data.missing.map(
+                  (kind) => data.datasets.find((d) => d.kind === kind)?.label ?? kind,
+                ),
+                ...(!suppliers.length && !data.missing.includes('quotes') ? ['供应商报价'] : []),
+              ]}
+            />
+          </div>
           <ReviewGrid
             ref={grid}
             filters={filters}
@@ -384,25 +469,6 @@ export function SimulationSettingsPage() {
           }}
         />
       )}
-      <footer className="portal-footer">
-        <div>
-          {error ? (
-            <span role="alert">{error}</span>
-          ) : blocked ? (
-            <Link to="/master-data">请补齐报价与必需主数据</Link>
-          ) : (
-            <span>共 {ticketCount} 票 · 按已保存的全局设置测算</span>
-          )}
-          <button
-            className="portal-btn primary order-action"
-            disabled={busy || blocked}
-            aria-busy={action === 'simulate'}
-            onClick={() => void save(true)}
-          >
-            {action === 'simulate' ? <PackingLoader label={phase} /> : '开始执行测算 →'}
-          </button>
-        </div>
-      </footer>
-    </section>
+    </WorkflowPage>
   );
 }

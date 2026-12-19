@@ -1,3 +1,4 @@
+import { CheckCircleFilled, ExclamationCircleFilled, DownloadOutlined } from '@ant-design/icons';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ORDER_COLUMNS, orderKey } from '@/config/orderColumns';
@@ -48,6 +49,7 @@ export function ReviewNotice({
       aria-live="polite"
     >
       <div className="review-summary">
+        {warning && <ExclamationCircleFilled aria-hidden />}
         {missing.length > 0 && <Link to="/master-data">请先维护{missing.join('、')}</Link>}
         {failure && (
           <>
@@ -82,12 +84,23 @@ export function ReviewNotice({
             aria-busy={downloading}
             onClick={download}
           >
-            {downloading ? <PackingLoader label="正在生成清单…" /> : '下载待维护清单'}
+            {downloading ? (
+              <PackingLoader label="正在生成清单…" />
+            ) : (
+              <>
+                <DownloadOutlined aria-hidden /> 下载待维护清单
+              </>
+            )}
           </button>
         )}
         {checking &&
           (busy ? '等待订单校验结果' : <PackingLoader label="正在核对收货信息和主数据…" />)}
-        {!checking && !warning && '订单字段与主数据校验通过'}
+        {!checking && !warning && (
+          <span className="review-passed">
+            <CheckCircleFilled aria-hidden />
+            订单字段与主数据校验通过
+          </span>
+        )}
         {warning && (
           <button
             type="button"

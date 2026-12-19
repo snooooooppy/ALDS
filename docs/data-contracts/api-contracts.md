@@ -105,7 +105,7 @@
 ## 发运与报表
 
 - `GET /simulations/{sid}/validation` 返回校验结果与 `blockers`。`POST /simulations/{sid}/shipment` 接收本次发运订单及各自的保存版本，例如 `{"revisions":{"P122|1027|0010000022":0}}`。返回 `order_ids`、按供应商和箱型合并的 `boxes` 及限定在本次订单的 `cost` 等信息。空集合或范围错误返回 `422 DISPATCH_RANGE`，订单版本变化返回 `409 DISPATCH_CHANGED`。
-- 同一发运请求加 `?confirm=true`，校验选中的订单后锁定发运范围并保存两份报表。`GET /reports` 返回当前工作区内存中最近三次确认的发运摘要。`GET /reports/{sid}/{kind}` 下载确认时的文件，过期返回 `404 REPORT_MISSING`。
+- 同一发运请求加 `?confirm=true`，校验选中的订单后锁定发运范围并保存两份报表。`GET /reports` 按确认时间倒序返回当前工作区内存中的发运摘要，每次最多三条。响应头含 `X-Reports-Before` 时，将其值作为下一次请求的 `before` 参数获取更早批次。`GET /reports/{sid}/{kind}` 下载确认时的文件，过期返回 `404 REPORT_MISSING`。
 - 整批提交可使用 `POST /simulations/{sid}/commit`，提交后通过 `GET /simulations/{sid}/exports/{kind}` 下载。`kind=simulation` 为含比价明细的内部报表，`kind=appointment` 为供应商发运预约单，不含全库核价数据。
 
 ## 金额

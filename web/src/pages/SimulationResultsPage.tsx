@@ -2,9 +2,27 @@ import { useHeaderFilters, type ColumnReader } from '@/shared/components/TableFi
 import { VirtualOrders } from '@/modules/simulation-results/VirtualOrders';
 import { lazy, Suspense } from 'react';
 import { Dropdown, Modal } from 'antd';
-import { DownOutlined, MoreOutlined, RightOutlined } from '@ant-design/icons';
+import {
+  ArrowLeftOutlined,
+  BarChartOutlined,
+  DownloadOutlined,
+  EnvironmentOutlined,
+  FileExcelOutlined,
+  DownOutlined,
+  MoreOutlined,
+  RightOutlined,
+  UpSquareOutlined,
+  DownSquareOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+  LockOutlined,
+  PayCircleOutlined,
+  TruckOutlined,
+  ExclamationCircleOutlined,
+} from '@ant-design/icons';
 import { PendingOrders } from '@/modules/simulation-results/PendingOrders';
 
+import { WorkflowPage } from './WorkflowPage';
 import './results.css';
 import { CostStrip } from '@/modules/simulation-results/QuoteComparison';
 import { OrderDetail } from '@/modules/simulation-results/OrderDetail';
@@ -307,52 +325,26 @@ export function SimulationResultsPage() {
     store.setShipmentDraft(simulationId, [...next]);
   }
 
-  if (!simulationId) {
+  if (!simulationId || error || !simulation) {
     return (
-      <section>
-        <header className="top">
-          <div>
-            <h1>模拟结果</h1>
-            <p>尚未运行模拟。</p>
+      <WorkflowPage step="results">
+        {!simulationId ? (
+          <div className="dispatch-panel workflow-empty">
+            <EmptyState title="尚未运行模拟。" description="请先在订单核对页运行测算。" />
+            <button
+              type="button"
+              className="workflow-button primary"
+              onClick={() => navigate('/simulation-settings')}
+            >
+              去核对订单
+            </button>
           </div>
-        </header>
-        <EmptyState title="尚未运行模拟" description="请先在订单核对页运行测算。" />
-        <div className="page__actions">
-          <button
-            type="button"
-            className="btn primary"
-            onClick={() => navigate('/simulation-settings')}
-          >
-            去核对订单
-          </button>
-        </div>
-      </section>
-    );
-  }
-
-  if (error) {
-    return (
-      <section>
-        <header className="top">
-          <div>
-            <h1>模拟结果</h1>
-          </div>
-        </header>
-        <ErrorState message={error} onRetry={() => void load()} />
-      </section>
-    );
-  }
-
-  if (!simulation) {
-    return (
-      <section>
-        <header className="top">
-          <div>
-            <h1>模拟结果</h1>
-          </div>
-        </header>
-        <LoadingState label="正在读取模拟结果…" />
-      </section>
+        ) : error ? (
+          <ErrorState message={error} onRetry={() => void load()} />
+        ) : (
+          <LoadingState label="正在读取模拟结果…" />
+        )}
+      </WorkflowPage>
     );
   }
 
@@ -550,51 +542,72 @@ export function SimulationResultsPage() {
           ? String(summaryQuery.error)
           : shippingProblem;
   return (
-    <section className="portal-page decision">
-      <header className="result-bar">
-        <CostStrip cost={cost} total={current} loading={isLoading} />
-        <div className="result-controls">
-          <input
-            type="search"
-            className="compact-search"
-            placeholder="搜索订单、药品…"
-            aria-label="搜索测算结果"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              resetScroll();
-            }}
-          />
-          <div className="status-switch" role="group" aria-label="状态筛选">
-            <button
-              aria-pressed={filter === 'all'}
-              onClick={() => {
-                selectFilter('all');
-                setSearch('');
-              }}
-            >
-              全部状态 ({orders.length})
-            </button>
-            <button aria-pressed={filter === 'alerts'} onClick={() => selectFilter('alerts')}>
-              预警 ({alerts.size})
-            </button>
-          </div>
-          <select
-            aria-label="筛选测算结果"
-            className="compact-select"
-            value={filter === 'alerts' ? 'all' : filter}
-            onChange={(e) => selectFilter(e.target.value)}
+    <WorkflowPage
+      step="results"
+      meta={
+        <>
+          <span>
+            <EnvironmentOutlined aria-hidden />
+            {warehouse(simulation.parameters.default_origin_city)}
+          </span>
+          <span>
+            <TruckOutlined aria-hidden />
+            {simulation.parameters.suppliers.length} 家承运商
+          </span>
+          <span>
+            <PayCircleOutlined aria-hidden />
+            成本优先
+          </span>
+          {locked && (
+            <span className="workflow-locked">
+              <LockOutlined aria-hidden />
+              已确认锁定
+            </span>
+          )}
+        </>
+      }
+      summary={<CostStrip cost={cost} total={current} loading={isLoading} />}
+      footer={
+        <>
+          <button
+            className="workflow-button back-review"
+            onClick={() => navigate('/order-verification')}
           >
-            <option value="all">更多筛选</option>
-            <option value="modified">人工调整</option>
-            <option value="draft">待保存</option>
-            <option value="excluded">未选发运</option>
-          </select>
-          <button className="portal-btn" disabled={!matches.length} onClick={toggleAll}>
-            {allOpen ? '收起全部' : '展开全部'}
+            <ArrowLeftOutlined aria-hidden />
+            返回
           </button>
-        </div>
-      </header>
+          <div className="workflow-counts">
+            <span>
+              已勾选{' '}
+              <b>
+                {included.length} / {orders.length}
+              </b>{' '}
+              票 · {summary ? boxes : '—'} 箱
+            </span>
+            <span className="freight-total">
+              预计总运费 <b className="num">{current}</b>
+            </span>
+          </div>
+          {problem && <span role="alert">{problem}</span>}
+          <button
+            className="workflow-button analysis-button"
+            disabled={!summary || isLoading}
+            onClick={() => showAnalysis(true)}
+          >
+            <BarChartOutlined aria-hidden />
+            费用分析
+          </button>
+          <button
+            className="workflow-button primary"
+            disabled={busy || !!problem || !summary || isLoading}
+            onClick={() => (locked ? setExporting(true) : review(true))}
+          >
+            {locked ? <DownloadOutlined aria-hidden /> : <FileExcelOutlined aria-hidden />}
+            {locked ? '下载已确认报表' : '确认方案并导出报表'}
+          </button>
+        </>
+      }
+    >
       <PendingOrders
         pending={simulation.pending_orders}
         count={pendingCount}
@@ -604,94 +617,155 @@ export function SimulationResultsPage() {
       />
       <section className="dispatch-panel portal-sheet">
         <div className="packing-filters" role="group" aria-label="装箱筛选与排序">
-          <div className="status-switch" role="group" aria-label="订单排序">
-            {['原订单顺序', '异常优先'].map((label, index) => (
-              <button
-                key={label}
-                aria-pressed={!table.sorted && alertsFirst === (index === 1)}
-                onClick={() => {
-                  table.clearSort();
-                  setAlertsFirst(index === 1);
-                  resetScroll();
-                }}
+          <div className="sheet-title">
+            <h2>装箱方案明细</h2>
+            <output>
+              显示 {matches.length} / {orders.length} 票
+              {reviewCount > 0 && (
+                <span title="展开整票比价可查看仍可能降价的箱型">
+                  {' '}
+                  · 全批 {reviewCount} 票可能降价
+                </span>
+              )}
+            </output>
+            {orders.some(modified) && (
+              <span
+                className="manual-legend"
+                title="将指针停在标记处可查看原推荐值或当前箱型合同单价"
               >
-                {label}
-              </button>
-            ))}
-          </div>
-          <label className="packing-chip" title="同一票中含两个或以上不同的 SAP 编码">
-            <input
-              type="checkbox"
-              checked={packing.multipleDrugs}
-              onChange={(e) => {
-                setPacking({ ...packing, multipleDrugs: e.target.checked });
-                resetScroll();
-              }}
-            />
-            一票多药
-          </label>
-          <label className="packing-chip" title="按当前方案合计各温区的箱数">
-            <input
-              type="checkbox"
-              checked={packing.multipleBoxes}
-              onChange={(e) => {
-                setPacking({ ...packing, multipleBoxes: e.target.checked });
-                resetScroll();
-              }}
-            />
-            一票多箱
-          </label>
-          <label title="任一温区的货物体积占该温区箱组有效容积的比例超过此值时显示">
-            装载率 &gt;
-            <input
-              type="number"
-              className="compact-search"
-              min={0}
-              max={100}
-              step="any"
-              placeholder="不限"
-              aria-label="装载率大于百分之"
-              value={packing.above}
-              onChange={(e) => {
-                setPacking({ ...packing, above: e.target.value });
-                resetScroll();
-              }}
-            />
-            %
-          </label>
-          {(Number(packing.above) < 0 || Number(packing.above) > 100) && (
-            <span role="alert">请输入 0 到 100</span>
-          )}
-          {orders.some(modified) && (
-            <span
-              className="manual-legend"
-              title="将指针停在标记处可查看原推荐值或当前箱型合同单价"
-            >
-              人工修改
-            </span>
-          )}
-          {pendingHidden && (
-            <button
-              type="button"
-              className="plain notice-reopen"
-              autoFocus
-              onClick={() => setDismissedRun(null)}
-            >
-              查看待维护订单 ({pendingCount})
-            </button>
-          )}
-          <output>
-            显示 {matches.length} / {orders.length} 票
-            {reviewCount > 0 && (
-              <span title="展开整票比价可查看仍可能降价的箱型">
-                {' '}
-                · 全批 {reviewCount} 票可能降价
+                人工修改
               </span>
             )}
-          </output>
-          <button className="plain" disabled={!hasFilters} onClick={clearFilters}>
-            清空筛选
-          </button>
+            {pendingHidden && (
+              <button
+                type="button"
+                className="workflow-button notice-reopen"
+                autoFocus
+                onClick={() => setDismissedRun(null)}
+              >
+                <ExclamationCircleOutlined aria-hidden />
+                查看待维护订单 ({pendingCount})
+              </button>
+            )}
+            <div className="status-switch" role="group" aria-label="订单排序">
+              {['原订单顺序', '异常优先'].map((label, index) => (
+                <button
+                  key={label}
+                  aria-pressed={!table.sorted && alertsFirst === (index === 1)}
+                  onClick={() => {
+                    table.clearSort();
+                    setAlertsFirst(index === 1);
+                    resetScroll();
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button
+              className="workflow-button expand-all"
+              disabled={!matches.length}
+              onClick={toggleAll}
+            >
+              {allOpen ? <UpSquareOutlined aria-hidden /> : <DownSquareOutlined aria-hidden />}
+              {allOpen ? '收起全部' : '展开全部'}
+            </button>
+          </div>
+          <div className="result-controls">
+            <label className="workflow-search">
+              <SearchOutlined aria-hidden />
+              <input
+                type="search"
+                className="compact-search"
+                placeholder="搜索订单、药品…"
+                aria-label="搜索测算结果"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  resetScroll();
+                }}
+              />
+            </label>
+            <div className="status-switch" role="group" aria-label="状态筛选">
+              <button
+                aria-pressed={filter === 'all'}
+                onClick={() => {
+                  selectFilter('all');
+                  setSearch('');
+                }}
+              >
+                全部状态 ({orders.length})
+              </button>
+              <button aria-pressed={filter === 'alerts'} onClick={() => selectFilter('alerts')}>
+                预警 ({alerts.size})
+              </button>
+            </div>
+            <span className="more-filters">
+              <select
+                aria-label="筛选测算结果"
+                className="compact-select"
+                value={filter === 'alerts' ? 'all' : filter}
+                onChange={(e) => selectFilter(e.target.value)}
+              >
+                <option value="all">更多筛选</option>
+                <option value="modified">人工调整</option>
+                <option value="draft">待保存</option>
+                <option value="excluded">未选发运</option>
+              </select>
+              <DownOutlined aria-hidden />
+            </span>
+            <label className="packing-chip" title="同一票中含两个或以上不同的 SAP 编码">
+              <input
+                type="checkbox"
+                checked={packing.multipleDrugs}
+                onChange={(e) => {
+                  setPacking({ ...packing, multipleDrugs: e.target.checked });
+                  resetScroll();
+                }}
+              />
+              一票多药
+            </label>
+            <label className="packing-chip" title="按当前方案合计各温区的箱数">
+              <input
+                type="checkbox"
+                checked={packing.multipleBoxes}
+                onChange={(e) => {
+                  setPacking({ ...packing, multipleBoxes: e.target.checked });
+                  resetScroll();
+                }}
+              />
+              一票多箱
+            </label>
+            <label title="任一温区的货物体积占该温区箱组有效容积的比例超过此值时显示">
+              装载率 &gt;
+              <input
+                type="number"
+                className="compact-search"
+                min={0}
+                max={100}
+                step="any"
+                placeholder="不限"
+                aria-label="装载率大于百分之"
+                value={packing.above}
+                onChange={(e) => {
+                  setPacking({ ...packing, above: e.target.value });
+                  resetScroll();
+                }}
+              />
+              %
+            </label>
+            {(Number(packing.above) < 0 || Number(packing.above) > 100) && (
+              <span role="alert">请输入 0 到 100</span>
+            )}
+            <button
+              className="workflow-button subtle clear-packing"
+              disabled={!hasFilters}
+              onClick={clearFilters}
+            >
+              <ReloadOutlined aria-hidden />
+              清空筛选
+            </button>
+          </div>
         </div>
         <Modal
           open={analysis}
@@ -1021,42 +1095,7 @@ export function SimulationResultsPage() {
           )}
         </div>
       </section>
-      <footer className="portal-footer">
-        <div>
-          <span>
-            <button className="plain" onClick={() => navigate('/order-verification')}>
-              ← 返回
-            </button>
-            已勾选{' '}
-            <b>
-              {included.length} / {orders.length}
-            </b>{' '}
-            票 · {summary ? boxes : '—'} 箱
-            <span>
-              预计总运费 <b className="num">{current}</b>
-            </span>
-          </span>
-          <span className="run-info" title={warehouse(simulation.parameters.default_origin_city)}>
-            成本优先 · {simulation.parameters.suppliers.length} 家承运商
-            {locked ? ' · 已确认锁定' : ''}
-          </span>
-          <button
-            className="plain"
-            disabled={!summary || isLoading}
-            onClick={() => showAnalysis(true)}
-          >
-            费用分析
-          </button>
-          {problem && <span role="alert">{problem}</span>}
-          <button
-            className="portal-btn primary"
-            disabled={busy || !!problem || !summary || isLoading}
-            onClick={() => (locked ? setExporting(true) : review(true))}
-          >
-            {locked ? '下载已确认报表' : '确认方案并导出报表'}
-          </button>
-        </div>
-      </footer>
+
       <Modal
         title="恢复系统推荐？"
         open={!!resetTarget}
@@ -1125,6 +1164,6 @@ export function SimulationResultsPage() {
           }}
         />
       ) : null}
-    </section>
+    </WorkflowPage>
   );
 }

@@ -1,6 +1,6 @@
 """A shipment narrows the tickets, while retaining all carriers' benchmark tariffs."""
 
-from collections import Counter, OrderedDict
+from collections import Counter
 from dataclasses import replace
 from threading import RLock
 from typing import Any
@@ -70,11 +70,21 @@ def totals(batch: SimulationSession) -> dict[str, Any]:
 class ReportArchive:
     def __init__(self) -> None:
         self.lock = RLock()
-        self.entries: OrderedDict[str, tuple[dict[str, Any], dict[str, bytes]]] = OrderedDict()
+        self.entries: dict[str, tuple[dict[str, Any], dict[str, bytes]]] = {}
+        self._ids: list[str] = []
 
-    def recent(self) -> list[dict[str, Any]]:
+    def recent(self, before: int | None = None) -> tuple[list[dict[str, Any]], int]:
+        # A position in the append-only archive stays stable across new confirmations.
         with self.lock:
-            return [item[0] for item in reversed(self.entries.values())]
+            end = len(self._ids) if before is None else min(before, len(self._ids))
+            start = max(0, end - 3)
+            return [self.entries[sid][0] for sid in reversed(self._ids[start:end])], start
+
+    def summary(self, sid: str) -> dict[str, Any]:
+        with self.lock:
+            if sid not in self.entries:
+                raise AppError("REPORT_MISSING", "报表已过期", 404)
+            return self.entries[sid][0]
 
     def download(self, sid: str, kind: str) -> bytes:
         with self.lock:
@@ -110,5 +120,4 @@ class ReportArchive:
             if source.expired:
                 raise AppError("SIMULATION_EXPIRED", "测算已过期", 409)
             self.entries[batch.simulation_id] = (summary, files)
-            while len(self.entries) > 3:
-                self.entries.popitem(last=False)
+            self._ids.append(batch.simulation_id)
