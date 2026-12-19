@@ -100,21 +100,34 @@ class DatasetRepository:
         with self._session_factory() as session:
             return self._settings(session)
 
+    @staticmethod
+    def _latest_record(session: Session, kind: str) -> DatasetVersion | None:
+        return session.scalar(
+            select(DatasetVersion)
+            .where(DatasetVersion.kind == kind)
+            .order_by(DatasetVersion.version.desc())
+            .limit(1)
+        )
+
+    @staticmethod
+    def _active(record: DatasetVersion | None) -> DatasetSnapshot | None:
+        if record is None or record.kind not in FIELDS:
+            return None
+        # Historical snapshots remain available in backups, outside the active workspace.
+        if json.loads(record.columns_json) != list(FIELDS[record.kind]):
+            return None
+        return _to_snapshot(record)
+
     def _center_state(
         self, session: Session
     ) -> tuple[str, dict[str, DatasetSnapshot], list[str], list[dict[str, str]], dict[str, Any]]:
         snapshots = {}
         versions = {}
         for kind in FIELDS:
-            record = session.scalar(
-                select(DatasetVersion)
-                .where(DatasetVersion.kind == kind)
-                .order_by(DatasetVersion.version.desc())
-                .limit(1)
-            )
+            record = self._latest_record(session, kind)
             versions[kind] = (record.version, record.checksum) if record else None
-            if record and json.loads(record.columns_json) == list(FIELDS[kind]):
-                snapshots[kind] = _to_snapshot(record)
+            if snapshot := self._active(record):
+                snapshots[kind] = snapshot
         labels = self._temperatures(session)
         pref = session.get(Preference, "master.zone_details")
         details = (
@@ -254,21 +267,27 @@ class DatasetRepository:
 
     def latest(self, kind: str) -> DatasetSnapshot | None:
         with self._session_factory() as session:
-            record = session.scalar(
-                select(DatasetVersion)
-                .where(DatasetVersion.kind == kind)
-                .order_by(DatasetVersion.version.desc())
-                .limit(1)
-            )
-        if record is None or kind not in FIELDS:
-            return None
-        # Historical snapshots remain available in backups, outside the active workspace.
-        if json.loads(record.columns_json) != list(FIELDS[kind]):
-            return None
-        return _to_snapshot(record)
+            record = self._latest_record(session, kind)
+        return self._active(record)
+
+    def _latest_many(self, session: Session, kinds: Sequence[str]) -> dict[str, DatasetSnapshot]:
+        return {
+            kind: snapshot
+            for kind in kinds
+            if (snapshot := self._active(self._latest_record(session, kind))) is not None
+        }
 
     def latest_many(self, kinds: Sequence[str]) -> dict[str, DatasetSnapshot]:
-        return {kind: snapshot for kind in kinds if (snapshot := self.latest(kind)) is not None}
+        with self._session_factory() as session:
+            session.connection().exec_driver_sql("BEGIN")
+            return self._latest_many(session, kinds)
+
+    def latest_with_temperatures(
+        self, kinds: Sequence[str]
+    ) -> tuple[dict[str, DatasetSnapshot], list[str]]:
+        with self._session_factory() as session:
+            session.connection().exec_driver_sql("BEGIN")
+            return self._latest_many(session, kinds), self._temperatures(session)
 
     def initialize_master_data(
         self, load: Callable[[], Mapping[str, tuple[str, list[dict[str, str]]]]]
@@ -281,12 +300,7 @@ class DatasetRepository:
                 return
             if marker is not None and marker.value == "3":
                 # Keep the operator's edits and the original version for audit.
-                geo = session.scalar(
-                    select(DatasetVersion)
-                    .where(DatasetVersion.kind == "geo")
-                    .order_by(DatasetVersion.version.desc())
-                    .limit(1)
-                )
+                geo = self._latest_record(session, "geo")
                 if geo is not None:
                     columns = tuple(FIELDS["geo"])
                     rows = [{k: r[k] for k in columns} for r in json.loads(geo.rows_json)]

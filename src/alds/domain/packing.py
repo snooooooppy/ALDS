@@ -6,6 +6,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
+from typing import Any
 
 from alds.domain import engine as B
 
@@ -690,21 +691,24 @@ def freeze_snapshot_v2(
         "box_geo_version": cfg.box_geo_version,
         "product_volume_ref_list": sorted(product_volume_index.keys()),
         "box_geo_ref_list": sorted(f"{s}|{b}" for (s, b) in box_geo_index),
-        "inputs_sha256": {k: _sha(_canon(v)) for k, v in sorted(inputs.items())},
+        "inputs_sha256": {k: _sha(canonical_data(v)) for k, v in sorted(inputs.items())},
         "rate_id_list": sorted(r["rate_id"] for r in rate_index.values()),
         "issue_count": len(issues),
     }
-    payload["snapshot_sha256"] = _sha(_canon(payload))
+    payload["snapshot_sha256"] = _sha(canonical_data(payload))
     return payload
 
 
-def _canon(obj):
+def canonical_data(obj: Any) -> Any:
+    """Return a detached, JSON-compatible snapshot without encoding it as text."""
     if isinstance(obj, Decimal):
         return str(obj)
     if isinstance(obj, dict):
-        return {str(k): _canon(v) for k, v in sorted(obj.items(), key=lambda kv: str(kv[0]))}
+        return {
+            str(k): canonical_data(v) for k, v in sorted(obj.items(), key=lambda kv: str(kv[0]))
+        }
     if isinstance(obj, (list, tuple, set)):
-        return [_canon(x) for x in obj]
+        return [canonical_data(x) for x in obj]
     return obj
 
 
@@ -716,5 +720,5 @@ def _sha(obj):
 
 def canonical_json(obj):
     return json.dumps(
-        _canon(obj), ensure_ascii=False, sort_keys=True, separators=(",", ":"), indent=2
+        canonical_data(obj), ensure_ascii=False, sort_keys=True, separators=(",", ":"), indent=2
     )

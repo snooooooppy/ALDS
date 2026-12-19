@@ -32,15 +32,17 @@ _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 def list_datasets(
     request: Request,
     service: DatasetService = Depends(get_dataset_service),
+    orders: OrderSession = Depends(get_order_session),
 ) -> DatasetStatusResponse:
-    statuses = service.statuses()
-    catalog = service.dispatch_catalog()
+    overview = service.overview()
     return DatasetStatusResponse(
-        origins=catalog["quotes"],
-        box_count=len(catalog["geo"]),
-        sap_count=len(catalog["pv"]),
+        origins=overview.origins,
+        box_count=overview.box_count,
+        sap_count=overview.sap_count,
+        suppliers=overview.suppliers,
+        order_summary=orders.summary(),
         workspace_id=request.state.workspace.workspace_id,
-        temperatures=service.temperatures(),
+        temperatures=overview.temperatures,
         sample_mode=request.state.workspace is not request.app.state.workspaces.original,
         datasets=[
             DatasetStatus(
@@ -55,9 +57,11 @@ def list_datasets(
                 updated_at=status.updated_at,
                 source=status.source,
             )
-            for status in statuses
+            for status in overview.statuses
         ],
-        missing=[status.kind for status in statuses if status.required and not status.loaded],
+        missing=[
+            status.kind for status in overview.statuses if status.required and not status.loaded
+        ],
     )
 
 
@@ -115,12 +119,12 @@ def validate(
 
 
 @router.post("/datasets/{kind}/import", response_model=ImportResult)
-async def import_dataset(
+def import_dataset(
     kind: DatasetKind,
     service: DatasetService = Depends(get_dataset_service),
     files: list[UploadFile] = File(...),
 ) -> ImportResult:
-    payloads = [(upload.filename or "upload", await upload.read()) for upload in files]
+    payloads = [(upload.filename or "upload", upload.file.read()) for upload in files]
     result = service.import_files(kind, payloads)
     return ImportResult(
         kind=result.kind,
@@ -284,8 +288,8 @@ def save_center(
 
 
 @router.post("/master/{tab}/preview")
-async def preview_center(tab: center.Tab, file: UploadFile = File(...)) -> list[center.Row]:
-    return center.preview(tab, file.filename or "", await file.read())
+def preview_center(tab: center.Tab, file: UploadFile = File(...)) -> list[center.Row]:
+    return center.preview(tab, file.filename or "", file.file.read())
 
 
 @router.get("/master/{tab}/template")

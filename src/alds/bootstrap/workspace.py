@@ -12,6 +12,7 @@ from alds.adapters.persistence.repositories import DatasetRepository
 from alds.adapters.spreadsheets.catalog import DatasetCatalog
 from alds.application.datasets import DatasetService
 from alds.application.orders import OrderSession
+from alds.application.packing_jobs import PackingJobs
 from alds.application.samples import load_sample_datasets, sample_orders
 from alds.application.simulations import SimulationService, SimulationStore
 
@@ -43,10 +44,15 @@ class Workspace:
         self.simulations = SimulationService(store, repository, self.orders)
 
     def close(self) -> None:
-        self.simulations.jobs.close()
         self.simulations.worker.close()
+        self.simulations.jobs.close()
         if self.engine is not None:
             self.engine.dispose()
+
+    def resume(self) -> None:
+        # Keep the original orders, saved simulations and reports, not stale preview jobs.
+        self.simulations.worker.resume()
+        self.simulations.jobs = PackingJobs()
 
 
 class Workspaces:
@@ -73,9 +79,11 @@ class Workspaces:
                 except Exception:
                     engine.dispose()
                     raise
-            previous, self.current = self.current, target
-            if previous is not self.original:
-                previous.close()
+            if self.current is not target:
+                self.current.close()
+                if target is self.original:
+                    target.resume()
+                self.current = target
             return target.orders.rows()
 
     def close(self) -> None:

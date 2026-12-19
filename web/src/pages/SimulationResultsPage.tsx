@@ -1,4 +1,4 @@
-import { useHeaderFilters } from '@/shared/components/TableFilters';
+import { useHeaderFilters, type ColumnReader } from '@/shared/components/TableFilters';
 import { VirtualOrders } from '@/modules/simulation-results/VirtualOrders';
 import { lazy, Suspense } from 'react';
 import { Dropdown, Modal } from 'antd';
@@ -43,11 +43,16 @@ import {
 import { useWorkbenchStore } from '@/stores/workbenchStore';
 import { EmptyState, ErrorState, LoadingState } from '@/shared/components/AsyncState';
 import { ExportDialog } from './ValidationExportPage';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
 import { warehouse } from '@/config/warehouse';
 import { shipment, restoreRecommendation } from '@/services/api';
 import { ApiError } from '@/services/apiError';
 import { useToast } from '@/shared/hooks/useToast';
+
+function needsReview(o: OrderResult) {
+  const status = proposalOf(o)?.packing_status;
+  return !!status && status !== 'FEASIBLE';
+}
 
 const CostAnalysis = lazy(() =>
   import('@/modules/simulation-results/CostAnalysis').catch(() => ({
@@ -140,13 +145,18 @@ export function SimulationResultsPage() {
     [simulation],
   );
 
-  const summaryQuery = useQuery({
-    queryKey: [
+  const shipmentKey = useMemo(() => {
+    const queryKey = [
       'shipment',
       simulationId,
       simulation?.committed,
       shipping.map((o) => [o.order_id, o.revision, o.draft_id]),
-    ],
+    ];
+    // TanStack otherwise serializes every selected order even on unrelated UI changes.
+    return { queryKey, queryHash: hashKey(queryKey) };
+  }, [shipping, simulationId, simulation?.committed]);
+  const summaryQuery = useQuery({
+    ...shipmentKey,
     refetchOnWindowFocus: false,
     enabled: !confirmed && !!simulationId && !!shipping.length && !simulation?.expired,
     queryFn: () => shipment(simulationId!, shipping),
@@ -154,65 +164,80 @@ export function SimulationResultsPage() {
   });
   const summary = confirmed ?? summaryQuery.data;
   const cost = summary?.cost;
-  const included =
-    simulation?.committed && summary ? summary.order_ids : shipping.map((o) => o.order_id);
-  const needsReview = (o: OrderResult) => {
-    const status = proposalOf(o)?.packing_status;
-    return !!status && status !== 'FEASIBLE';
-  };
-  const anomaly = (o: OrderResult) =>
-    !!warnings[o.order_id] ||
-    !!overloads.get(o.order_id) ||
-    needsReview(o) ||
-    !o.status.complete ||
-    o.status.kind === 'warn' ||
-    o.status.kind === 'bad';
-  const includedSet = new Set(included);
-  const alerts = new Set(orders.filter(anomaly).map((o) => o.order_id));
-  const needle = search.trim().toLowerCase();
-  const filtered = orders.filter((o) => {
-    if (filter === 'alerts' && !alerts.has(o.order_id)) return false;
-    if (filter === 'draft' && !o.draft_id) return false;
-    if (filter === 'modified' && !modified(o)) return false;
-    if (filter === 'excluded' && includedSet.has(o.order_id)) return false;
-    if (filter === 'premium') {
-      const best = bestQuotes.get(o.order_id);
-      if (best == null || o.current_amount == null || Number(o.current_amount) <= Number(best))
-        return false;
-    }
-    if (!packingMatches(o, packing)) return false;
-    return (
-      !needle ||
-      [
-        o.order_id,
-        o.plan_no,
-        o.hospital_name,
-        o.hospital_city,
-        o.applicant,
-        o.selected_supplier_id,
-      ].some((v) => v?.toLowerCase().includes(needle)) ||
-      o.rows.some(
-        (r) =>
-          r.sap_code.toLowerCase().includes(needle) || r.drug_name.toLowerCase().includes(needle),
+  const shippingIds = useMemo(() => shipping.map((o) => o.order_id), [shipping]);
+  const included = simulation?.committed && summary ? summary.order_ids : shippingIds;
+  const includedSet = useMemo(() => new Set(included), [included]);
+  const alerts = useMemo(() => {
+    const ids = new Set<string>();
+    for (const o of orders) {
+      if (
+        warnings[o.order_id] ||
+        overloads.get(o.order_id) ||
+        needsReview(o) ||
+        !o.status.complete ||
+        o.status.kind === 'warn' ||
+        o.status.kind === 'bad'
       )
-    );
-  });
+        ids.add(o.order_id);
+    }
+    return ids;
+  }, [orders, warnings, overloads]);
+  const ordered = useMemo(
+    () => displayOrder(orders, alertsFirst, alerts),
+    [orders, alertsFirst, alerts],
+  );
+  const needle = search.trim().toLowerCase();
+  const excludeSelected = filter === 'excluded' ? includedSet : null;
+  const filtered = useMemo(
+    () =>
+      ordered.filter((o) => {
+        if (filter === 'alerts' && !alerts.has(o.order_id)) return false;
+        if (filter === 'draft' && !o.draft_id) return false;
+        if (filter === 'modified' && !modified(o)) return false;
+        if (excludeSelected?.has(o.order_id)) return false;
+        if (filter === 'premium') {
+          const best = bestQuotes.get(o.order_id);
+          if (best == null || o.current_amount == null || Number(o.current_amount) <= Number(best))
+            return false;
+        }
+        if (!packingMatches(o, packing)) return false;
+        return (
+          !needle ||
+          [
+            o.order_id,
+            o.plan_no,
+            o.hospital_name,
+            o.hospital_city,
+            o.applicant,
+            o.selected_supplier_id,
+          ].some((v) => v?.toLowerCase().includes(needle)) ||
+          o.rows.some(
+            (r) =>
+              r.sap_code.toLowerCase().includes(needle) ||
+              r.drug_name.toLowerCase().includes(needle),
+          )
+        );
+      }),
+    [ordered, filter, alerts, excludeSelected, bestQuotes, packing, needle],
+  );
 
-  function statusText(order: OrderResult) {
-    const rejection = warnings[order.order_id];
-    const capacityError = rejection
-      ? ['CAPACITY_EXCEEDED', 'VOLUME_CAPACITY'].includes(rejection.code)
-      : !!overloads.get(order.order_id);
-    if (capacityError) return '超载预警';
-    if (rejection || needsReview(order)) return '装箱待复核';
-    return anomaly(order) ? order.status.text : '正常可发';
-  }
+  const statusText = useCallback(
+    (order: OrderResult) => {
+      const rejection = warnings[order.order_id];
+      const capacityError = rejection
+        ? ['CAPACITY_EXCEEDED', 'VOLUME_CAPACITY'].includes(rejection.code)
+        : !!overloads.get(order.order_id);
+      if (capacityError) return '超载预警';
+      if (rejection || needsReview(order)) return '装箱待复核';
+      return alerts.has(order.order_id) ? order.status.text : '正常可发';
+    },
+    [warnings, overloads, alerts],
+  );
 
   // Only the rows on screen follow the column controls. Shipping always uses the
   // original, independently checked set of complete tickets.
-  const table = useHeaderFilters(
-    displayOrder(filtered, alertsFirst, alerts),
-    {
+  const columns = useMemo<Record<string, ColumnReader<OrderResult>>>(
+    () => ({
       ship: (o) => (includedSet.has(o.order_id) ? '已勾选' : '未勾选'),
       supplier: (o) => proposalOf(o)?.supplier_name || o.selected_supplier_id || '待指定',
       applicant: (o) => o.applicant,
@@ -221,11 +246,26 @@ export function SimulationResultsPage() {
       status: statusText,
       amount: (o) => (o.current_amount == null ? null : Number(o.current_amount)),
       boxes: (o) => boxSummary(proposalOf(o)?.segments).split(' / '),
-    },
-    resetScroll,
+    }),
+    [includedSet, statusText],
   );
+  const table = useHeaderFilters(filtered, columns, resetScroll);
   const matches = table.rows;
-  const selectedMatches = matches.filter((o) => includedSet.has(o.order_id)).length;
+  const selectedMatches = useMemo(
+    () => matches.reduce((n, o) => n + Number(includedSet.has(o.order_id)), 0),
+    [matches, includedSet],
+  );
+  const pendingCount = useMemo(
+    () => Object.keys(simulation?.pending_orders ?? {}).length,
+    [simulation?.pending_orders],
+  );
+  const shippingProblem = useMemo(() => {
+    if (shipping.some((o) => warnings[o.order_id])) return '调整未生效，请重算或保留原值';
+    if (shipping.some((o) => o.draft_id)) return '请先保存或撤销订单调整';
+    if (shipping.some((o) => !o.status.complete && !o.status.manual_released))
+      return '所选订单存在未解决的异常';
+    return '';
+  }, [shipping, warnings]);
   function selectMatches(checked: boolean) {
     const next = new Set(included);
     for (const { order_id } of matches) {
@@ -433,7 +473,6 @@ export function SimulationResultsPage() {
     packing.multipleBoxes ||
     packing.above
   );
-  const pendingCount = Object.keys(simulation.pending_orders ?? {}).length;
   const isLoading = summaryQuery.isFetching && !confirmed;
 
   const boxes = summary?.boxes.reduce((n, b) => n + b.count, 0) ?? 0;
@@ -489,13 +528,7 @@ export function SimulationResultsPage() {
         ? '请选择发运订单'
         : summaryQuery.error
           ? String(summaryQuery.error)
-          : shipping.some((o) => warnings[o.order_id])
-            ? '调整未生效，请重算或保留原值'
-            : shipping.some((o) => o.draft_id)
-              ? '请先保存或撤销订单调整'
-              : shipping.some((o) => !o.status.complete && !o.status.manual_released)
-                ? '所选订单存在未解决的异常'
-                : '';
+          : shippingProblem;
   return (
     <section className="portal-page decision">
       <header className="result-bar">
@@ -561,7 +594,11 @@ export function SimulationResultsPage() {
           </button>
         </div>
       </header>
-      <PendingOrders simulation={simulation} />
+      <PendingOrders
+        pending={simulation.pending_orders}
+        count={pendingCount}
+        included={orders.length}
+      />
       <section className="dispatch-panel portal-sheet">
         <div className="packing-filters" role="group" aria-label="装箱筛选与排序">
           <div className="status-switch" role="group" aria-label="订单排序">
@@ -826,7 +863,7 @@ export function SimulationResultsPage() {
                       <td className="align-center">
                         <span
                           title={warning || proposal?.reasons?.join('；')}
-                          className={'order-state' + (anomaly(order) ? ' warning' : '')}
+                          className={'order-state' + (alerts.has(id) ? ' warning' : '')}
                         >
                           {statusText(order)}
                         </span>

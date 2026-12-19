@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '@/shared/components/ToastProvider';
@@ -12,24 +12,24 @@ function json(body: unknown): Response {
 }
 
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
 });
 
 describe('DataPreparationPage', () => {
-  it('renders the step title', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url.includes('/orders')) {
-          return json({ rows: [] });
-        }
-        if (url.includes('/preferences')) {
-          return json({ preferences: { hidden_order_columns: [] } });
-        }
-        return json({ datasets: [], missing: [], workspace_id: 'test', temperatures: [] });
-      }),
-    );
+  it('uses the dispatch summary without requesting full orders or a separate supplier list', async () => {
+    const fetch = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/reports')) return json([]);
+      return json({
+        datasets: [{ kind: 'geo', loaded: true }],
+        missing: [],
+        workspace_id: 'test',
+        temperatures: [],
+        suppliers: ['承运商甲', '承运商乙'],
+        order_summary: { filename: '测试.xlsx', row_count: 64, ticket_count: 50, revision: 1 },
+      });
+    });
+    vi.stubGlobal('fetch', fetch);
 
     render(
       <MemoryRouter>
@@ -42,6 +42,9 @@ describe('DataPreparationPage', () => {
     expect(
       await screen.findByRole('heading', { name: '新建发运装箱与比价决策' }),
     ).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText('加载中…')).not.toBeInTheDocument());
+    expect(screen.getByText('已载入 64 行 / 50 票订单')).toBeInTheDocument();
+    expect(screen.getByText('测试.xlsx')).toBeInTheDocument();
+    expect(screen.getByText('已选 2 家')).toBeInTheDocument();
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/v1/datasets', '/api/v1/reports']);
   });
 });

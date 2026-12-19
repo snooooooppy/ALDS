@@ -3,6 +3,9 @@ import { ORDER_COLUMNS } from '@/config/orderColumns';
 import type { OrderRow } from '@/services/api';
 import { type Key, type Draft } from './review';
 
+type Cell = { index: number; key: Key };
+const changedFields = new WeakMap<Draft, { original: OrderRow; keys: Key[] }>();
+
 // Navigate the original indices so a paste never jumps over rows hidden by a filter.
 export function OrderFinder({
   rows,
@@ -21,19 +24,35 @@ export function OrderFinder({
 }) {
   const [text, find] = useState('');
   const [position, move] = useState({ kind: '', index: -1 });
-  const index = useMemo(() => {
-    const hits: { index: number; key: Key }[] = [],
-      changes: typeof hits = [];
+  const changes = useMemo(() => {
+    const changes: Cell[] = [];
+    rows.forEach((row, index) => {
+      const before = original[index];
+      let change = changedFields.get(row);
+      if (change?.original !== before) {
+        const keys = ORDER_COLUMNS.filter(
+          ({ key }) => (row[key] ?? '') !== String(before[key] ?? ''),
+        ).map(({ key }) => key);
+        change = { original: before, keys };
+        changedFields.set(row, change);
+      }
+      for (const key of change.keys) changes.push({ index, key });
+    });
+    return changes;
+  }, [rows, original]);
+  const hits = useMemo(() => {
+    const hits: Cell[] = [];
     const needle = text.trim().toLowerCase();
+    if (!needle) return hits;
     rows.forEach((row, index) => {
       for (const { key } of ORDER_COLUMNS) {
         const v = row[key] ?? '';
-        if (needle && v.toLowerCase().includes(needle)) hits.push({ index, key });
-        if (v !== String(original[index][key] ?? '')) changes.push({ index, key });
+        if (v.toLowerCase().includes(needle)) hits.push({ index, key });
       }
     });
-    return { hits, errors, changes };
-  }, [rows, original, text, errors]);
+    return hits;
+  }, [rows, text]);
+  const index = { hits, errors, changes };
   function visit(kind: keyof typeof index, step = 1) {
     const cells = index[kind];
     if (!cells.length) return;

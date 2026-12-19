@@ -34,7 +34,9 @@ def validate_session(session: SimulationSession) -> dict[str, Any]:
                 "message": "红级阻断：" + str(item.get("detail") or item.get("reason") or ""),
             }
         )
-    indexed = {unit["unit_id"]: unit for unit in session.result["units"]}
+    by_order: dict[str, dict[str, dict[str, Any]]] = {}
+    for unit in session.result["units"]:
+        by_order.setdefault(unit["order_id"], {})[unit["unit_id"]] = unit
     for comparison in session.result.get("comparisons") or []:
         selected = next(
             (
@@ -46,7 +48,7 @@ def validate_session(session: SimulationSession) -> dict[str, Any]:
         )
         if selected:
             try:
-                _check_capacity(session.context, indexed, selected, comparison["order_id"])
+                _check_capacity(session.context, by_order.get(comparison["order_id"], {}), selected)
             except AppError as exc:
                 blockers.append(
                     dict(code=exc.code, order_id=comparison["order_id"], message=exc.message)
@@ -79,9 +81,9 @@ def validate_session(session: SimulationSession) -> dict[str, Any]:
 
 
 def _check_capacity(
-    ctx: dict[str, Any], indexed: dict[str, dict[str, Any]], proposal: dict[str, Any], oid: str
+    ctx: dict[str, Any], indexed: dict[str, dict[str, Any]], proposal: dict[str, Any]
 ) -> None:
-    expected = {uid for uid, u in indexed.items() if u["order_id"] == oid}
+    expected = indexed.keys()
     ids = [line["unit_id"] for line in proposal["lines"]]
     if not expected or len(ids) != len(expected) or set(ids) != expected:
         raise AppError("UNIT_COVERAGE", "方案必须完整覆盖该票全部温区且不得重复", 422)
@@ -134,7 +136,7 @@ def verify_changes(
             continue
         reuse = rec is None and p.get("packing_status") == "FEASIBLE"
         try:
-            _check_capacity(session.context, indexed, p, oid)
+            _check_capacity(session.context, indexed, p)
             if not reuse:
                 check = verify_proposal(session.context, units, p)
                 p["packing_status"] = check["status"]

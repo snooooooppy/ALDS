@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Sequence
 from dataclasses import asdict, replace
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -124,7 +125,13 @@ def build_context(
 
 
 def run_scope(
-    ctx: dict[str, Any], scope: str, suppliers_override: list[str] | None = None
+    ctx: dict[str, Any],
+    scope: str,
+    suppliers_override: list[str] | None = None,
+    *,
+    rate_index: dict[Any, Any] | None = None,
+    rate_issues: Sequence[Any] = (),
+    selection_cache: dict[str, tuple[tuple[str, int], ...]] | None = None,
 ) -> dict[str, Any]:
     """按指定供应商范围生成整票推荐。"""
     cfg = ctx["cfg"]
@@ -177,12 +184,37 @@ def run_scope(
             item["volume_l"] = item["volume_l_per_unit"] * item["qty"]
             row = raw[item["line_no"]]
             item.update(drug_name=row["drug_name"] or item["sap_code"], unit=row["unit"])
-    rate_index = pricing.build_rate_index(ctx["rates"], [], issues)
+    if rate_index is None:
+        rate_index = pricing.build_rate_index(ctx["rates"], [], issues)
+    else:
+        # Keep rate diagnostics after unit diagnostics, as in a standalone run.
+        issues.extend(rate_issues)
 
     by_order: dict[str, list[dict[str, Any]]] = {}
     for unit in units:
         by_order.setdefault(unit["order_id"], []).append(unit)
 
+    # The eligible catalog depends on the route, not on the cargo of each ticket.
+    routes: dict[tuple[str, ...], dict[Any, Any]] = {}
+
+    def eligible_boxes(unit: dict[str, Any], sid: str) -> dict[Any, Any]:
+        key = (sid, unit["zone_id"], unit["group_id"], unit["origin_city"], unit["dest_city"])
+        if key not in routes:
+            routes[key] = master_data.priced_boxes(ctx, unit, sid, rate_index)
+        return routes[key]
+
+    def requests() -> Iterator[tuple[tuple[str, str], dict[str, Any]]]:
+        for unit in units:
+            for sid in suppliers:
+                if geo := eligible_boxes(unit, sid):
+                    yield (
+                        (unit["unit_id"], sid),
+                        packing.selection_problem(ctx, unit, sid, geo, rate_index),
+                    )
+
+    selections = ctx["worker"].select(
+        requests(), selection_cache if selection_cache is not None else {}
+    )
     strategy = ctx.get("strategy", "boxes")
     comparisons: list[dict[str, Any]] = []
     for oid in sorted(by_order):
@@ -193,7 +225,7 @@ def run_scope(
             complete = True
             reasons: list[str] = []
             for unit in order_units:
-                geo = master_data.priced_boxes(ctx, unit, supplier_id, rate_index)
+                geo = eligible_boxes(unit, supplier_id)
                 if not geo:
                     complete = False
                     problems = master_data.route_issues(
@@ -206,13 +238,12 @@ def run_scope(
                 crosscheck.extend(
                     capacity.capacity_volume_crosscheck(unit, caps, supplier_id, geo, cfg)
                 )
-                plan, status = packing.select_verified(
-                    ctx, unit, supplier_id, caps, geo, rate_index
-                )
-                if plan is None or status != "FEASIBLE":
+                counts, status = selections[unit["unit_id"], supplier_id]
+                if status != "FEASIBLE":
                     complete = False
                     reasons.append(f"{unit['unit_id']}:{status}")
                     continue
+                plan = packing.selection_plan(unit, supplier_id, caps, geo, counts)
                 line = pricing.price_unit(
                     unit, plan, supplier_id, ctx["volume_map"], rate_index, cfg, issues
                 )

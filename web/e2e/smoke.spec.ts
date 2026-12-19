@@ -7,9 +7,17 @@ test('workbench shell loads the first step', async ({ page }) => {
 });
 
 test('passes the dispatch city and selected carriers to simulation settings', async ({ page }) => {
-  await page.route('**/datasets/suppliers', (route) =>
-    route.fulfill({ json: ['承运商甲', '承运商乙'] }),
-  );
+  await page.route('**/v1/datasets', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: {
+        ...(await response.json()),
+        suppliers: ['承运商甲', '承运商乙'],
+        order_summary: { filename: '测试.xlsx', row_count: 1, ticket_count: 1, revision: 1 },
+      },
+    });
+  });
   await page.route('**/v1/orders', (route) =>
     route.fulfill({
       json: {

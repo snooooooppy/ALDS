@@ -11,7 +11,7 @@ from alds.adapters.spreadsheets.orders import parse_order_table
 from alds.adapters.spreadsheets.reader import TableReadError, read_table
 from alds.application.master_data import has_dimensions
 from alds.config.constants import MAX_UPLOAD_BYTES
-from alds.shared.contracts import OrderRow
+from alds.shared.contracts import OrderRow, OrderSummary
 from alds.shared.errors import AppError
 
 
@@ -22,6 +22,7 @@ class OrderSession:
         self.warnings: list[str] = []
         self._on_change = on_change
         self._rows: list[dict[str, str]] = []
+        self._ticket_count: int | None = 0
         self._lock = threading.RLock()
         self._sizes: dict[str, dict[str, str]] = {}
 
@@ -57,6 +58,19 @@ class OrderSession:
             self.warnings = list(warnings or [])
             return saved
 
+    def summary(self) -> OrderSummary:
+        from alds.application.simulation_engine import order_id
+
+        with self._lock:
+            if self._ticket_count is None:
+                self._ticket_count = len({order_id(row) for row in self._rows})
+            return OrderSummary(
+                filename=self.filename,
+                row_count=len(self._rows),
+                ticket_count=self._ticket_count,
+                revision=self.revision,
+            )
+
     def snapshot(
         self,
     ) -> tuple[list[dict[str, str]], str, int, list[str], dict[str, dict[str, str]]]:
@@ -89,6 +103,7 @@ class OrderSession:
                     units.setdefault(r["drug_sap"].strip(), set()).add(r["unit"].strip())
                 self._sizes = {k: v for k, v in self._sizes.items() if units.get(k) == {v["unit"]}}
             self._rows = materialized
+            self._ticket_count = None
             if self._on_change:
                 self._on_change()
         return [dict(row) for row in materialized]

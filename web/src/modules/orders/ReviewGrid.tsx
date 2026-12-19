@@ -1,5 +1,7 @@
 import {
   createContext,
+  memo,
+  type RefObject,
   useState,
   useLayoutEffect,
   useContext,
@@ -82,8 +84,7 @@ type Props = FilterProps & {
 };
 const EditorContext = createContext<{
   cells: Map<string, string>;
-  visible: number[];
-  edit: (index: Indexed | null) => void;
+  endEdit: () => void;
   rows: Draft[];
   fields: Key[];
   busy: boolean;
@@ -91,18 +92,25 @@ const EditorContext = createContext<{
   focusCell: ReviewHandle['focusCell'];
 } | null>(null);
 
+const VisibleRows = createContext<number[]>([]);
+
 function OrderCell({ node, column, data }: ICellRendererParams<OrderRow>) {
-  const { rows, fields, busy, update, focusCell, visible, edit, cells } =
-    useContext(EditorContext)!;
+  const { rows, fields, busy, update, focusCell, endEdit, cells } = useContext(EditorContext)!;
+  const visible = useContext(VisibleRows);
   const { showToast } = useToast();
   const before = useRef('');
-  const pos = node.rowIndex!;
   const i = Number(node.id);
   const key = column!.getColId() as Key;
   if (!data || !rows[i]) return null;
   const value = rows[i][key] ?? '';
   const problem = cells.get(i + ':' + key);
   const label = fieldLabel(key);
+  // AG Grid may move an existing node after React renders a new sort order.
+  // Resolve the position against the same visible indices used by paste and navigation.
+  function position() {
+    const pos = node.rowIndex;
+    return pos != null && visible[pos] === i ? pos : visible.indexOf(i);
+  }
   function set(v: string) {
     const copy = rows.slice();
     copy[i] = { ...rows[i], [key]: v };
@@ -128,11 +136,10 @@ function OrderCell({ node, column, data }: ICellRendererParams<OrderRow>) {
       inputMode={key === 'qty' ? 'numeric' : 'text'}
       onChange={(e) => set(e.target.value)}
       onFocus={(e) => {
-        edit({ sourceIndex: i, draft: rows[i] });
         before.current = value;
         e.currentTarget.select();
       }}
-      onBlur={() => edit(null)}
+      onBlur={endEdit}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
         if (e.key === 'Escape') {
@@ -140,6 +147,9 @@ function OrderCell({ node, column, data }: ICellRendererParams<OrderRow>) {
           e.currentTarget.blur();
           return;
         }
+        if (e.key !== 'Enter' && e.key !== 'Tab') return;
+        const pos = position();
+        if (pos < 0) return;
         const step = e.shiftKey ? -1 : 1;
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -158,7 +168,7 @@ function OrderCell({ node, column, data }: ICellRendererParams<OrderRow>) {
         if (!/[\t\n\r]/.test(text)) return;
         e.preventDefault();
         try {
-          update(pasteRows(rows, fields, pos, key, text, visible), true);
+          update(pasteRows(rows, fields, position(), key, text, visible), true);
         } catch (error) {
           showToast(error instanceof Error ? error.message : '无法粘贴', 'error');
         }
@@ -178,21 +188,6 @@ export function ReviewGrid({
   setFilters,
   cells,
 }: Props) {
-  const [editing, edit] = useState<Indexed | null>(null);
-  const [size, resize] = useState({ width: 0, height: 0 });
-  const indexed = useMemo(
-    () => original.map((row, sourceIndex) => ({ ...row, sourceIndex })),
-    [original],
-  );
-  // Retain the current position until the editor blurs, even if a sort key changes.
-  const records = useMemo(
-    () =>
-      rows.map((draft, sourceIndex) =>
-        editing?.sourceIndex === sourceIndex ? editing : { sourceIndex, draft },
-      ),
-    [rows, editing],
-  );
-  const filtered = Object.values(filters).some((v) => v.length);
   const grid = useRef<AgGridReact<OrderRow>>(null);
   const root = useRef<HTMLDivElement>(null);
   const pending = useRef<Target | null>(null);
@@ -200,6 +195,90 @@ export function ReviewGrid({
     () => [...core, ...defaultHidden].filter((k) => !hidden.includes(k)),
     [hidden],
   );
+  function focusCell(index: number, key: Key) {
+    const target = { index, key };
+    pending.current = target;
+    // Row and column renderers may mount in different frames after a long jump.
+    function reveal(attempt: number) {
+      const api = grid.current?.api;
+      if (!api || api.isDestroyed() || pending.current !== target) return;
+      const input = root.current?.querySelector<HTMLInputElement>(
+        `input[data-index="${index}"][data-field="${key}"]`,
+      );
+      if (attempt === 0 || !input) {
+        const position = api.getRowNode(String(index))?.rowIndex;
+        if (position != null) api.ensureIndexVisible(position);
+        api.ensureColumnVisible(key);
+      }
+      if (input) {
+        input.focus({ preventScroll: true });
+        const rect = input.getBoundingClientRect();
+        if (rect.top < 60 || rect.bottom > window.innerHeight - 70)
+          input.scrollIntoView({ block: 'center', inline: 'nearest' });
+        pending.current = null;
+      } else if (attempt < 12) requestAnimationFrame(() => reveal(attempt + 1));
+    }
+    requestAnimationFrame(() => reveal(0));
+  }
+  useImperativeHandle(ref, () => ({ focusCell }));
+
+  // Inputs and validation follow the live draft. Only the table's sort/filter data
+  // stays at the start of an edit. Paste, undo and external replacements bypass it.
+  const [editing, hold] = useState<{ draft: Draft[]; displayed: Draft[] }>();
+  const displayed = editing?.draft === rows ? editing.displayed : rows;
+  function updateDraft(next: Draft[], pasted?: boolean) {
+    hold(pasted ? undefined : { draft: next, displayed });
+    update(next, pasted);
+  }
+  return (
+    <EditorContext.Provider
+      value={{
+        rows,
+        fields,
+        update: updateDraft,
+        busy,
+        focusCell,
+        endEdit: () => hold(undefined),
+        cells,
+      }}
+    >
+      <ReviewTable
+        grid={grid}
+        root={root}
+        fields={fields}
+        rows={displayed}
+        original={original}
+        filters={filters}
+        setFilters={setFilters}
+        zones={zones}
+      />
+    </EditorContext.Provider>
+  );
+}
+
+type TableProps = Pick<Props, 'original' | 'rows' | 'filters' | 'setFilters' | 'zones'> & {
+  grid: RefObject<AgGridReact<OrderRow> | null>;
+  root: RefObject<HTMLDivElement | null>;
+  fields: Key[];
+};
+
+const ReviewTable = memo(function ReviewTable({
+  grid,
+  root,
+  fields,
+  rows,
+  original,
+  filters,
+  setFilters,
+  zones,
+}: TableProps) {
+  const [size, resize] = useState({ width: 0, height: 0 });
+  const indexed = useMemo(
+    () => original.map((row, sourceIndex) => ({ ...row, sourceIndex })),
+    [original],
+  );
+  const records = useMemo(() => rows.map((draft, sourceIndex) => ({ draft, sourceIndex })), [rows]);
+  const filtered = Object.values(filters).some((v) => v.length);
   useLayoutEffect(() => {
     const node = root.current!;
     const observer = new ResizeObserver(() =>
@@ -207,7 +286,7 @@ export function ReviewGrid({
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [root]);
   const layout = useMemo(() => {
     const base = fields.map(
       (key) => widths[key] ?? Math.max(150, fieldLabel(key).length * 14 + 68),
@@ -293,32 +372,6 @@ export function ReviewGrid({
     ],
     [layout, records, filters],
   );
-  function focusCell(index: number, key: Key) {
-    const target = { index, key };
-    pending.current = target;
-    // Row and column renderers may mount in different frames after a long jump.
-    function reveal(attempt: number) {
-      const api = grid.current?.api;
-      if (!api || api.isDestroyed() || pending.current !== target) return;
-      const input = root.current?.querySelector<HTMLInputElement>(
-        `input[data-index="${index}"][data-field="${key}"]`,
-      );
-      if (attempt === 0 || !input) {
-        const position = api.getRowNode(String(index))?.rowIndex;
-        if (position != null) api.ensureIndexVisible(position);
-        api.ensureColumnVisible(key);
-      }
-      if (input) {
-        input.focus({ preventScroll: true });
-        const rect = input.getBoundingClientRect();
-        if (rect.top < 60 || rect.bottom > window.innerHeight - 70)
-          input.scrollIntoView({ block: 'center', inline: 'nearest' });
-        pending.current = null;
-      } else if (attempt < 12) requestAnimationFrame(() => reveal(attempt + 1));
-    }
-    requestAnimationFrame(() => reveal(0));
-  }
-  useImperativeHandle(ref, () => ({ focusCell }));
   const tableHeight = Math.max(180, size.height - 40 - (filtered ? 29 : 0));
   return (
     <div ref={root} className="review-grid">
@@ -355,9 +408,7 @@ export function ReviewGrid({
           body: (data, { onScroll, ref: bodyRef }) => {
             const visible = data.map((d) => d.sourceIndex);
             return (
-              <EditorContext.Provider
-                value={{ rows, fields, update, busy, focusCell, visible, edit, cells }}
-              >
+              <VisibleRows.Provider value={visible}>
                 {filtered && (
                   <div className="filter-status" role="status">
                     筛选后显示 {visible.length} / {rows.length} 行 ·
@@ -403,11 +454,11 @@ export function ReviewGrid({
                     suppressColumnMoveAnimation
                   />
                 </div>
-              </EditorContext.Provider>
+              </VisibleRows.Provider>
             );
           },
         }}
       />
     </div>
   );
-}
+});

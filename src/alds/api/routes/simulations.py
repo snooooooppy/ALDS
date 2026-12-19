@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 from alds.api.dependencies import get_simulation_service
 from alds.api.schemas.exports import ExportKind
@@ -33,21 +33,26 @@ from alds.application.simulations import SimulationService
 router = APIRouter()
 
 
+def _simulation_json(view: dict[str, Any]) -> bytes:
+    return SimulationResponse.model_validate(view).model_dump_json(by_alias=True).encode("utf-8")
+
+
 @router.post("/simulations", response_model=SimulationResponse)
 def create_simulation(
     payload: SimulationRequest,
     service: SimulationService = Depends(get_simulation_service),
-) -> SimulationResponse:
-    view = service.create(payload.parameters.model_dump())
-    return SimulationResponse.model_validate(view)
+) -> Response:
+    body = service.create_serialized(payload.parameters.model_dump(), _simulation_json)
+    return Response(body, media_type="application/json")
 
 
 @router.get("/simulations/{simulation_id}", response_model=SimulationResponse)
 def get_simulation(
     simulation_id: str,
     service: SimulationService = Depends(get_simulation_service),
-) -> SimulationResponse:
-    return SimulationResponse.model_validate(service.get(simulation_id))
+) -> Response:
+    body = service.get_serialized(simulation_id, _simulation_json)
+    return Response(body, media_type="application/json")
 
 
 @router.post(

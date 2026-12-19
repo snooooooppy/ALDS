@@ -62,12 +62,12 @@ def exit_sample(request: Request) -> OrderListResponse:
 
 
 @router.post("/orders/import", response_model=OrderImportResult)
-async def import_orders(
+def import_orders(
     file: UploadFile = File(...),
     session: OrderSession = Depends(get_order_session),
 ) -> OrderImportResult:
     warnings: list[str] = []
-    rows = session.import_file(file.filename or "orders.xlsx", await file.read(), warnings=warnings)
+    rows = session.import_file(file.filename or "orders.xlsx", file.file.read(), warnings=warnings)
     return OrderImportResult(orders=_to_models(rows), imported=len(rows), warnings=warnings)
 
 

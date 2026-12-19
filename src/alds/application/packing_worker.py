@@ -1,9 +1,13 @@
-"""One reusable spawned process per application. Terminate on cancellation or timeout."""
+"""Reusable spawned solvers. Only automatic recommendations use the second process."""
 
 import hashlib
 import json
 import multiprocessing as mp
-from collections import OrderedDict
+import os
+from collections import Counter, OrderedDict, deque
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
+from itertools import batched
 from multiprocessing.connection import Connection
 from threading import Event, Lock
 from time import monotonic
@@ -14,12 +18,19 @@ from alds.application.packing_service import failure, solve
 from alds.config.constants import PACKING_CACHE_ENTRIES, PACKING_CACHE_PLACEMENTS
 from alds.domain.packing3d.geometry import Row
 from alds.domain.packing3d.layouts import preview_layouts
+from alds.shared.errors import AppError
+
+BoxCounts = tuple[tuple[str, int], ...]
+Selection = tuple[BoxCounts, str]
+Candidate = tuple[str, str]  # unit_id, supplier
+Problem = tuple[Candidate, Row]
+Completed = tuple[Candidate, str, BoxCounts, str]
 
 
 def _loop(pipe: Connection) -> None:
     while True:
         try:
-            req, seconds = pipe.recv()
+            req, seconds, summary_only = pipe.recv()
         except EOFError:
             return
         try:
@@ -36,6 +47,10 @@ def _loop(pipe: Connection) -> None:
                 result = dict(status="FEASIBLE", bins=list(layouts.values()), detail=detail)
             else:
                 result = solve(req, seconds)
+                if summary_only and result["status"] == "FEASIBLE":
+                    # Verification ran in full. Automatic pricing needs no coordinates or row IDs.
+                    counts = Counter(b["box_type"] for b in result["bins"])
+                    result = dict(status="FEASIBLE", counts=tuple(sorted(counts.items())))
         except Exception as e:
             result = failure("ENGINE_ERROR", str(e)[:250])
         pipe.send(result)
@@ -44,6 +59,7 @@ def _loop(pipe: Connection) -> None:
 class Worker:
     def __init__(self) -> None:
         self.lock = Lock()
+        self.closed = Event()
         self.proc: Any = None
         self.cache: OrderedDict[str, tuple[Row, int]] = OrderedDict()
         self._placements = 0
@@ -62,35 +78,175 @@ class Worker:
             self._placements -= removed
 
     def close(self) -> None:
+        self.closed.set()
+        with self.lock:
+            self._stop()
+            self.cache.clear()
+            self._placements = 0
+
+    def _stop(self) -> None:
         if self.proc:
             self.proc.terminate()
             self.proc.join(1)
+            if self.proc.is_alive():
+                self.proc.kill()
+                self.proc.join()
             self.pipe.close()
+            self.proc.close()
             self.proc = None
 
-    def run(self, req: Row, seconds: float = 2, cancel: Event | None = None) -> Row:
-        key = hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest()
+    def _start(self) -> None:
+        ctx = mp.get_context("spawn")
+        pipe, child = ctx.Pipe()
+        try:
+            proc = ctx.Process(target=_loop, args=(child,), daemon=True)
+            proc.start()
+        except BaseException:
+            pipe.close()
+            raise
+        finally:
+            child.close()
+        self.pipe, self.proc = pipe, proc
+
+    def run(
+        self,
+        req: Row,
+        seconds: float = 2,
+        cancel: Event | None = None,
+        *,
+        summary_only: bool = False,
+    ) -> Row:
+        key = (
+            ""
+            if summary_only
+            else hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest()
+        )
         with self.lock:
+            if self.closed.is_set() or (cancel and cancel.is_set()):
+                return failure("UNKNOWN", "任务已取消")
             if key in self.cache:
                 self.cache.move_to_end(key)
                 return self.cache[key][0]
             if not self.proc:
-                ctx = mp.get_context("spawn")
-                self.pipe, child = ctx.Pipe()
-                self.proc = ctx.Process(target=_loop, args=(child,), daemon=True)
-                self.proc.start()
-                child.close()
+                try:
+                    self._start()
+                except (OSError, RuntimeError):
+                    return failure("ENGINE_ERROR", "无法启动计算进程")
             end = monotonic() + seconds + 1
             try:
-                self.pipe.send((req, seconds))
+                self.pipe.send((req, seconds, summary_only))
                 while not self.pipe.poll(0.05):
-                    if monotonic() > end or (cancel and cancel.is_set()):
-                        self.close()
+                    if self.closed.is_set() or monotonic() > end or (cancel and cancel.is_set()):
+                        self._stop()
                         return failure("UNKNOWN", "已取消或超过计算时限")
                 result: Row = self.pipe.recv()
             except (EOFError, OSError):
-                self.close()
+                self._stop()
                 return failure("ENGINE_ERROR", "计算进程异常退出")
-            if result["status"] == "FEASIBLE":
+            if not summary_only and result["status"] == "FEASIBLE":
                 self._remember(key, result)
             return result
+
+
+def _selection_key(req: Row) -> str:
+    # Keep list order, per-SAP limits, box rules and all objective inputs. Line numbers
+    # are only used for placement IDs. The top-level supplier is a billing label.
+    inputs = {k: v for k, v in req.items() if k not in ("unit_id", "supplier")}
+    inputs["items"] = [{k: v for k, v in item.items() if k != "line"} for item in req["items"]]
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+
+
+def _worker_count() -> int:
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
+    return 2 if (cores or 1) >= 4 else 1
+
+
+class PackingWorkers:
+    """One primary worker for layouts and a lazy helper for independent selections."""
+
+    def __init__(self) -> None:
+        self.resume()
+
+    def resume(self) -> None:
+        # Frozen sessions keep a reference to this facade when leaving sample mode.
+        self.primary = Worker()
+        self.helper = Worker() if _worker_count() > 1 else None
+
+    def close(self) -> None:
+        self.primary.close()
+        if self.helper:
+            self.helper.close()
+
+    def run(self, req: Row, seconds: float = 2, cancel: Event | None = None) -> Row:
+        return self.primary.run(req, seconds, cancel)
+
+    def select(
+        self, requests: Iterable[Problem], cache: dict[str, BoxCounts]
+    ) -> dict[Candidate, Selection]:
+        """Reuse verified counts within one simulation. Never share failures or placements."""
+        results: dict[Candidate, Selection] = {}
+        primary, helper = self.primary, self.helper
+        # Bound the number of materialized problems even for large uploads. The much
+        # smaller counts cache spans chunks and both supplier scopes of this run.
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            for chunk in batched(requests, 256):
+                if primary.closed.is_set():
+                    raise AppError("WORKSPACE_CHANGED", "工作区已切换，请重新测算", 409)
+                groups: dict[str, list[Problem]] = {}
+                for ticket, req in chunk:
+                    if not req:
+                        results[ticket] = (), "INVALID_INPUT"
+                        continue
+                    key = _selection_key(req)
+                    if key in cache:
+                        results[ticket] = cache[key], "FEASIBLE"
+                    else:
+                        groups.setdefault(key, []).append((ticket, req))
+                pending = deque(groups.items())
+                if not pending:
+                    continue
+                # Each group has a single owner. Only the parent assembles quotes,
+                # in the original order, after both consumers have finished.
+                extra = (
+                    executor.submit(self._drain, helper, primary, pending)
+                    if helper and not helper.closed.is_set() and len(pending) > 1
+                    else None
+                )
+                done = self._drain(primary, primary, pending)
+                if extra:
+                    done.extend(extra.result())
+                for ticket, key, counts, status in done:
+                    results[ticket] = counts, status
+                    if status == "FEASIBLE":
+                        cache[key] = counts
+        return results
+
+    @staticmethod
+    def _drain(
+        worker: Worker, primary: Worker, pending: deque[tuple[str, list[Problem]]]
+    ) -> list[Completed]:
+        done: list[Completed] = []
+        while True:
+            try:
+                key, group = pending.popleft()
+            except IndexError:
+                return done
+            verified: BoxCounts | None = None
+            for ticket, req in group:
+                if verified is not None:
+                    done.append((ticket, key, verified, "FEASIBLE"))
+                    continue
+                answer = worker.run(req, summary_only=True)
+                if worker is not primary and (
+                    worker.closed.is_set()
+                    or (answer["status"] == "ENGINE_ERROR" and not worker.proc)
+                ):
+                    # Fall back only when the helper cannot run, not on a solver rejection.
+                    worker.close()
+                    worker = primary
+                    answer = worker.run(req, summary_only=True)
+                if primary.closed.is_set():
+                    raise AppError("WORKSPACE_CHANGED", "工作区已切换，请重新测算", 409)
+                if answer["status"] == "FEASIBLE":
+                    verified = answer["counts"]
+                done.append((ticket, key, verified or (), answer["status"]))

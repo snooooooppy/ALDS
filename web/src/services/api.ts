@@ -26,7 +26,7 @@ export type CostSummary = Schemas['CostSummary'];
 const workspaceHeaders = (id: string) => ({ 'X-ALDS-Workspace': id });
 export async function getDatasets(): Promise<DatasetStatusResponse> {
   const data = await request<DatasetStatusResponse>(API_PREFIX + '/datasets');
-  if (!data.workspace_id)
+  if (!data.workspace_id || !data.order_summary || !Array.isArray(data.suppliers))
     throw new Error('当前服务版本较旧，请先导出需保留的结果，重启 ALDS 后刷新页面。');
   return data;
 }
@@ -101,7 +101,6 @@ export const deleteDatasetRow = (
       expected_version: preview.version,
     },
   });
-export const getSuppliers = () => request<string[]>(API_PREFIX + '/datasets/suppliers');
 export const validateDatasets = (origin: string) =>
   request<string[]>(API_PREFIX + '/datasets/validate?origin=' + encodeURIComponent(origin), {
     method: 'POST',

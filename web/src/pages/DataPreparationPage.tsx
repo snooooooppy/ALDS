@@ -1,19 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Link, useNavigate } from 'react-router-dom';
-import { orderKey } from '@/config/orderColumns';
 import { DispatchSummary } from './DispatchSummary';
 import { warehouse } from '@/config/warehouse';
 import {
   getDatasets,
-  getSuppliers,
-  getOrders,
   importOrders,
   exitSample,
   loadSampleOrders,
   orderTemplateUrl,
   type DatasetStatusResponse,
-  type OrderRow,
 } from '@/services/api';
 import { ErrorState, LoadingState } from '@/shared/components/AsyncState';
 import { useToast } from '@/shared/hooks/useToast';
@@ -24,9 +20,6 @@ export function DataPreparationPage() {
   const { showToast } = useToast();
   const store = useWorkbenchStore();
   const [datasets, setDatasets] = useState<DatasetStatusResponse | null>(null);
-  const [suppliers, setSuppliers] = useState<string[]>([]);
-  const [filename, setFilename] = useState('');
-  const [orders, setOrders] = useState<OrderRow[]>([]);
   const [error, setError] = useState('');
 
   const [busy, setBusy] = useState(false);
@@ -48,16 +41,10 @@ export function DataPreparationPage() {
   const load = useCallback(async () => {
     const id = ++requestId.current;
     try {
-      const [datasetResponse, orderResponse] = await Promise.all([getDatasets(), getOrders()]);
-      const ids = datasetResponse.datasets.some((item) => item.kind === 'geo' && item.loaded)
-        ? await getSuppliers()
-        : [];
+      const datasetResponse = await getDatasets();
       if (id !== requestId.current) return;
-      setSuppliers(ids);
       setDatasets(datasetResponse);
       useWorkbenchStore.setState({ sample: datasetResponse.sample_mode });
-      setFilename(orderResponse.filename ?? '');
-      setOrders(orderResponse.rows);
       setError('');
     } catch (caught) {
       if (id !== requestId.current) return;
@@ -110,7 +97,6 @@ export function DataPreparationPage() {
     }
   };
 
-  const tickets = new Set(orders.map(orderKey)).size;
   const missingLabels = datasets
     ? datasets.missing.map(
         (kind) => datasets.datasets.find((item) => item.kind === kind)?.label ?? kind,
@@ -120,6 +106,7 @@ export function DataPreparationPage() {
   if (error) return <ErrorState message={error} onRetry={() => void load()} />;
   if (!datasets) return <LoadingState />;
 
+  const { suppliers, order_summary: orders } = datasets;
   const boxes = datasets.datasets.find((item) => item.kind === 'geo');
   const prices = datasets.datasets.find((item) => item.kind === 'quotes');
   const selected = suppliers.filter((id) => store.suppliers.includes(id));
@@ -254,7 +241,7 @@ export function DataPreparationPage() {
           type="button"
           disabled={busy}
           className={
-            'dispatch-upload' + (orders.length ? ' has-file' : '') + (dragging ? ' over' : '')
+            'dispatch-upload' + (orders.row_count ? ' has-file' : '') + (dragging ? ' over' : '')
           }
           onClick={chooseFile}
           onDragOver={(event) => {
@@ -268,9 +255,11 @@ export function DataPreparationPage() {
             if (!busy) void importOrderFile(event.dataTransfer.files);
           }}
         >
-          {orders.length ? (
+          {orders.row_count ? (
             <>
-              <b>{filename || (datasets.sample_mode ? '示例发运订单.xlsx' : '已载入订单')}</b>
+              <b>
+                {orders.filename || (datasets.sample_mode ? '示例发运订单.xlsx' : '已载入订单')}
+              </b>
               <span>{busy ? '处理中…' : '更换文件'}</span>
             </>
           ) : (
@@ -281,10 +270,10 @@ export function DataPreparationPage() {
             </>
           )}
         </button>
-        {orders.length > 0 && (
+        {orders.row_count > 0 && (
           <div className="dispatch-actions">
             <b>
-              已载入 {orders.length} 行 / {tickets} 票订单
+              已载入 {orders.row_count} 行 / {orders.ticket_count} 票订单
             </b>
             <button
               className="dispatch-next"

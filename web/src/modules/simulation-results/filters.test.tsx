@@ -7,6 +7,7 @@ import { SimulationResultsPage } from '@/pages/SimulationResultsPage';
 import { shipment, type OrderResult } from '@/services/api';
 import { ToastProvider } from '@/shared/components/ToastProvider';
 import { useWorkbenchStore } from '@/stores/workbenchStore';
+import { PendingOrders } from './PendingOrders';
 
 vi.mock('@/services/api', async (original) => ({
   ...(await original<typeof import('@/services/api')>()),
@@ -97,5 +98,29 @@ it('组合筛选采用全量最低价，排序或清空筛选不会重新发起�
     unmount();
     client.clear();
     store.reset();
+  }
+});
+
+it('待维护订单仅展开时渲染明细，收起后保留设置的排序', async () => {
+  const pending = { P2: ['温区缺失'], P1: ['产品缺失'] };
+  const { container, unmount } = render(
+    <MemoryRouter>
+      <PendingOrders pending={pending} count={2} included={10} />
+    </MemoryRouter>,
+  );
+  try {
+    const toggle = screen.getByText('查看待维护订单及原因');
+    expect(screen.getByText(/2 票待维护/)).toBeVisible();
+    expect(container.querySelector('.pending-orders')).toBeNull();
+    fireEvent.click(toggle);
+    fireEvent.click(await screen.findByRole('button', { name: '按订单号排序' }));
+    expect(container.querySelector('tbody td')).toHaveTextContent('P1');
+    fireEvent.click(toggle);
+    await vi.waitFor(() => expect(container.querySelector('.pending-orders')).toBeNull());
+    fireEvent.click(toggle);
+    await screen.findByText('温区缺失');
+    expect(container.querySelector('tbody td')).toHaveTextContent('P1');
+  } finally {
+    unmount();
   }
 });

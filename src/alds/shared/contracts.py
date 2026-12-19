@@ -15,6 +15,13 @@ class ApiModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
+class OrderSummary(ApiModel):
+    filename: str
+    row_count: int = Field(ge=0)
+    ticket_count: int = Field(ge=0)
+    revision: int = Field(ge=0)
+
+
 class OrderRow(ApiModel):
     """35 列订单行。数量必须为正整数，禁止静默截断。"""
 

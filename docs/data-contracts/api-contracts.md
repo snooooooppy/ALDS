@@ -10,6 +10,7 @@
 - `GET /master/logs?limit=25&offset=0` 分页读取本工作区的操作日志。
 - `POST /datasets/{kind}/import` 新增、跳过同值行，遇到待确认更新返回 `409 CONFIRM_UPDATE` 和变更前后数据。请在维护页预览确认后提交。
 - `GET /datasets` 的 `row_count` 为已保存条数，`blocked_count` 为暂不能参与测算的条数。产品和箱型检查尺寸，报价检查对应规格、单价及线路时效。
+- `GET /datasets` 同时返回当前工作区的 `suppliers` 和 `order_summary`。供应商按箱型规格去重、排序，与 `GET /datasets/suppliers` 一致。订单摘要包含文件名 `filename`、行数 `row_count`、票数 `ticket_count` 和订单版本 `revision`。票数按方案编号、中心编号和收货中心 SAP 编号组合去重。核对明细时再调用 `GET /orders`。
 
 ## 当次订单与测算
 

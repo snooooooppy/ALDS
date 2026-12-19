@@ -357,6 +357,13 @@ def verify_proposal(
     return dict(status="FEASIBLE", bins=bins)
 
 
+def selection_problem(
+    ctx: Row, unit: Row, sid: str, geo: dict[Any, Any], rates: dict[Any, Any]
+) -> Row:
+    boxes = [dict(box_id=bid, n=1) for supplier, bid in sorted(geo) if supplier == sid]
+    return problem(ctx, unit, sid, boxes, rates=rates)
+
+
 def select_verified(
     ctx: Row,
     unit: Row,
@@ -368,25 +375,34 @@ def select_verified(
     seconds: float = 2,
     cancel: Any = None,
 ) -> tuple[Row | None, str]:
-    boxes = [dict(box_id=bid, n=1) for supplier, bid in sorted(geo) if supplier == sid]
-    req = problem(ctx, unit, sid, boxes, rates=rates)
+    req = selection_problem(ctx, unit, sid, geo, rates)
     result = ctx["worker"].run(req, seconds, cancel)
     if result["status"] != "FEASIBLE":
         return None, result["status"]
     counts = Counter(b["box_type"] for b in result["bins"])
-    usable = sum(geo[sid, b]["usable_volume_l"] * n for b, n in counts.items())
+    return selection_plan(unit, sid, caps, geo, tuple(sorted(counts.items()))), "FEASIBLE"
+
+
+def selection_plan(
+    unit: Row,
+    sid: str,
+    caps: dict[str, int],
+    geo: dict[Any, Any],
+    counts: tuple[tuple[str, int], ...],
+) -> Row:
+    usable = sum(geo[sid, b]["usable_volume_l"] * n for b, n in counts)
     utilization = Decimal(unit["total_volume_l"]) / usable
-    capacity = sum(caps.get(b, 0) * n for b, n in counts.items())
+    capacity = sum(caps.get(b, 0) * n for b, n in counts)
     mixed = len({i["sap_code"] for i in unit["lines"]}) > 1
     ratio = utilization if mixed or not capacity else Decimal(unit["qty"]) / capacity
     return dict(
-        boxes=sorted(counts.items()),
-        n_boxes=len(result["bins"]),
+        boxes=list(counts),
+        n_boxes=sum(n for _, n in counts),
         load_rate=ratio.quantize(Decimal(".01"), rounding=ROUND_HALF_UP),
         volume_utilization=utilization,
         volume_verified=True,
         volume_usable_l=usable,
-    ), "FEASIBLE"
+    )
 
 
 def alternatives(

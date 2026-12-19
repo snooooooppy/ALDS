@@ -1,13 +1,14 @@
 import { DimensionDialog } from '@/modules/orders/DimensionDialog';
 import { ReviewNotice } from '@/modules/orders/ReviewNotice';
 import { useOrderReview } from '@/modules/orders/useOrderReview';
-import { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { create } from 'zustand';
 import type { ReviewHandle, Filters } from '@/modules/orders/ReviewGrid';
 import { OrderFinder } from '@/modules/orders/OrderFinder';
-import { defaultHidden, firstError, type Draft, type Key } from '@/modules/orders/review';
+import { defaultHidden, firstError, projectDraft, type Key } from '@/modules/orders/review';
+import { orderKey } from '@/config/orderColumns';
 import { ColumnSettingsDialog } from '@/modules/orders/ColumnSettingsDialog';
 import { warehouse } from '@/config/warehouse';
 import { useWorkbenchStore } from '@/stores/workbenchStore';
@@ -17,10 +18,8 @@ import {
   getPreferences,
   savePreferences,
   saveOrders,
-  getSuppliers,
   createSimulation,
   exportReview,
-  reviewOrders,
   type OrderListResponse,
   type DatasetStatusResponse,
 } from '@/services/api';
@@ -32,9 +31,10 @@ const ReviewGrid = lazy(async () => ({
 }));
 
 // Keep the draft across route changes, without writing order data to browser storage.
-const useDraft = create<{ key: string; rows: Draft[]; dirty: boolean }>(() => ({
+type DraftState = ReturnType<typeof projectDraft> & { key: string; dirty: boolean };
+const useDraft = create<DraftState>(() => ({
   key: '',
-  rows: [],
+  ...projectDraft([]),
   dirty: false,
 }));
 export function SimulationSettingsPage() {
@@ -47,20 +47,24 @@ export function SimulationSettingsPage() {
   const [source, setSource] = useState<OrderListResponse>();
   const [suppliers, setSuppliers] = useState<string[]>([]);
   const [hidden, setHidden] = useState<string[]>(defaultHidden);
-  const [undo, setUndo] = useState<{ rows: Draft[]; dirty: boolean }>();
+  const [undo, setUndo] = useState<DraftState>();
   const grid = useRef<ReviewHandle>(null);
   const [columns, setColumns] = useState(false);
   const [sizes, setSizes] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
-  const { rows, dirty } = useDraft();
+  const draft = useDraft();
+  const { rows, lines, dirty } = draft;
+  const ticketCount = useMemo(() => new Set(lines.map(orderKey)).size, [lines]);
   const [filters, setFilters] = useState<Filters>({});
   const review = useOrderReview(
     rows,
+    lines,
     store.origin,
     suppliers,
     !!data && !data.missing.length && !!suppliers.length && !!rows.length,
+    !!phase,
   );
   async function downloadReview() {
     setBusy(true);
@@ -85,17 +89,18 @@ export function SimulationSettingsPage() {
 
   useEffect(() => {
     let active = true;
-    void Promise.all([getDatasets(), getOrders(), getSuppliers(), getPreferences()])
-      .then(([dataset, orders, ids, prefs]) => {
+    void Promise.all([getDatasets(), getOrders(), getPreferences()])
+      .then(([dataset, orders, prefs]) => {
         if (!active) return;
         useWorkbenchStore.setState({ sample: dataset.sample_mode });
         const key = dataset.workspace_id + ':' + orders.revision;
         if (key !== useDraft.getState().key)
           useDraft.setState({
             key,
-            rows: orders.rows.map((r) => ({ ...r, qty: String(r.qty) })),
+            ...projectDraft(orders.rows.map((r) => ({ ...r, qty: String(r.qty) }))),
             dirty: false,
           });
+        const ids = dataset.suppliers;
         const remembered = ids.filter((id) => useWorkbenchStore.getState().suppliers.includes(id));
         setSuppliers(remembered.length ? remembered : ids);
         const saved = prefs.preferences.hidden_order_columns;
@@ -134,9 +139,13 @@ export function SimulationSettingsPage() {
   const accept = (saved: OrderListResponse) => {
     setSource(saved);
     setUndo(undefined);
+    const projection = projectDraft(
+      saved.rows.map((r) => ({ ...r, qty: String(r.qty) })),
+      draft,
+    );
     useDraft.setState({
       key: data.workspace_id + ':' + saved.revision,
-      rows: saved.rows.map((r) => ({ ...r, qty: String(r.qty) })),
+      ...projection,
       dirty: false,
     });
     // Reapplying identical temporary dimensions keeps the previous run valid.
@@ -144,9 +153,9 @@ export function SimulationSettingsPage() {
     // Publishing the first product can unblock both draft review and simulation.
     if (data.missing.includes('pv') && saved.product_version !== source.product_version)
       retry((n) => n + 1);
-    review.retry();
+    return projection.lines;
   };
-  const save = async (run: boolean, openSizes = false) => {
+  const save = async (run: boolean, openSizes = false, checkLines = lines) => {
     const problem = firstError(rows);
     if (problem) {
       setError(problem.message);
@@ -162,7 +171,7 @@ export function SimulationSettingsPage() {
           rows.map((r) => ({ ...r, qty: Number(r.qty) })),
           source.revision,
         );
-        accept(saved);
+        checkLines = accept(saved);
         if (openSizes) {
           if (saved.dimension_items?.length) setSizes(true);
           else showToast('当前订单无需补录尺寸', 'success');
@@ -174,7 +183,7 @@ export function SimulationSettingsPage() {
         return;
       }
       setPhase('正在校验订单…');
-      const issues = await reviewOrders(review.lines, store.origin, suppliers);
+      const issues = await review.checkNow(checkLines);
       if (
         issues.length &&
         !window.confirm(
@@ -200,9 +209,6 @@ export function SimulationSettingsPage() {
       setPhase('');
     }
   };
-  const ticketCount = new Set(
-    rows.map((r) => [r.plan_id, r.center_id, r.center_sap].map((k) => k.trim()).join('|')),
-  ).size;
   const blocked = !suppliers.length || data.missing.length > 0;
   return (
     <section className="portal-page">
@@ -299,9 +305,9 @@ export function SimulationSettingsPage() {
             zones={data.temperatures}
             busy={busy}
             update={(next, pasted) => {
-              setUndo(pasted ? { rows, dirty } : undefined);
+              setUndo(pasted ? draft : undefined);
               if (error) setError('');
-              useDraft.setState({ rows: next, dirty: true });
+              useDraft.setState({ ...projectDraft(next, draft), dirty: true });
             }}
           />
         </Suspense>
@@ -316,9 +322,10 @@ export function SimulationSettingsPage() {
           onSaved={(saved, message, run) => {
             setSizes(false);
             setError('');
-            accept(saved);
+            const savedLines = accept(saved);
             showToast(message, 'success');
-            if (run) void save(true);
+            if (run) void save(true, false, savedLines);
+            else review.retry();
           }}
         />
       )}

@@ -797,6 +797,9 @@
             "title": "Missing",
             "type": "array"
           },
+          "order_summary": {
+            "$ref": "#/components/schemas/OrderSummary"
+          },
           "origins": {
             "default": [],
             "items": {
@@ -815,6 +818,13 @@
             "title": "Sap Count",
             "type": "integer"
           },
+          "suppliers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Suppliers",
+            "type": "array"
+          },
           "temperatures": {
             "items": {
               "type": "string"
@@ -828,6 +838,8 @@
           }
         },
         "required": [
+          "suppliers",
+          "order_summary",
           "workspace_id",
           "temperatures",
           "datasets",
@@ -1966,6 +1978,38 @@
           "text"
         ],
         "title": "OrderStatus",
+        "type": "object"
+      },
+      "OrderSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "row_count": {
+            "minimum": 0,
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "ticket_count": {
+            "minimum": 0,
+            "title": "Ticket Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "filename",
+          "row_count",
+          "ticket_count",
+          "revision"
+        ],
+        "title": "OrderSummary",
         "type": "object"
       },
       "PackingBinDetail": {

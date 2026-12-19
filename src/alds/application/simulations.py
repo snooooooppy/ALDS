@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-import json
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -18,7 +17,7 @@ from alds.application.dispatch import ReportArchive, shipment, totals
 from alds.application.master_data import OrderIssue, order_gaps
 from alds.application.orders import OrderSession
 from alds.application.packing_jobs import PackingJobs
-from alds.application.packing_worker import Worker
+from alds.application.packing_worker import PackingWorkers
 from alds.application.simulation_adjustments import apply_adjustment
 from alds.application.simulation_engine import build_context, issue_details, order_id, run_scope
 from alds.application.simulation_session import (
@@ -34,6 +33,9 @@ from alds.domain import master, pricing
 from alds.domain import packing as V
 from alds.domain import schema as SCH
 from alds.shared.errors import AppError
+
+MAX_CACHED_VIEW_BYTES = 4 * 1024 * 1024
+ViewEncoder = Callable[[dict[str, Any]], bytes]
 
 
 def _now() -> str:
@@ -73,11 +75,12 @@ class SimulationService:
         orders: OrderSession,
     ) -> None:
         self.archive = ReportArchive()
-        self.worker = Worker()
+        self.worker = PackingWorkers()
         self.jobs = PackingJobs()
         self._store = store
         self._datasets = datasets
         self._orders = orders
+        self._cached_view: tuple[tuple[Any, ...], bytes] | None = None
 
     def start_job(self, sid: str, oid: str, revision: int, deep: bool) -> str:
         return self.jobs.submit(self._store.get(sid), oid, revision, deep)
@@ -85,6 +88,11 @@ class SimulationService:
     def create(
         self, parameters: dict[str, Any], order_rows: list[dict[str, str]] | None = None
     ) -> dict[str, Any]:
+        return presenter.view(self._create_session(parameters, order_rows))
+
+    def _create_session(
+        self, parameters: dict[str, Any], order_rows: list[dict[str, str]] | None = None
+    ) -> SimulationSession:
         generation = self._store.generation
         if order_rows is None:
             # New runs use the workspace master. Replays keep their frozen parameters.
@@ -96,10 +104,8 @@ class SimulationService:
 
         origin = str(parameters.get("default_origin_city") or "苏州").strip() or "苏州"
         alpha = str(parameters.get("alpha") or SCH.DEFAULT_ALPHA)
-        datasets = self._datasets.latest_many(list(master.FIELDS))
-        ctx, cfg = build_context(
-            datasets, rows, origin, alpha, self._datasets.temperatures(), temporary
-        )
+        datasets, temperatures = self._datasets.latest_with_temperatures(list(master.FIELDS))
+        ctx, cfg = build_context(datasets, rows, origin, alpha, temperatures, temporary)
         mode = parameters.get("mode", "enforce_3d")
         strategy = parameters.get("strategy", "boxes")
         compare_multi_box_cost = parameters.get("compare_multi_box_cost", False)
@@ -179,7 +185,22 @@ class SimulationService:
             if set(selected) == set(all_suppliers)
             else "custom:" + ",".join(sorted(selected))
         )
-        result = json.loads(V.canonical_json(run_scope(ctx, scope, suppliers_override=selected)))
+        rate_issues: list[Any] = []
+        rate_index = pricing.build_rate_index(ctx["rates"], [], rate_issues)
+        selection_cache: dict[str, tuple[tuple[str, int], ...]] = {}
+
+        def simulate(scope: str, suppliers: list[str]) -> dict[str, Any]:
+            raw = run_scope(
+                ctx,
+                scope,
+                suppliers_override=suppliers,
+                rate_index=rate_index,
+                rate_issues=rate_issues,
+                selection_cache=selection_cache,
+            )
+            return V.canonical_data(raw)
+
+        result = simulate(scope, selected)
         result["temporary_dimensions"] = ctx["temporary_dimensions"]
         result["pending_orders"] = pending
         result["review_issues"] = review
@@ -187,9 +208,7 @@ class SimulationService:
         universe = _slim_universe(result)
         result["_outside"] = {c["order_id"]: [] for c in result["comparisons"]}
         if outside:
-            extra = json.loads(
-                V.canonical_json(run_scope(ctx, "multi", suppliers_override=outside))
-            )
+            extra = simulate("multi", outside)
             result["_outside"] = {c["order_id"]: c["proposals"] for c in extra["comparisons"]}
             extra_summary = _slim_universe(extra)
             summaries = {c["order_id"]: c for c in extra_summary["comparisons"]}
@@ -235,17 +254,44 @@ class SimulationService:
             order_ids=list(rows_by_order),
             result=result,
             context=ctx,
-            rate_index=pricing.build_rate_index(ctx["rates"], [], []),
+            rate_index=rate_index,
             cfg=cfg,
             names=names,
         )
         self._store.add(session, generation)
-        return presenter.view(session)
+        return session
 
     def get(self, simulation_id: str) -> dict[str, Any]:
         session = self._store.get(simulation_id)
         with session.lock:
             return presenter.view(session)
+
+    def create_serialized(self, parameters: dict[str, Any], encode: ViewEncoder) -> bytes:
+        return self._serialized_view(self._create_session(parameters), encode)
+
+    def get_serialized(self, simulation_id: str, encode: ViewEncoder) -> bytes:
+        return self._serialized_view(self._store.get(simulation_id), encode)
+
+    def _serialized_view(self, session: SimulationSession, encode: ViewEncoder) -> bytes:
+        """Share one validated response across reads of the current workspace snapshot."""
+        with session.lock:
+            key = (
+                session.simulation_id,
+                tuple(session.revisions.items()),
+                tuple(session.pending.items()),
+                session.committed,
+                session.committed_at,
+                session.expired,
+                encode,
+            )
+            cached = self._cached_view
+            if cached is not None and cached[0] == key:
+                return cached[1]
+            body = encode(presenter.view(session))
+            # A late read of a superseded run must not evict the active one.
+            if not session.expired:
+                self._cached_view = (key, body) if len(body) <= MAX_CACHED_VIEW_BYTES else None
+            return body
 
     def preview(
         self,

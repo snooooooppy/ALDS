@@ -15,7 +15,6 @@ from dataclasses import dataclass, field
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 
 from alds.domain import engine as B
-from alds.domain import packing as V
 from alds.domain import schema as SCH
 
 # 重新导出，便于调用方从适配层一处取用（定义在 v5_schema 以保持单一真源）。
@@ -263,6 +262,8 @@ def append_alpha_to_batch(batch: dict, alpha) -> dict:
 # ---------------------------------------------------------------------------
 def _others_snapshot(result: dict, oid: str) -> dict:
     """采集「其他订单 + 全局标记 + 目标订单的推荐/选择标记」用于不变性校验。"""
+    # Published branches are immutable. Comparing snapshots directly checks list
+    # order and target flags while sharing unchanged ticket and metadata objects.
     target = next((c for c in result.get("comparisons", []) if c.get("order_id") == oid), None)
     return {
         "comparisons": [c for c in result.get("comparisons", []) if c.get("order_id") != oid],
@@ -689,8 +690,7 @@ def reprice_order_segments(
         rebuilt.extend(new_rows)
     result["dispatch"] = rebuilt
 
-    after = _others_snapshot(result, oid)
-    unchanged = V.canonical_json(before) == V.canonical_json(after)
+    unchanged = before == _others_snapshot(result, oid)
 
     # ---- 段级结果（出参，供 14 列块与接口响应使用） ----
     seg_results = []
@@ -1460,8 +1460,7 @@ def reprice_manual_order(
 
     # ---- 第 6 步：只重建该票的预约单行 ----
     dispatch_rows = _rebuild_dispatch(result, comp, cfg)
-    after = _others_snapshot(result, oid)
-    unchanged = V.canonical_json(before) == V.canonical_json(after)
+    unchanged = before == _others_snapshot(result, oid)
 
     seg_results = tuple(
         SegmentResult(

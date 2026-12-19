@@ -41,7 +41,9 @@ uv run python packaging/windows/smoke.py build/windows/ALDS/ALDS.exe
 
 Packvium 随应用一起打包，在本地子进程中计算。打包配置保留 Python 包的版本元数据，供单箱详情返回引擎版本。`THIRD-PARTY-NOTICES.txt` 包含 Packvium 的版本和 MIT 许可全文。
 
-`smoke.py` 使用临时数据目录启动打包程序，载入示例并执行三维校验。脚本会查询预览任务的单箱详情，检查引擎标识为 `Packvium 1.13.0` 且摆放坐标非空。
+`smoke.py` 使用临时数据目录启动打包程序，验证 50 票示例订单全部计价，并查询三维预览任务的单箱详情，检查引擎标识为 `Packvium 1.13.0` 且摆放坐标非空。
+
+Windows 上的检查使用系统自带的 Windows PowerShell 和 `Get-CimInstance`，只统计由本次工作台启动的计算子进程。少于 4 个逻辑处理器时应有 1 个计算进程，达到 4 个时预期有 2 个。辅助进程无法启动时，脚本会记录回退并继续验证单进程测算。未找到计算进程、进程数超过上限、工作台异常退出或正常关闭后仍有计算进程残留都会导致检查失败。
 
 ## CI
 

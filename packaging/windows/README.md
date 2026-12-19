@@ -11,7 +11,10 @@ npm ci
 npm run build
 cd ..
 uv run python packaging/windows/build.py --skip-web-build
+uv run python packaging/windows/smoke.py build/windows/ALDS/ALDS.exe
 ```
+
+冒烟测试使用独立临时数据目录，检查 50 票示例测算、计算子进程数量、三维预览和退出清理。详见[打包与发布](../../docs/delivery/windows-packaging.md)。
 
 产物：
 

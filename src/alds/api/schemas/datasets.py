@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import Field
 
 from alds.api.schemas.common import ApiModel
+from alds.shared.contracts import OrderSummary
 from alds.shared.dataset_kinds import DatasetKind
 
 __all__ = [
@@ -33,6 +34,8 @@ class DatasetStatusResponse(ApiModel):
     origins: list[str] = []
     box_count: int = 0
     sap_count: int = 0
+    suppliers: list[str]
+    order_summary: OrderSummary
     workspace_id: str
     temperatures: list[str]
     sample_mode: bool = False

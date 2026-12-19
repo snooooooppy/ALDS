@@ -1027,6 +1027,7 @@ export interface components {
             datasets: components["schemas"]["DatasetStatus"][];
             /** Missing */
             missing: components["schemas"]["DatasetKind"][];
+            order_summary: components["schemas"]["OrderSummary"];
             /**
              * Origins
              * @default []
@@ -1042,6 +1043,8 @@ export interface components {
              * @default 0
              */
             sap_count: number;
+            /** Suppliers */
+            suppliers: string[];
             /** Temperatures */
             temperatures: string[];
             /** Workspace Id */
@@ -1596,6 +1599,17 @@ export interface components {
             manual_released: boolean;
             /** Text */
             text: string;
+        };
+        /** OrderSummary */
+        OrderSummary: {
+            /** Filename */
+            filename: string;
+            /** Revision */
+            revision: number;
+            /** Row Count */
+            row_count: number;
+            /** Ticket Count */
+            ticket_count: number;
         };
         /** PackingBinDetail */
         PackingBinDetail: {

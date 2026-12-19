@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { TableFilterHeader } from './TableFilterHeader';
 
 type Scalar = string | number | null | undefined;
@@ -28,25 +28,29 @@ export function useHeaderFilters<T>(
 ) {
   const [sort, setSort] = useState<Sort | null>(null);
   const [filters, setFilters] = useState<Filters>({});
-  const tests = Object.entries(filters)
-    .filter(([key]) => !!columns[key])
-    .map(([key, choices]) => ({ column: columns[key], allowed: new Set(choices) }));
-  const filtered = tests.length > 0;
-  const sorted = !!(sort && columns[sort.key]);
-  let rows = filtered
-    ? source.filter((row) =>
-        tests.every(({ column, allowed }) => values(column, row).some((v) => allowed.has(v))),
-      )
-    : source;
-  if (sorted && sort) {
-    const column = columns[sort.key];
-    const sign = sort.direction === 'ascend' ? 1 : -1;
-    // Cache formatted values before sorting. Empty cells stay last in both directions.
-    rows = rows
-      .map((row) => ({ row, key: values(column, row)[0] }))
-      .sort((a, b) => compare(a.key, b.key) * (a.key && b.key ? sign : 1))
-      .map(({ row }) => row);
-  }
+  const { rows, filtered, sorted } = useMemo(() => {
+    const tests = Object.entries(filters)
+      .filter(([key]) => !!columns[key])
+      .map(([key, choices]) => ({ column: columns[key], allowed: new Set(choices) }));
+    const filtered = tests.length > 0;
+    const sorted = !!(sort && columns[sort.key]);
+    let rows = filtered
+      ? source.filter((row) =>
+          tests.every(({ column, allowed }) => values(column, row).some((v) => allowed.has(v))),
+        )
+      : source;
+    if (sorted && sort) {
+      const column = columns[sort.key];
+      const sign = sort.direction === 'ascend' ? 1 : -1;
+      // Cache formatted values before sorting. Empty cells stay last in both directions.
+      rows = rows
+        .map((row) => ({ row, key: values(column, row)[0] }))
+        .sort((a, b) => compare(a.key, b.key) * (a.key && b.key ? sign : 1))
+        .map(({ row }) => row);
+    }
+
+    return { rows, filtered, sorted };
+  }, [source, columns, filters, sort]);
 
   function clearFilters() {
     setFilters({});

@@ -1,63 +1,66 @@
 import { useEffect, useMemo, useState } from 'react';
 import { reviewOrders, type OrderIssue, type ReviewLine } from '@/services/api';
-import { ORDER_COLUMNS } from '@/config/orderColumns';
-import { invalid, type Key, type Draft } from './review';
+import { invalidFields, type Key, type Draft } from './review';
 
 export type Issue = { index: number; key: Key; message: string; master: OrderIssue['master'] };
-export function useOrderReview(rows: Draft[], origin: string, suppliers: string[], ready: boolean) {
+export function useOrderReview(
+  rows: Draft[],
+  lines: ReviewLine[],
+  origin: string,
+  suppliers: string[],
+  ready: boolean,
+  paused = false,
+) {
   const [attempt, retry] = useState(0);
+  const request = useMemo(
+    () => ({ lines, origin, suppliers, attempt }),
+    [lines, origin, suppliers, attempt],
+  );
   const [result, setResult] = useState<{
-    signature: string;
+    request: typeof request;
     issues: OrderIssue[];
     failure?: string;
   }>();
-  // Only send the seven fields needed for the same joins used by the solver.
-  const lines = useMemo(
-    () =>
-      rows.map(
-        ({
-          plan_id,
-          center_id,
-          center_sap,
-          drug_sap,
-          unit,
-          hospital_city,
-          zone_raw,
-        }): ReviewLine => ({
-          plan_id,
-          center_id,
-          center_sap,
-          drug_sap,
-          unit,
-          hospital_city,
-          zone_raw,
-        }),
-      ),
-    [rows],
-  );
-  const signature = useMemo(
-    () => JSON.stringify([lines, origin, suppliers, attempt]),
-    [lines, origin, suppliers, attempt],
-  );
+  const current =
+    ready &&
+    result?.request.lines === lines &&
+    result.request.origin === origin &&
+    result.request.suppliers === suppliers &&
+    result.request.attempt === attempt
+      ? result
+      : undefined;
+
+  // An explicit simulation check supersedes the debounced draft request. The
+  // saved order can contain normalized values that differ from the live draft.
+  async function checkNow(saved: ReviewLine[]) {
+    const input = { ...request, lines: saved };
+    try {
+      const issues = await reviewOrders(saved, origin, suppliers);
+      setResult({ request: input, issues });
+      return issues;
+    } catch (e) {
+      setResult({ request: input, issues: [], failure: String(e) });
+      throw e;
+    }
+  }
+
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || paused || current) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      const [draft, city, selected] = JSON.parse(signature) as [ReviewLine[], string, string[]];
-      reviewOrders(draft, city, selected, controller.signal)
+      reviewOrders(request.lines, request.origin, request.suppliers, controller.signal)
         .then((issues) => {
-          if (!controller.signal.aborted) setResult({ signature, issues });
+          if (!controller.signal.aborted) setResult({ request, issues });
         })
         .catch((e) => {
-          if (!controller.signal.aborted) setResult({ signature, issues: [], failure: String(e) });
+          if (!controller.signal.aborted) setResult({ request, issues: [], failure: String(e) });
         });
     }, 250);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [ready, signature]);
-  const current = ready && result?.signature === signature ? result : undefined;
+  }, [ready, paused, current, request]);
   const problems = useMemo(() => {
     const issues: Issue[] = [];
     const cells = new Map<string, string>();
@@ -68,19 +71,18 @@ export function useOrderReview(rows: Draft[], origin: string, suppliers: string[
       issues.push(issue);
     }
     rows.forEach((row, index) => {
-      for (const { key } of ORDER_COLUMNS)
-        if (invalid(key, row[key] ?? '')) {
-          append({
-            index,
-            key,
-            master: null,
-            message: key === 'qty' ? '数量必须为正整数' : '不能为空且最多 128 个字符',
-          });
-        }
+      for (const key of invalidFields(row)) {
+        append({
+          index,
+          key,
+          master: null,
+          message: key === 'qty' ? '数量必须为正整数' : '不能为空且最多 128 个字符',
+        });
+      }
     });
     for (const { row, field, message, master } of current?.issues ?? []) {
       const index = row - 1;
-      if (rows[index] && !invalid(field, rows[index][field] ?? ''))
+      if (rows[index] && !invalidFields(rows[index]).includes(field))
         append({ index, key: field, message, master });
     }
     return { issues, cells };
@@ -91,6 +93,7 @@ export function useOrderReview(rows: Draft[], origin: string, suppliers: string[
     checking: ready && !current,
     failure: current?.failure,
     retry: () => retry((v) => v + 1),
+    checkNow,
     lines,
   };
 }

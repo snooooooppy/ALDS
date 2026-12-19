@@ -39,6 +39,16 @@ class DatasetStatusResult:
 
 
 @dataclass(frozen=True)
+class DatasetOverview:
+    statuses: tuple[DatasetStatusResult, ...]
+    origins: list[str]
+    box_count: int
+    sap_count: int
+    suppliers: list[str]
+    temperatures: list[str]
+
+
+@dataclass(frozen=True)
 class DatasetImportResult:
     kind: DatasetKind
     imported: int
@@ -82,10 +92,11 @@ class DatasetService:
         if self._on_change:
             self._on_change()
 
-    def statuses(self) -> tuple[DatasetStatusResult, ...]:
+    def overview(self) -> DatasetOverview:
         specs = [s for s in self._catalog.all() if s.kind.value in master.CORE]
-        latest = self._repository.latest_many([spec.kind.value for spec in specs])
-        blocked = blocked_counts({k: center.records(latest, k) for k in master.CORE})
+        latest, temperatures = self._repository.latest_with_temperatures(master.CORE)
+        data = {kind: center.records(latest, kind) for kind in master.CORE}
+        blocked = blocked_counts(data)
         results: list[DatasetStatusResult] = []
         for spec in specs:
             snapshot = latest.get(spec.kind.value)
@@ -103,7 +114,14 @@ class DatasetService:
                     source=snapshot.source_file if snapshot else None,
                 )
             )
-        return tuple(results)
+        return DatasetOverview(
+            statuses=tuple(results),
+            origins=sorted({r["origin_city"] for r in data["quotes"] if r.get("origin_city")}),
+            box_count=len({r["box_id"] for r in data["geo"] if r.get("box_id")}),
+            sap_count=len({r["sap_code"] for r in data["pv"] if r.get("sap_code")}),
+            suppliers=sorted({r["supplier_id"] for r in data["geo"]}),
+            temperatures=temperatures,
+        )
 
     def import_files(
         self, kind: DatasetKind, files: Sequence[tuple[str, bytes]]
@@ -338,15 +356,6 @@ class DatasetService:
         )
         return f"{spec.label}模板.xlsx", content
 
-    def dispatch_catalog(self) -> dict[str, list[str]]:
-        data = self._repository.latest_many(["quotes", "geo", "pv"])
-        return {
-            kind: sorted({row[key] for row in data[kind].rows if row.get(key)})
-            if kind in data
-            else []
-            for kind, key in (("quotes", "origin_city"), ("geo", "box_id"), ("pv", "sap_code"))
-        }
-
     def suppliers(self) -> list[str]:
         snapshot = self._repository.latest("geo")
         return sorted({r["supplier_id"] for r in snapshot.rows}) if snapshot else []
@@ -355,10 +364,8 @@ class DatasetService:
         from alds.application.master_data import check_orders
         from alds.application.simulation_engine import build_context
 
-        data = self._repository.latest_many(list(master.FIELDS))
-        ctx, _ = build_context(
-            data, orders, origin, "0.80", self.temperatures(), self._temporary_sizes()
-        )
+        data, temperatures = self._repository.latest_with_temperatures(list(master.FIELDS))
+        ctx, _ = build_context(data, orders, origin, "0.80", temperatures, self._temporary_sizes())
         return check_orders(ctx)
 
     def review(
@@ -366,10 +373,8 @@ class DatasetService:
     ) -> list[OrderIssue]:
         from alds.application.simulation_engine import build_context
 
-        data = self._repository.latest_many(list(master.FIELDS))
-        ctx, _ = build_context(
-            data, rows, origin, "0.80", self.temperatures(), self._temporary_sizes()
-        )
+        data, temperatures = self._repository.latest_with_temperatures(list(master.FIELDS))
+        ctx, _ = build_context(data, rows, origin, "0.80", temperatures, self._temporary_sizes())
         issues: list[OrderIssue] = []
         order_gaps(ctx, suppliers or ctx["suppliers"], issues=issues)
         return issues

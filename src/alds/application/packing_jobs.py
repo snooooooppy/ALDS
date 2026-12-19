@@ -18,9 +18,12 @@ class PackingJobs:
         self.queue = ThreadPoolExecutor(max_workers=1)
         self.jobs: dict[str, Row] = {}
         self.lock = Lock()
+        self.closed = False
 
     def submit(self, session: Any, oid: str, revision: int, deep: bool) -> str:
         with session.lock, self.lock:
+            if self.closed:
+                raise AppError("WORKSPACE_CHANGED", "工作区已切换，请刷新后重试", 409)
             comparison = next(
                 (c for c in session.result["comparisons"] if c["order_id"] == oid), None
             )
@@ -190,7 +193,9 @@ class PackingJobs:
                 job["cancel"].set()
 
     def close(self) -> None:
-        for job in self.jobs.values():
-            job["cancel"].set()
+        with self.lock:
+            self.closed = True
+            for job in self.jobs.values():
+                job["cancel"].set()
+            self.jobs.clear()
         self.queue.shutdown(wait=True, cancel_futures=True)
-        self.jobs.clear()

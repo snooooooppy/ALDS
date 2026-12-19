@@ -1,4 +1,4 @@
-"""Verify Packvium in the packaged worker with an isolated sample database."""
+"""Verify packaged Packvium workers, sample pricing and normal shutdown."""
 
 import json
 import os
@@ -10,6 +10,31 @@ import time
 from typing import Any
 from urllib.parse import quote
 from urllib.request import Request, urlopen
+
+
+def windows_workers(parent_pid: int) -> set[int]:
+    """Inspect only multiprocessing children spawned by this instance of the workbench."""
+    script = (
+        "$ErrorActionPreference = 'Stop'; "
+        f"Get-CimInstance Win32_Process -Filter 'ParentProcessId = {parent_pid}' | "
+        "Where-Object { $_.CommandLine -like '*--multiprocessing-fork*' } | "
+        "ForEach-Object { $_.ProcessId }"
+    )
+    output = subprocess.check_output(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], timeout=15
+    )
+    return {int(pid) for pid in output.split()}
+
+
+def check_windows_workers(parent_pid: int) -> None:
+    workers = windows_workers(parent_pid)
+    cores = os.cpu_count() or 1
+    limit = 2 if cores >= 4 else 1
+    if not 1 <= len(workers) <= limit:
+        raise RuntimeError(f"unexpected solver processes on {cores} logical CPUs: {workers}")
+    if len(workers) < limit:
+        print("Helper unavailable, verifying single-worker fallback")
+    print(f"Ready solver processes on {cores} logical CPUs: {sorted(workers)}")
 
 
 def main() -> None:
@@ -39,11 +64,17 @@ def main() -> None:
                     break
                 except OSError:
                     time.sleep(0.2)
+            else:
+                raise RuntimeError("workbench did not become ready")
             call("orders/sample", {})
             results = call(
                 "simulations",
                 {"parameters": {"suppliers": call("datasets/suppliers"), "mode": "shadow_3d"}},
             )
+            if len(results["orders"]) != 50 or results["cost_summary"]["covered"] != 50:
+                raise RuntimeError("expected all 50 sample tickets to be priced")
+            if sys.platform == "win32":
+                check_windows_workers(proc.pid)
             order = next(
                 (
                     o
@@ -70,7 +101,10 @@ def main() -> None:
             if detail["engine"] != "Packvium 1.13.0" or not detail["placements"]:
                 raise RuntimeError(f"expected Packvium 1.13.0 placements, got {detail['engine']}")
             call("shutdown", {})
-            proc.wait(timeout=15)
+            if proc.wait(timeout=15) != 0:
+                raise RuntimeError(f"workbench exited with status {proc.returncode}")
+            if sys.platform == "win32" and (remaining := windows_workers(proc.pid)):
+                raise RuntimeError(f"solver processes left after shutdown: {sorted(remaining)}")
         finally:
             if proc.poll() is None:
                 proc.kill()

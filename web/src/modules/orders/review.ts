@@ -1,5 +1,5 @@
 import { ORDER_COLUMNS } from '@/config/orderColumns';
-import type { OrderRow } from '@/services/api';
+import type { OrderRow, ReviewLine } from '@/services/api';
 export type Draft = Omit<OrderRow, 'qty'> & { qty: string };
 export type Key = keyof Draft;
 export const core: Key[] = [
@@ -24,18 +24,60 @@ export function invalid(key: Key, value: string) {
   if (key === 'qty') return !/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value));
   return required.includes(key) && (!value.trim() || value.trim().length > 128);
 }
+
+// Draft rows are immutable. Keep the remote payload stable for edits to unrelated fields.
+function reviewLine({
+  plan_id,
+  center_id,
+  center_sap,
+  drug_sap,
+  unit,
+  hospital_city,
+  zone_raw,
+}: Draft): ReviewLine {
+  return { plan_id, center_id, center_sap, drug_sap, unit, hospital_city, zone_raw };
+}
+
+type Projection = { rows: Draft[]; lines: ReviewLine[] };
+export function projectDraft(rows: Draft[], previous?: Projection): Projection {
+  if (!previous || rows.length !== previous.rows.length)
+    return { rows, lines: rows.map(reviewLine) };
+  let lines = previous.lines;
+  rows.forEach((row, i) => {
+    if (row === previous.rows[i]) return;
+    const next = reviewLine(row);
+    if ((Object.keys(next) as (keyof ReviewLine)[]).every((key) => next[key] === lines[i][key]))
+      return;
+    if (lines === previous.lines) lines = lines.slice();
+    lines[i] = next;
+  });
+  return { rows, lines };
+}
+
+const invalidByRow = new WeakMap<Draft, Key[]>();
+export function invalidFields(row: Draft) {
+  let keys = invalidByRow.get(row);
+  if (!keys) {
+    keys = ORDER_COLUMNS.filter(({ key }) => invalid(key, row[key] ?? '')).map(({ key }) => key);
+    invalidByRow.set(row, keys);
+  }
+  return keys;
+}
+
 export function firstError(rows: Draft[]) {
-  for (const [i, row] of rows.entries())
-    for (const { key, label } of ORDER_COLUMNS)
-      if (invalid(key, row[key] ?? ''))
-        return {
-          index: i,
-          key,
-          message:
-            '第 ' +
-            (i + 1) +
-            ' 行' +
-            label +
-            (key === 'qty' ? '必须为正整数' : '不能为空且最多 128 个字符'),
-        };
+  for (const [i, row] of rows.entries()) {
+    const key = invalidFields(row)[0];
+    if (!key) continue;
+    const label = ORDER_COLUMNS.find((c) => c.key === key)!.label;
+    return {
+      index: i,
+      key,
+      message:
+        '第 ' +
+        (i + 1) +
+        ' 行' +
+        label +
+        (key === 'qty' ? '必须为正整数' : '不能为空且最多 128 个字符'),
+    };
+  }
 }
