@@ -4,6 +4,7 @@ import hashlib
 import json
 import multiprocessing as mp
 import os
+import zlib
 from collections import Counter, OrderedDict, deque
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
@@ -20,11 +21,9 @@ from alds.domain.packing3d.geometry import Row
 from alds.domain.packing3d.layouts import preview_layouts
 from alds.shared.errors import AppError
 
-BoxCounts = tuple[tuple[str, int], ...]
-Selection = tuple[BoxCounts, str]
 Candidate = tuple[str, str]  # unit_id, supplier
 Problem = tuple[Candidate, Row]
-Completed = tuple[Candidate, str, BoxCounts, str]
+Completed = tuple[Candidate, str, Row]
 
 
 def _loop(pipe: Connection) -> None:
@@ -46,11 +45,16 @@ def _loop(pipe: Connection) -> None:
                 layouts = {id(layout): layout for layout in detail["layouts"].values()}
                 result = dict(status="FEASIBLE", bins=list(layouts.values()), detail=detail)
             else:
+                if summary_only:
+                    # The process owns this request. Use portable row indices for cached layouts.
+                    for index, item in enumerate(req["items"]):
+                        item["line"] = str(index)
                 result = solve(req, seconds)
                 if summary_only and result["status"] == "FEASIBLE":
-                    # Verification ran in full. Automatic pricing needs no coordinates or row IDs.
-                    counts = Counter(b["box_type"] for b in result["bins"])
-                    result = dict(status="FEASIBLE", counts=tuple(sorted(counts.items())))
+                    bins = result.pop("bins")
+                    counts = Counter(b["box_type"] for b in bins)
+                    result["counts"] = tuple(sorted(counts.items()))
+                    result["layout"] = zlib.compress(json.dumps(bins).encode(), level=1)
         except Exception as e:
             result = failure("ENGINE_ERROR", str(e)[:250])
         pipe.send(result)
@@ -136,9 +140,12 @@ class Worker:
             try:
                 self.pipe.send((req, seconds, summary_only))
                 while not self.pipe.poll(0.05):
-                    if self.closed.is_set() or monotonic() > end or (cancel and cancel.is_set()):
+                    if self.closed.is_set() or (cancel and cancel.is_set()):
                         self._stop()
-                        return failure("UNKNOWN", "已取消或超过计算时限")
+                        return failure("UNKNOWN", "任务已取消")
+                    if monotonic() > end:
+                        self._stop()
+                        return failure("UNKNOWN", "计算进程超过计算时限，请重试")
                 result: Row = self.pipe.recv()
             except (EOFError, OSError):
                 self._stop()
@@ -180,14 +187,12 @@ class PackingWorkers:
     def run(self, req: Row, seconds: float = 2, cancel: Event | None = None) -> Row:
         return self.primary.run(req, seconds, cancel)
 
-    def select(
-        self, requests: Iterable[Problem], cache: dict[str, BoxCounts]
-    ) -> dict[Candidate, Selection]:
-        """Reuse verified counts within one simulation. Never share failures or placements."""
-        results: dict[Candidate, Selection] = {}
+    def select(self, requests: Iterable[Problem], cache: dict[str, Row]) -> dict[Candidate, Row]:
+        """Reuse verified layouts and native facts within one simulation. Never share failures."""
+        results: dict[Candidate, Row] = {}
         primary, helper = self.primary, self.helper
-        # Bound the number of materialized problems even for large uploads. The much
-        # smaller counts cache spans chunks and both supplier scopes of this run.
+        # Bound the number of materialized problems even for large uploads. The
+        # compressed layout cache spans chunks and both supplier scopes of this run.
         with ThreadPoolExecutor(max_workers=1) as executor:
             for chunk in batched(requests, 256):
                 if primary.closed.is_set():
@@ -195,11 +200,11 @@ class PackingWorkers:
                 groups: dict[str, list[Problem]] = {}
                 for ticket, req in chunk:
                     if not req:
-                        results[ticket] = (), "INVALID_INPUT"
+                        results[ticket] = failure("INVALID_INPUT", "箱型、尺寸或货物缺失")
                         continue
                     key = _selection_key(req)
                     if key in cache:
-                        results[ticket] = cache[key], "FEASIBLE"
+                        results[ticket] = cache[key]
                     else:
                         groups.setdefault(key, []).append((ticket, req))
                 pending = deque(groups.items())
@@ -215,10 +220,10 @@ class PackingWorkers:
                 done = self._drain(primary, primary, pending)
                 if extra:
                     done.extend(extra.result())
-                for ticket, key, counts, status in done:
-                    results[ticket] = counts, status
-                    if status == "FEASIBLE":
-                        cache[key] = counts
+                for ticket, key, answer in done:
+                    results[ticket] = answer
+                    if answer["status"] == "FEASIBLE":
+                        cache[key] = answer
         return results
 
     @staticmethod
@@ -231,10 +236,10 @@ class PackingWorkers:
                 key, group = pending.popleft()
             except IndexError:
                 return done
-            verified: BoxCounts | None = None
+            verified: Row | None = None
             for ticket, req in group:
                 if verified is not None:
-                    done.append((ticket, key, verified, "FEASIBLE"))
+                    done.append((ticket, key, verified))
                     continue
                 answer = worker.run(req, summary_only=True)
                 if worker is not primary and (
@@ -248,5 +253,5 @@ class PackingWorkers:
                 if primary.closed.is_set():
                     raise AppError("WORKSPACE_CHANGED", "工作区已切换，请重新测算", 409)
                 if answer["status"] == "FEASIBLE":
-                    verified = answer["counts"]
-                done.append((ticket, key, verified or (), answer["status"]))
+                    verified = answer
+                done.append((ticket, key, answer))

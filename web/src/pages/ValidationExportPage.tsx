@@ -1,6 +1,7 @@
 import { useRef, useEffect } from 'react';
 import { reportUrl, type Shipment, type OrderResult } from '@/services/api';
-import { gapText } from '@/modules/simulation-results/selectors';
+import { ReferenceTotals } from '@/modules/simulation-results/QuoteComparison';
+import { money } from '@/modules/simulation-results/selectors';
 import { warehouse } from '@/config/warehouse';
 
 type Review = {
@@ -61,7 +62,7 @@ export function ExportDialog({
         <div className="dispatch-row">
           确认发运订单
           <b>
-            {batch.order_ids.length} 票 · 预计总费用 ¥{batch.cost.current}
+            {batch.order_ids.length} 票 · 执行总费用 {money(batch.cost.current)}
           </b>
         </div>
         {review && (
@@ -89,15 +90,13 @@ export function ExportDialog({
               人工调整<b>{review.manual} 票</b>
             </div>
             <div className="dispatch-row">
-              与全部供应商最低价差额（{batch.comparable_count} 票可比）<b>{gapText(batch.cost)}</b>
-            </div>
-            <div className="dispatch-row">
               预约箱数<b>{batch.boxes.reduce((sum, b) => sum + b.count, 0)} 箱</b>
             </div>
             {review.scalar && <div className="notice notice--warn">本批未启用三维强校验。</div>}
             <small>请核对载荷、重心和顶部预留等三维规则。未配置的项目不能视为已验证。</small>
           </>
         )}
+        <ReferenceTotals cost={batch.cost} />
         <hr />
         预约箱型汇总明细
         <div>

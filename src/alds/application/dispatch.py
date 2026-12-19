@@ -2,7 +2,6 @@
 
 from collections import Counter, OrderedDict
 from dataclasses import replace
-from decimal import Decimal
 from threading import RLock
 from typing import Any
 
@@ -14,7 +13,7 @@ from alds.shared.errors import AppError
 
 
 def _ticket_subset(source: dict[str, Any], selected: set[str]) -> dict[str, Any]:
-    """Restrict both the working result and its slim tariff projection without mutating either."""
+    """Each comparison carries its own fixed-box contract quotes."""
     result = dict(source)
     for key in ("comparisons", "dispatch", "excluded", "rejects", "units"):
         if key in source:
@@ -37,8 +36,6 @@ def shipment(session: SimulationSession, revisions: dict[str, int]) -> Simulatio
     ids = [oid for oid in session.order_ids if oid in selected]
     # Keep batch-level pending_orders for the internal report. They have no shipment rows.
     result = _ticket_subset(session.result, selected)
-    if "_universe" in result:
-        result["_universe"] = _ticket_subset(result["_universe"], selected)
     return replace(
         session,
         order_ids=ids,
@@ -50,8 +47,6 @@ def shipment(session: SimulationSession, revisions: dict[str, int]) -> Simulatio
 
 def totals(batch: SimulationSession) -> dict[str, Any]:
     cost = presenter.cost(batch.result, batch.order_ids)
-    comparable = presenter.comparable_orders(cost)
-    saving = sum((Decimal(o["worst"]) - Decimal(o["current"]) for o in comparable), Decimal("0.00"))
     boxes: Counter[tuple[str, str]] = Counter()
     for comparison in batch.result["comparisons"]:
         for proposal in comparison["proposals"]:
@@ -67,8 +62,6 @@ def totals(batch: SimulationSession) -> dict[str, Any]:
         + (f"等 {len(cities)} 城" if len(cities) > 2 else ""),
         order_ids=batch.order_ids,
         cost=cost,
-        saving=str(saving),
-        comparable_count=len(comparable),
         boxes=[dict(supplier=s, box=b, count=n) for (s, b), n in sorted(boxes.items())],
         committed_at=batch.committed_at,
     )
@@ -100,11 +93,7 @@ class ReportArchive:
                 409,
                 validation["blockers"],
             )
-        cost = {
-            **summary["cost"],
-            "saving": summary["saving"],
-            "comparable_count": summary["comparable_count"],
-        }
+        cost = summary["cost"]
         orders = presenter.appointment_orders(batch)
         files = {
             "simulation": build_result_workbook(

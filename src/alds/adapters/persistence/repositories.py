@@ -94,7 +94,9 @@ class DatasetRepository:
     @staticmethod
     def _settings(session: Session) -> dict[str, Any]:
         pref = session.get(Preference, "master.calculation")
-        return json.loads(pref.value) if pref else {}
+        # Only configurable inputs belong to workspace settings. Cost is a fixed objective.
+        values = json.loads(pref.value) if pref else {}
+        return {key: values[key] for key in ("alpha", "rules", "mode") if key in values}
 
     def calculation_settings(self) -> dict[str, Any]:
         with self._session_factory() as session:

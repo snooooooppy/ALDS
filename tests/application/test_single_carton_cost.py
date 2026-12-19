@@ -1,9 +1,10 @@
-"""Single-carton preference for automatic cost recommendations."""
+"""A single native freight objective covers one carton and mixed stock."""
 
 from copy import deepcopy
 from unittest.mock import patch
 
 import pytest
+from packvium import Packer
 
 from alds.application import packing_service as packing
 from alds.domain.packing3d.geometry import Row
@@ -20,14 +21,67 @@ def _box(name: str, price: int, dimensions: tuple[int, int, int], **rule: int) -
 
 
 def _request(items: list[Row], boxes: list[Row], alpha: str = "1") -> Row:
-    return dict(
-        items=items, bins=boxes, temperature="T", strategy="cost", alpha=alpha, max_containers=5
-    )
+    return dict(items=items, bins=boxes, temperature="T", alpha=alpha, max_containers=5)
 
 
-@pytest.mark.parametrize("compare", [False, True])
-def test_35_piece_mixed_order_stops_at_lowest_verified_single_price(compare: bool) -> None:
-    # The joint search used to stop at 70 L although a 28 L layout exists.
+@pytest.mark.parametrize("alpha", ["0.8", "1"])
+def test_two_cheaper_cartons_win_even_when_a_single_carton_fits(alpha: str) -> None:
+    items = [dict(line="1", sap_code="A", size=(8000,) * 3, rotations=["XYZ", "YXZ"], qty=2)]
+    boxes = [_box("S", 60000, (100, 100, 100)), _box("L", 200000, (200, 100, 100))]
+    request = _request(items, boxes, alpha)
+    original = deepcopy(request)
+    with patch.object(Packer, "pack", autospec=True, side_effect=Packer.pack) as native:
+        result = packing.solve(request)
+    assert request == original
+    assert [b["box_type"] for b in result["bins"]] == ["S", "S"]
+    assert result["termination"] == "complete"
+    assert result["optimality"]["code"] in {"proven_optimal", "not_proven"}
+    assert result["optimality"]["lower_bound"][1] <= 120000
+    native.assert_called_once()
+    packer, products, stock = native.call_args.args
+    assert packer.solution_scorer is None
+    assert packer.config.objective == "lowest_cost"
+    assert packer.config.effort_budget is not None
+    assert [c.id for c in stock] == ["S", "L"]
+
+
+@pytest.mark.parametrize("extra_edge", [None, 106, 107])
+def test_unused_expensive_box_does_not_change_the_cheapest_split(extra_edge: int | None) -> None:
+    # Each L can hold one A next to one B, for 4 × 155 yuan. The optional XL costs
+    # more than the full bill, even when its usable volume exceeds the item volume.
+    items = [
+        dict(line=sap, sap_code=sap, qty=4, size=size, rotations=["XYZ", "YXZ"])
+        for sap, size in [("A", (7000, 4000, 7000)), ("B", (4000, 2000, 6000))]
+    ]
+    boxes = [_box("L", 155000, (80, 60, 80)), _box("S", 100000, (50, 60, 80))]
+    if extra_edge is not None:
+        boxes.append(_box("XL", 1000000, (extra_edge,) * 3))
+    with patch.object(Packer, "pack", autospec=True, side_effect=Packer.pack) as native:
+        result = packing.solve(_request(items, boxes, "0.8"))
+    native.assert_called_once()
+    assert [c.id for c in native.call_args.args[2]] == [b["box_type"] for b in boxes]
+    assert [b["box_type"] for b in result["bins"]] == ["L"] * 4
+    assert sum(b["metrics"]["packed_count"] for b in result["bins"]) == 8
+
+
+def test_an_exact_fit_keeps_native_proof_and_shows_no_larger_price_gap() -> None:
+    item = dict(line="1", sap_code="A", size=(1000,) * 3, qty=1, rotations=["XYZ"])
+    result = packing.solve(_request([item], [_box("B", 12345, (10, 10, 10))]))
+    assert result["optimality"]["code"] == "proven_optimal"
+    assert result["optimality"]["lower_bound"][1] == 12345
+    assert "gap_key" not in result["optimality"]
+
+
+def test_manual_billing_never_fills_unused_cartons_by_fabricating_item_limits() -> None:
+    items = [dict(line="1", sap_code="A", size=(8000,) * 3, rotations=["XYZ", "YXZ"], qty=4)]
+    box = _box("L", 200000, (200, 100, 100))
+    result = packing.solve(dict(bins=[box] * 3, items=items, alpha="0.8", temperature="T"))
+    assert result["status"] == "UNKNOWN"
+    assert "指定" in result["message"]
+    assert not result["bins"]
+
+
+def test_35_piece_mixed_order_can_use_cheapest_28_litre_carton() -> None:
     items = [
         dict(line=sap, sap_code=sap, qty=n, size=size, rotations=["XYZ", "YXZ"])
         for sap, n, size in [
@@ -43,24 +97,14 @@ def test_35_piece_mixed_order_stops_at_lowest_verified_single_price(compare: boo
         _box("70L", 286350, (490, 360, 360)),
         _box("97L", 286350, (460, 478, 447)),
     ]
-    req = _request(items, boxes)
-    if compare:
-        req["compare_multi_box_cost"] = True
-    before = deepcopy(req)
-    with patch.object(packing, "pack_containers", wraps=packing.pack_containers) as native:
-        result = packing.solve(req)
-    assert req == before
-    assert result["status"] == "FEASIBLE"
+    result = packing.solve(_request(items, boxes))
     (box,) = result["bins"]
     assert box["box_type"] == "28L"
     assert box["metrics"]["packed_count"] == 35
     assert box["checks"]["top_loading"] == "PASS"
-    native.assert_called_once()
-    assert native.call_args.kwargs["max_containers"] == 1
-    assert [b["box_type"] for b in native.call_args.args[0]] == ["28L"]
 
 
-def test_screening_uses_net_volume_allowed_directions_and_combined_sap_limits() -> None:
+def test_hard_constraints_still_hold_with_all_candidate_cartons_present() -> None:
     items = [
         dict(
             line=line, sap_code="A", size=(2000, 1000, 1000), qty=1, rotations=["XYZ"], weight_g=50
@@ -71,56 +115,35 @@ def test_screening_uses_net_volume_allowed_directions_and_combined_sap_limits() 
         items,
         [
             _box("costlier", 51, (20, 20, 14)),
-            _box("volume", 1, (20, 20, 12)),
-            _box("orientation", 2, (10, 50, 10)),
-            dict(_box("cap", 3, (20, 20, 20)), limits={"A": 1}),
-            _box("payload", 4, (20, 20, 20), max_payload_g=99),
-            _box("exact", 50, (20, 25, 10), max_payload_g=100),
+            _box("volume", 30, (20, 20, 12)),
+            _box("orientation", 30, (10, 50, 10)),
+            dict(_box("cap", 30, (20, 20, 20)), limits={"A": 1}),
+            _box("payload", 30, (20, 20, 20), max_payload_g=99),
+            _box("exact", 50, (20, 25, 10), reserved_height_mm=0),
         ],
-        alpha="0.8",
+        "0.8",
     )
-    with patch.object(packing, "pack_containers", wraps=packing.pack_containers) as native:
-        result = packing.solve(req)
+    result = packing.solve(req)
     assert [b["box_type"] for b in result["bins"]] == ["exact"]
-    native.assert_called_once()
-    assert [b["box_type"] for b in native.call_args.args[0]] == ["exact"]
 
 
-@pytest.mark.parametrize("compare", [True, False])
-def test_multi_carton_fallback_keeps_stock_excluded_from_single_screen(compare: bool) -> None:
-    items = [dict(line="1", sap_code="A", size=(1000, 1000, 1000), qty=3, rotations=["XYZ"])]
-    req = _request(items, [_box("small", 5, (20, 10, 10))])
-    result = packing.solve(dict(req, compare_multi_box_cost=compare))
-    assert [len(b["placements"]) for b in result["bins"]] == [2, 1]
-
-
-def test_single_timeout_does_not_block_the_next_carton_or_start_a_split() -> None:
-    item = dict(line="1", sap_code="A", size=(1000, 1000, 1000), qty=2, rotations=["XYZ"])
-    boxes = [_box("a", 1, (20, 10, 10)), _box("b", 5, (30, 10, 10))]
-    native = packing.pack_containers
-
-    def search(stock, items, seconds, **options):
-        assert options["max_containers"] == 1 and 0 < seconds < 2
-        if stock[0]["box_type"] == "a":
-            return "UNKNOWN", []
-        return native(stock, items, seconds, **options)
-
-    with patch.object(packing, "pack_containers", side_effect=search):
-        answer = packing.solve(_request([item], boxes))
-    assert [b["box_type"] for b in answer["bins"]] == ["b"]
-
-
-def test_optional_comparison_timeout_keeps_the_verified_single() -> None:
-    item = dict(line="1", sap_code="A", size=(1000, 1000, 1000), qty=2, rotations=["XYZ"])
-    boxes = [_box("small", 1, (10, 10, 10)), _box("large", 5, (20, 10, 10))]
-    native = packing.pack_containers
-
-    def search(stock, items, seconds, **options):
-        if options["max_containers"] > 1:
-            return "UNKNOWN", []
-        return native(stock, items, seconds, **options)
-
-    with patch.object(packing, "pack_containers", side_effect=search) as calls:
-        answer = packing.solve(dict(_request([item], boxes), compare_multi_box_cost=True))
-    assert [call.kwargs["max_containers"] for call in calls.call_args_list] == [1, 5]
-    assert [b["box_type"] for b in answer["bins"]] == ["large"]
+def test_p122_more_expensive_stock_does_not_displace_bx56() -> None:
+    items = [
+        dict(line=sap, sap_code=sap, qty=qty, size=dims, rotations=["XYZ", "YXZ"])
+        for sap, qty, dims in [
+            ("CN05-024", 6, (20000, 15000, 10000)),
+            ("CN05-IBI363005", 9, (12000, 9000, 7000)),
+            ("CN05-IBI363010", 12, (10000, 8000, 6000)),
+        ]
+    ]
+    boxes = [
+        _box("BX130", 390600, (507,) * 3),
+        _box("BX28", 186000, (304,) * 3),
+        _box("BX56", 241800, (383,) * 3),
+        *[_box(f"E{edge}", edge * 1000, (edge,) * 3) for edge in range(520, 600, 10)],
+    ]
+    result = packing.solve(_request(items, boxes, "0.8"))
+    assert [b["box_type"] for b in result["bins"]] == ["BX56"]
+    assert result["optimality"]["code"] == "not_proven"
+    assert result["optimality"]["gap_key"] == 1
+    assert result["optimality"]["absolute_gap"] == 55800

@@ -74,13 +74,14 @@ def test_filtered_suppliers_do_not_change_the_comparison_range() -> None:
     low = {"supplier_id": "S1", "complete": True, "total_amount": "90.00"}
     high = {"supplier_id": "S2", "complete": True, "total_amount": "100.00"}
     selected = {"order_id": "O1", "selected_supplier": "S2", "proposals": [high]}
-    summary = costs.summarize_costs(
-        {"comparisons": [selected]},
-        universe_result={"comparisons": [dict(selected, proposals=[low, high])]},
-    )
-    assert (summary.best, summary.current, summary.worst, summary.gap) == (
-        "90.00",
+    selected["quotes"] = [
+        dict(supplier_id=p["supplier_id"], amount=p["total_amount"], in_pool=p is high, reason="")
+        for p in [low, high]
+    ]
+    summary = costs.summarize_costs({"comparisons": [selected]})
+    assert (summary.benchmark_mean, summary.current, summary.benchmark_saving) == (
+        "95.00",
         "100.00",
-        "100.00",
-        "10.00",
+        "-5.00",
     )
+    assert summary.pool_difference is None

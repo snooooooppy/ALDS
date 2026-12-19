@@ -22,7 +22,6 @@ class VolumeRuleConfig:
     engine_version: str = "Packvium"
     default_origin_city: str = "苏州"
     load_threshold_T: str = "0.50"  # 沿用，不复用为容积系数
-    max_boxes_per_order: int = 5
     cross_zone_merge_forbidden: bool = True  # B2 法规硬约束，不可关闭
     one_order_one_supplier: bool = True  # B5 一票不拆多家
     amount_requires_box_volume_map: bool = True  # B1 映射开关
@@ -681,7 +680,7 @@ def freeze_snapshot_v2(
         "engine_version": cfg.engine_version,
         "default_origin_city": cfg.default_origin_city,
         "load_threshold_T": cfg.load_threshold_T,
-        "max_boxes_per_order": cfg.max_boxes_per_order,
+        "box_count_limit": "unit_item_count",
         "cross_zone_merge_forbidden": cfg.cross_zone_merge_forbidden,
         "one_order_one_supplier": cfg.one_order_one_supplier,
         "amount_requires_box_volume_map": cfg.amount_requires_box_volume_map,

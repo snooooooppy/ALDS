@@ -1,75 +1,86 @@
 # 模拟会话与人工调整
 
-[业务评审与样本对照](business-review.md)
+[业务评审与样本对照](business-review.md) · [三维装箱流程](../packing3d.md#三维求解流程) · [导出与复算说明](../delivery/export-spec.md)
 
-## 会话生命周期
+## 创建测算
 
-- `POST /simulations` 创建会话：冻结数据集版本、参数（供应商、起点、α）与当次订单行，返回 `simulation_id`。
-- 会话只活在进程内存：应用退出即销毁。
-- 新会话创建或任一数据集导入/清空时，旧会话标记为 `expired`；过期会话禁止预览、保存与导出。
-- 模拟结果结构固定为 `comparisons + dispatch + batch + _universe`；`_universe` 是全集供应商的最小投影，仅用于三成本 best/worst。
+`POST /api/v1/simulations` 使用本次订单、勾选供应商、发货城市、容积系数 α、装箱规则及主数据创建会话，返回 `simulation_id`。新测算或工作区数据变化会使旧会话过期。会话仅保存在当前进程的内存中。
+
+1. 核对同票收货信息、商品资料和线路报价。不能参与测算的订单保留在 `pending_orders`。其他票继续测算。
+2. 每个勾选供应商按温区将候选箱型、合同单价和业务约束交给 Packvium。只有能覆盖整票全部温区的可执行方案参与推荐。按整票运费升序选择，价格相同按供应商编号排序。
+3. 用选定的执行箱单向全库核价。若此时发现勾选供应商有更低的可执行同箱报价，自动推荐会更新。未勾选供应商只参与基准计算。
+4. 各票保存竞价池方案和全库同箱型报价。有效报价按每家每票记录一次，无法提供同条件报价时保留原因。查询、勾选发运和导出均复用本次报价。
 
 ## 逐票修订
 
-- 每票维护独立 `revision`，初始为 0。
-- 预览与保存都必须携带 `expected_revision`；不匹配返回 `409 REVISION_CONFLICT`。
-- 预览在副本上计算，校验成功后更新会话工作快照并生成 `order.draft_id`。刷新后仍可看到预览，成本汇总包含全部草稿。草稿仅存于进程内，退出应用或重新模拟后失效。
-- 继续编辑时传入当前 `draft_id`。保存原样草稿时传入 `draft_id`、`expected_revision` 和空 `segments`，无需重建报价。草稿标识冲突返回 `409 DRAFT_CONFLICT`。保存成功才递增订单版本并清除草稿标识。
-- 已有草稿时，省略或传空草稿编号也会触发冲突。撤销需携带当前草稿编号和订单版本，仅恢复本票上次保存的状态，版本保持不变，导出前仍需提交。
-- 单票保存只改目标票的 lines、金额与 dispatch 行，其他票逐字节不变。
+- `revision` 是订单已保存的版本，初始为 0。预览、保存、撤销均需传入 `expected_revision`，版本冲突返回 `409 REVISION_CONFLICT`。
+- 成功预览会更新当前票的工作副本和成本汇总，并返回 `order.draft_id`。刷新页面仍可查看预览。预览响应的外层 `revision` 为待保存的下一版本，继续修改时使用 `order.revision` 作为已保存版本。
+- 继续编辑、保存或撤销已有草稿时需传入最新的 `draft_id`。缺失或不匹配会返回 `409 DRAFT_CONFLICT`。保存原样草稿时发送草稿编号、已保存版本和空 `segments`，省略 `supplier_id`，即可复用已验证的草稿。
+- 保存使本票版本递增并清除草稿标识。撤销恢复本票最近一次保存的供应商、箱型、费用、全库报价和标记，版本保持不变。其他票不受影响。
+- 预览包含草稿的发运范围时可以看到测算金额。确认发运前，须先保存或撤销范围内的草稿。
 
-## 调整能力
+## 可调整内容
 
-| 能力 | 请求 | 行为 |
+| 调整 | 请求字段 | 行为 |
 |---|---|---|
-| 逐段改箱型/箱数 | `segments[{unit_id, box_id, box_count}]` | `reprice_order_segments`，逐段查真实报价 |
-| 人工单价 | `segments[].unit_price` | `reprice_manual_order`，B 档；未给单价的段沿用已保存人工价，其余段查真实报价 |
-| 再次修改 | 已有人工票再次提交箱数 | 复用 `manual_quote` 中同温区单价，保留其他温段 |
-| 切换供应商 | `supplier_id` | 仅改目标票选中方案与 dispatch，`selection_source=manual` |
+| 切换供应商 | `supplier_id` | 切换至勾选范围内的有效方案，按新执行箱单更新基准与最低备选价 |
+| 箱型或箱数 | `segments[].unit_id`、`box_id`、`box_count` | 用发运单元编号识别温区。多次修改时保留其他温区已指定的箱型和箱数。关键条件相同时，逐个温区保存与一次保存的核价范围一致 |
+| 人工单价 | `segments[].unit_price` | 只调整当前承运商的执行费用。同温区已有人工单价时，再次修改箱数仍沿用该价格。原始合同报价继续用于全库基准和其他方案的备选比较 |
+| 恢复合同价 | `segments[].reset_price=true` | 清空同段的 `unit_price`。若同时变更了箱型或箱数，使用变更后的执行箱单复核报价 |
 
-硬约束不变：一票只选一家供应商；不同温区不混装；允许增加箱数，减少箱数时仍须满足有效容积与单品数量限制；金额按段 `(单价 × 箱数)` 量化后求和。
+一票由同一家供应商承运，不同温区分开装箱。自动和人工装箱都以各温区的商品总件数为箱数上限，接口通过 `segments[].max_box_count` 返回该值。人工指定的每个箱型和箱数都须精确匹配，每箱非空。自动未找到可行布局时，可在有有效合同的温区另行选箱复核。若 Packvium 未找到符合要求的方案，本次调整不会覆盖原方案。
+
+任何人工价格都不能绕过合同、线路时效、温区、箱型、容量及装箱限制。手动选择的供应商不会因重新核价而被自动替换。
 
 ## 人工修改标记
 
-每次测算保留首次推荐快照。供应商对照首次推荐的承运商，各温区的箱型、箱数对照当前承运商最初的装箱方案。人工单价对照当前承运商、线路、温区及所选箱型的合同价。自动联动的报价与金额不标记。
+每次测算保留首次推荐快照。供应商对照首次推荐的承运商，各温区箱型和箱数对照当前承运商最初的装箱方案。人工单价对照当前承运商在对应线路、温区和箱型下的合同价。自动联动的报价与金额不标记。
 
-清空最后一个人工单价时，如果箱型和箱数与调价前一致，系统恢复当前承运商调价前的合同报价，保留其他承运商的独立报价和人工调整。如果装箱方案也有变化，系统只对箱型或箱数发生变化的温区重新比价。
-
-预览、保存和导出使用相同的字段对照规则。撤销草稿后恢复最近保存的标记，改回原值或恢复系统推荐后取消相应标记。发运勾选、筛选、排序不影响标记。
+预览、保存和导出采用相同的字段对照规则。改回原值或恢复系统推荐后取消相应标记。发运勾选、筛选和排序不改变标记。
 
 ## 恢复推荐与摆放预览
 
-「恢复系统推荐」使用原始票行重新选箱、比价并递增版本。已有保存记录的票（`revision > 0`）须显式传入 `confirm_reset=true`，否则返回 `409 RESET_CONFIRMATION_REQUIRED`。草稿、版本冲突、已锁定发运和会话过期仍会阻止恢复。普通提交后恢复推荐会取消该次提交，需再次提交。
+「恢复系统推荐」使用原始订单行重新计算本票的装箱方案和报价，成功后版本递增。已有保存记录的票（`revision > 0`）须显式传入 `confirm_reset=true`，否则返回 `409 RESET_CONFIRMATION_REQUIRED`。未保存的草稿、版本冲突、锁定发运和会话过期会阻止恢复。普通提交后恢复推荐会取消该次提交。
 
-「重新摆放」使用现有只读 3D 预览任务，不改变本票的承运商、箱型、箱数、费用或版本。
+3D 预览中的「重新摆放」不改变承运商、箱型、箱数、费用或订单版本。
 
-## 校验
+## 执行费用和对比指标
 
-`GET /simulations/{id}/validation` 返回：
+`cost_summary.orders[].quotes` 逐家列出执行箱单对应的合同报价，含 `supplier_id`、是否在竞价池 `in_pool`、金额 `amount` 和排除原因 `reason`。发运预览使用相同的成本结构，位于响应的 `cost` 字段。
 
-- `SIMULATION_EXPIRED`：参数或数据已变化；
-- `UNSAVED_ORDER`：存在已预览未保存的票；
-- `INCOMPLETE_ORDER`：选中方案不完整且未人工放行。
+| 字段 | 逐票含义 |
+|---|---|
+| `current` | 最终选择的整票执行费用，含人工单价。每个温区合计后四舍五入到分，再汇总整票 |
+| `pool_alternative` | 勾选供应商中除当前承运商之外，最低的有效同箱型整票合同价。并列供应商见 `pool_alternative_suppliers` |
+| `pool_difference` | 本轮竞价节省，按最低备选价减执行价计算 |
+| `benchmark_mean` | 市场基准取全库有效同箱型整票合同价的算术平均值。至少两家有效，包含执行供应商原合同价，逐票四舍五入到分 |
+| `benchmark_saving` | 较市场基准节省，按市场基准价减执行价计算 |
 
-存在任一阻断项时 `valid=false`，不得导出。修改后需重新提交才能导出。
+汇总按列累加。全库和竞价池各自统计可比票数 `benchmark_count` 和 `pool_count`。缺少可比报价时，相应指标为 `null`，该票仍计入执行费用。负值说明执行价高于对应参照价。两项差额不可相加。
 
-## 三成本
+## 校验、确认与归档
 
-- `best / current / worst` 取 `costs.summarize_costs` 单一真源。
-- best/worst 使用全集供应商的 `_universe`；current 使用当前勾选与人工结果。
-- 发运只缩小票的范围，保留这些票在全部供应商中的报价。逐段改箱后同步该票在 `_universe` 中的条目。人工填写的金额只进入实际费用，原有独立有效报价仍可作为比较基准。
-- `gap` 和 `saving` 只在同时有当前费用与有效基准的票中计算。发运响应的 `comparable_count` 为零时，不展示差额。
+普通提交前可通过 `GET /api/v1/simulations/{id}/validation` 核对阻断项。会话过期、未保存草稿、订单被排除、方案不完整、箱数或容量不合规、三维强校验未通过等情况均可阻止提交。普通提交后若再调整，需重新提交才能导出。
+
+发运确认用 `revisions` 指定发运范围和订单版本。系统只汇总该范围内的执行金额及对应的可比票，确认时再次校验并锁定本批。已锁定的批次不再接受编辑。归档保留当前工作区最近三批已确认的报表，退出应用后请使用已经下载的文件。
 
 ## 接口
 
+下表路径均以 `/api/v1` 为前缀。
+
 | 方法 | 路径 |
 |---|---|
-| POST | `/api/v1/orders/import` |
-| GET / PUT | `/api/v1/orders` |
-| POST | `/api/v1/simulations` |
-| GET | `/api/v1/simulations/{id}` |
-| POST | `/api/v1/simulations/{id}/orders/{orderId}/preview` |
-| POST | `/api/v1/simulations/{id}/orders/{orderId}/discard` |
-| PATCH | `/api/v1/simulations/{id}/orders/{orderId}` |
-| POST | `/api/v1/simulations/{id}/orders/{orderId}/recalculate?revision={revision}&confirm_reset=true` |
-| GET | `/api/v1/simulations/{id}/validation` |
+| POST | `/orders/import` |
+| GET / PUT | `/orders` |
+| POST | `/simulations` |
+| GET | `/simulations/{id}` |
+| POST | `/simulations/{id}/orders/{orderId}/preview` |
+| POST | `/simulations/{id}/orders/{orderId}/discard` |
+| PATCH | `/simulations/{id}/orders/{orderId}` |
+| POST | `/simulations/{id}/orders/{orderId}/recalculate?revision={revision}&confirm_reset=true` |
+| GET | `/simulations/{id}/validation` |
+| POST | `/simulations/{id}/commit` |
+| POST | `/simulations/{id}/shipment` 预览发运，追加 `?confirm=true` 确认并归档 |
+| GET | `/simulations/{id}/exports/{kind}` |
+| GET | `/reports` |
+| GET | `/reports/{id}/{kind}` |

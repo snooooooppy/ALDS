@@ -33,7 +33,6 @@ class RuleConfig:
     engine_version: str = "Packvium"
     default_origin_city: str = "苏州"
     load_threshold_T: str = "0.50"
-    max_boxes_per_order: int = 5
     # 以下为法规 / 用户拍板级硬约束，不提供关闭开关
     cross_zone_merge_forbidden: bool = True
     one_order_one_supplier: bool = True
@@ -400,8 +399,9 @@ def build_rate_index(rates: list, manual: list, issues: list):
 # ---------------------------------------------------------------------------
 # 定价（B1 映射开关）
 # ---------------------------------------------------------------------------
-def price_unit(unit, plan, supplier_id, volume_map, rate_index, cfg, issues):
-    line = {
+def unpriced_unit(unit, supplier_id):
+    """Retain a complete route even if the solver hasn't supplied a billable plan."""
+    return {
         "unit_id": unit["unit_id"],
         "order_id": unit["order_id"],
         "zone_id": unit["zone_id"],
@@ -411,9 +411,9 @@ def price_unit(unit, plan, supplier_id, volume_map, rate_index, cfg, issues):
         "dest_city": unit["dest_city"],
         "business_date": unit.get("business_date", ""),
         "qty": unit["qty"],
-        "boxes": [{"box_id": b, "n": n} for b, n in plan["boxes"]],
-        "n_boxes": plan["n_boxes"],
-        "load_rate": str(plan["load_rate"]),
+        "boxes": [],
+        "n_boxes": 0,
+        "load_rate": "",
         "supplier_id": supplier_id,
         "amount": None,
         "rate_id": None,
@@ -422,6 +422,15 @@ def price_unit(unit, plan, supplier_id, volume_map, rate_index, cfg, issues):
         "reason": "",
         "parts": [],
     }
+
+
+def price_unit(unit, plan, supplier_id, volume_map, rate_index, cfg, issues):
+    line = unpriced_unit(unit, supplier_id)
+    line.update(
+        boxes=[{"box_id": b, "n": n} for b, n in plan["boxes"]],
+        n_boxes=plan["n_boxes"],
+        load_rate=str(plan["load_rate"]),
+    )
     mapped = []
     for b, n in plan["boxes"]:
         band = volume_map.get((supplier_id, unit["group_id"], b))
@@ -463,7 +472,8 @@ def price_unit(unit, plan, supplier_id, volume_map, rate_index, cfg, issues):
                 )
             )
             return line
-        amt = (rate["price"] * n).quantize(Q2, rounding=ROUND_HALF_UP)
+        # Keep the same thousandths as Packvium until this whole segment is billed.
+        amt = rate["price"] * n
         total += amt
         line["parts"].append(
             {
@@ -604,7 +614,7 @@ def freeze_snapshot(cfg, inputs: dict, rate_index, issues):
         "engine_version": cfg.engine_version,
         "default_origin_city": cfg.default_origin_city,
         "load_threshold_T": cfg.load_threshold_T,
-        "max_boxes_per_order": cfg.max_boxes_per_order,
+        "box_count_limit": "unit_item_count",
         "cross_zone_merge_forbidden": cfg.cross_zone_merge_forbidden,
         "one_order_one_supplier": cfg.one_order_one_supplier,
         "amount_requires_box_volume_map": cfg.amount_requires_box_volume_map,

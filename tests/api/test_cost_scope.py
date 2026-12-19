@@ -9,6 +9,7 @@ from openpyxl import load_workbook
 from alds.application.simulation_presenter import cost
 
 from .test_simulations import (
+    _limit_sap1,
     _order_csv,
     _order_id,
     _order_row,
@@ -23,6 +24,8 @@ def _two_zone_quotes(client: TestClient, suppliers: list[str]) -> tuple[dict, st
     offers = [
         ("S1", "2-8℃", "B1", "100"),
         ("S2", "2-8℃", "B1", "120"),
+        ("S1", "2-8℃", "B4", "100"),
+        ("S2", "2-8℃", "B4", "120"),
         ("S1", "2-8℃", "B3", "160"),
         ("S2", "2-8℃", "B3", "180"),
         ("S1", "15-25℃", "B1", "100"),
@@ -37,6 +40,7 @@ def _two_zone_quotes(client: TestClient, suppliers: list[str]) -> tuple[dict, st
         ],
         quotes=[[sid, "苏州", "北京", zone, box, price, "24"] for sid, zone, box, price in offers],
     )
+    _limit_sap1(client, "B4", 1, "S1", "S2")
     rows = [{**_order_row("P", "01", "2"), "运输温区": zone} for zone in ("2-8℃", "15-25℃")]
     client.post(
         "/api/v1/orders/import", files={"file": ("orders.csv", _order_csv(rows), "text/csv")}
@@ -54,7 +58,8 @@ def _two_zone_quotes(client: TestClient, suppliers: list[str]) -> tuple[dict, st
 def test_price_reset_restores_independent_quotes(client: TestClient, suppliers: list[str]) -> None:
     sim, path = _two_zone_quotes(client, suppliers)
     order = sim["orders"][0]
-    assert sim["cost_summary"]["worst"] == "240.00"
+    assert sim["cost_summary"]["benchmark_mean"] is None
+    assert sim["cost_summary"]["orders"][0]["quotes"][1]["reason"]
     segment = {"unit_id": order["order_id"] + "#2-8℃", "box_id": "B1", "box_count": 1}
     client.patch(
         path, json={"expected_revision": 0, "segments": [{**segment, "unit_price": "45"}]}
@@ -78,11 +83,11 @@ def test_price_reset_restores_independent_quotes(client: TestClient, suppliers: 
 
 
 @pytest.mark.parametrize(
-    ("box", "count", "current", "worst"),
-    [("B1", 2, "300.00", "360.00"), ("B3", 1, "260.00", "300.00")],
+    ("box", "count", "current", "rival"),
+    [("B4", 2, "300.00", "360.00"), ("B3", 1, "260.00", "300.00")],
 )
 def test_price_reset_reprices_only_changed_packing(
-    client: TestClient, box: str, count: int, current: str, worst: str
+    client: TestClient, box: str, count: int, current: str, rival: str
 ) -> None:
     sim, path = _two_zone_quotes(client, ["S1", "S2"])
     oid = sim["orders"][0]["order_id"]
@@ -100,8 +105,9 @@ def test_price_reset_reprices_only_changed_packing(
         .json()
     )
     assert result["order"]["current_amount"] == current
-    assert result["cost_summary"]["worst"] == worst
-    assert result["cost_summary"]["orders"][0]["n_complete"] == 2
+    assert result["order"]["proposals"][1]["total_amount"] == rival
+    assert result["cost_summary"]["pool_difference"] is None
+    assert result["cost_summary"]["benchmark_count"] == 0
 
 
 def test_price_reset_keeps_another_carriers_override(client: TestClient) -> None:
@@ -135,14 +141,14 @@ def test_price_reset_keeps_another_carriers_override(client: TestClient) -> None
 
 
 @pytest.mark.parametrize(
-    ("supplier", "current", "gap", "saving"),
+    ("supplier", "current", "saving"),
     [
-        ("S1", "100.00", "10.00", "0.00"),
-        ("S2", "90.00", "0.00", "10.00"),
+        ("S1", "100.00", "-5.00"),
+        ("S2", "90.00", "5.00"),
     ],
 )
 def test_subset_uses_all_tariffs_without_inviting_other_carriers(
-    client: TestClient, supplier: str, current: str, gap: str, saving: str
+    client: TestClient, supplier: str, current: str, saving: str
 ) -> None:
     _seed_all(client)
     run = client.post("/api/v1/simulations", json={"parameters": {"suppliers": [supplier]}}).json()
@@ -154,12 +160,11 @@ def test_subset_uses_all_tariffs_without_inviting_other_carriers(
     preview = client.post(url + "/shipment", json=selected).json()
     amounts = preview["cost"]
     assert amounts["orders"] == [o for o in run["cost_summary"]["orders"] if o["order_id"] == oid]
-    assert amounts["best"] == "90.00"
-    assert amounts["worst"] == "100.00"
+    assert amounts["benchmark_mean"] == "95.00"
     assert amounts["current"] == current
-    assert amounts["gap"] == gap
-    assert preview["saving"] == saving
-    assert preview["comparable_count"] == amounts["total"] == 1
+    assert amounts["benchmark_saving"] == saving
+    assert amounts["benchmark_count"] == amounts["total"] == 1
+    assert amounts["pool_count"] == 0 and amounts["pool_difference"] is None
     assert {box["supplier"] for box in preview["boxes"]} == {supplier}
     # Re-expanding the selection must still find the other ticket and all its tariffs.
     assert client.post(url + "/shipment", json=full).json()["cost"] == run["cost_summary"]
@@ -168,13 +173,11 @@ def test_subset_uses_all_tariffs_without_inviting_other_carriers(
     assert client.get("/api/v1/reports").json()[0] == confirmed
     download = client.get(f"/api/v1/reports/{sid}/simulation")
     workbook = load_workbook(BytesIO(download.content))
-    for sheet, carrier, value in [("成本最优", "S2", "90.00"), ("成本最差", "S1", "100.00")]:
-        rows = list(workbook[sheet].values)
-        assert len(rows) == 3
-        assert rows[1][:3] == (oid, carrier, value)
-        assert rows[-1][2] == value
-    assert workbook["成本汇总"]["B3"].value == current
-    assert list(workbook["成本汇总"].values)[-1][1] == saving
+    rows = list(workbook["全库基准分析"].values)
+    assert len(rows) == 3
+    assert {row[:3] for row in rows[1:]} == {(oid, "S1", 100), (oid, "S2", 90)}
+    assert workbook["成本汇总"]["B3"].value == float(current)
+    assert workbook["成本汇总"]["B5"].value == float(saving)
     appointment = load_workbook(BytesIO(client.get(url + "/exports/appointment").content))
     assert appointment.active.max_row == 2
     assert appointment.active["B2"].value == supplier
@@ -199,14 +202,13 @@ def test_manual_amount_never_becomes_the_benchmark(client: TestClient) -> None:
     batch = client.post(url + "/shipment?confirm=true", json={"revisions": {oid: 1}}).json()
     amounts = batch["cost"]
     assert amounts["current"] == "75.01"
-    assert amounts["comparable"] is True
-    assert batch["comparable_count"] == 1
-    assert batch["saving"] == "24.99"
-    assert amounts["gap"] == "-14.99"
+    assert amounts["benchmark_count"] == 1 and amounts["pool_count"] == 0
+    assert amounts["benchmark_mean"] == "95.00"
+    assert amounts["benchmark_saving"] == "19.99"
+    assert amounts["pool_difference"] is None
     workbook = load_workbook(BytesIO(client.get(url + "/exports/simulation").content))
-    assert workbook["成本汇总"]["B3"].value == "75.01"
-    assert workbook["成本汇总"]["B5"].value == "-14.99"
-    assert (amounts["best"], amounts["worst"]) == ("90.00", "100.00")
+    assert workbook["成本汇总"]["B3"].value == 75.01
+    assert workbook["成本汇总"]["B5"].value == 19.99
 
 
 def test_manual_rate_cannot_create_a_missing_benchmark(client: TestClient) -> None:
@@ -233,37 +235,42 @@ def test_tied_carriers_are_reported_once_per_ticket(client: TestClient) -> None:
     url = "/api/v1/simulations/" + run["simulation_id"]
     oid = _order_id("P002", "02")
     batch = client.post(url + "/shipment?confirm=true", json={"revisions": {oid: 0}}).json()
-    assert batch["cost"]["orders"][0]["n_complete"] == 2
-    assert batch["cost"]["best"] == batch["cost"]["worst"] == "110.00"
+    assert batch["cost"]["benchmark_count"] == 1
+    assert batch["cost"]["benchmark_mean"] == "110.00"
+    assert batch["cost"]["benchmark_saving"] == "0.00"
     workbook = load_workbook(BytesIO(client.get(url + "/exports/simulation").content))
-    for title in ["成本最优", "成本最差"]:
-        sheet = workbook[title]
-        assert sheet.max_row == 3
-        assert set(sheet["B2"].value.split("、")) == {"S1", "S2"}
-        assert sheet["C2"].value == sheet["C3"].value == "110.00"
+    sheet = workbook["全库基准分析"]
+    assert sheet.max_row == 3
+    assert {sheet["B2"].value, sheet["B3"].value} == {"S1", "S2"}
+    assert sheet["C2"].value == sheet["C3"].value == 110
+    assert workbook["成本汇总"]["B5"].value == 0
 
 
-def test_gap_uses_same_tickets_even_when_coverage_counts_match() -> None:
-    # One ticket has an independent price only, a second only an actual manual amount.
+def test_differences_omit_unmatched_tickets():
     offer = {"supplier_id": "A", "total_amount": "10.00", "complete": True}
     manual = {
         "supplier_id": "A",
         "total_amount": "50.00",
         "manual_quote": {"released": True, "source": "人工填写单价"},
     }
+    shared = [
+        dict(supplier_id=s, in_pool=True, amount=p, reason="")
+        for s, p in [("A", "10.00"), ("B", "8.50")]
+    ]
     result = {
         "comparisons": [
-            {"order_id": "shared", "selected_supplier": "A", "proposals": [offer]},
+            {
+                "order_id": "shared",
+                "selected_supplier": "A",
+                "proposals": [offer],
+                "quotes": shared,
+            },
             {"order_id": "manual", "selected_supplier": "A", "proposals": [manual]},
+            {"order_id": "other", "selected_supplier": None, "proposals": [], "quotes": shared},
         ],
-        "_universe": {
-            "comparisons": [
-                {"order_id": "shared", "proposals": [dict(offer, total_amount="8.50")]},
-                {"order_id": "other", "proposals": [offer]},
-            ]
-        },
     }
     summary = cost(result, ["shared", "manual", "other"])
     assert summary["current"] == "60.00"
-    assert summary["best"] == "18.50"
-    assert summary["gap"] == "1.50"
+    assert summary["benchmark_saving"] == "-0.75"
+    assert summary["pool_difference"] == "-1.50"
+    assert summary["benchmark_count"] == summary["pool_count"] == 1

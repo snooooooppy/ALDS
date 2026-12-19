@@ -42,14 +42,17 @@ def test_fixed_orientation_still_offers_distinct_native_layouts() -> None:
     assert len(layouts) >= 2
 
 
-def test_upright_preview_keeps_single_orientation_options() -> None:
+def test_upright_preview_uses_only_native_free_turn_candidates() -> None:
     size = (30400,) * 3
-    item = dict(sap_code="P101", size=(15000, 10000, 8000), qty=10, rotations=["XYZ", "YXZ"])
-    variants = pack_variants(size, [item], 2)
-    assert {frozenset(r["rotation"] for r in rows) for rows in variants} >= {
-        frozenset({"XYZ"}),
-        frozenset({"YXZ"}),
-    }
+    item: Row = dict(sap_code="P101", size=(15000, 10000, 8000), qty=10, rotations=["XYZ", "YXZ"])
+    with patch.object(Packer, "pack", autospec=True, side_effect=Packer.pack) as native:
+        variants = pack_variants(size, [item], 2)
+    native.assert_called_once()
+    packer, products, _ = native.call_args.args
+    assert packer.solution_scorer is None and packer.config.objective == "lowest_cost"
+    assert len(products[0].allowed_rotations) == 2
+    assert variants
+    assert all(r["rotation"] in item["rotations"] for rows in variants for r in rows)
     assert all(validate(size, [item], rows) is None for rows in variants)
 
 
@@ -64,7 +67,7 @@ def test_upright_preview_can_mix_turns_to_avoid_a_tall_column() -> None:
     assert all(row["pos"][2] == 0 for row in best)
 
 
-def test_free_rotation_prefers_lower_stacks() -> None:
+def test_free_rotation_preserves_native_relative_height_order() -> None:
     size = (30400,) * 3
     item = dict(sap_code="P134", size=(12000, 9000, 7000), qty=3, rotations=ROTATIONS)
     heights = []
@@ -72,7 +75,7 @@ def test_free_rotation_prefers_lower_stacks() -> None:
         assert validate(size, [item], rows) is None
         heights.append(max(r["pos"][2] + r["size"][2] for r in rows))
     assert heights == sorted(heights)
-    assert len(set(heights)) >= 2
+    assert heights and min(heights) == 7000
 
 
 def test_mixed_candidates_keep_every_item_and_respect_payload() -> None:
@@ -108,14 +111,16 @@ def test_invalid_or_incomplete_native_alternatives_are_discarded() -> None:
         assert not pack_variants(size, items, 1)
 
 
-def test_large_carton_can_still_offer_multiple_complete_layouts() -> None:
+def test_large_carton_does_not_fabricate_extra_layouts() -> None:
     size = (60000,) * 3
     item = dict(sap_code="A", size=(5300, 3800, 7600), qty=240, rotations=ROTATIONS)
-    variants = pack_variants(size, [item], 2)
-    assert len(variants) >= 2
+    with patch.object(Packer, "pack", autospec=True, side_effect=Packer.pack) as native:
+        variants = pack_variants(size, [item], 2)
+    native.assert_called_once()
+    assert variants
     for rows in variants:
         assert validate(size, [item], rows) is None
-    assert len({tuple((r["size"], r["pos"]) for r in rows) for rows in variants}) >= 2
+        assert len(rows) == item["qty"]
 
 
 def test_large_grid_expands_once() -> None:

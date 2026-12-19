@@ -33,9 +33,21 @@ function reviewLine({
   drug_sap,
   unit,
   hospital_city,
+  hospital_address,
+  arrival_time,
   zone_raw,
 }: Draft): ReviewLine {
-  return { plan_id, center_id, center_sap, drug_sap, unit, hospital_city, zone_raw };
+  return {
+    plan_id,
+    center_id,
+    center_sap,
+    drug_sap,
+    unit,
+    hospital_city,
+    hospital_address,
+    arrival_time,
+    zone_raw,
+  };
 }
 
 type Projection = { rows: Draft[]; lines: ReviewLine[] };

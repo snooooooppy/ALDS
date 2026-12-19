@@ -7,7 +7,7 @@ import {
   type SegmentAdjustment,
 } from '@/services/api';
 import { useHeaderFilters } from '@/shared/components/TableFilters';
-import { changeMarker } from './selectors';
+import { boxLabel, canRecheck, changeMarker, failureMessage, validBoxCount } from './selectors';
 import { Modal } from '@/shared/components/Modal';
 
 type Row = {
@@ -22,6 +22,7 @@ type Row = {
 type AdjustmentDialogProps = {
   simulationId: string;
   order: OrderResult;
+  reviewSupplier?: string;
   onClose: () => void;
   onApplied: (result: AdjustmentResult, saved: boolean) => void;
 };
@@ -29,36 +30,43 @@ type AdjustmentDialogProps = {
 export function AdjustmentDialog({
   simulationId,
   order,
+  reviewSupplier,
   onClose,
   onApplied,
 }: AdjustmentDialogProps) {
-  const available = order.proposals.filter(
-    (p) =>
-      p.segments.length > 0 && p.segments.length === new Set(order.rows.map((r) => r.unit_id)).size,
+  const unitCount = new Set(order.rows.map((r) => r.unit_id)).size;
+  const available = order.proposals.filter((p) => canRecheck(order, p));
+  const reviewing = !!reviewSupplier || !order.selected_supplier_id;
+  const [supplier, setSupplier] = useState(
+    reviewSupplier ?? order.selected_supplier_id ?? available[0]?.supplier_id,
   );
-  const [supplier, setSupplier] = useState(order.selected_supplier_id ?? available[0]?.supplier_id);
-  const rowsFor = (id?: string): Row[] =>
-    (available.find((p) => p.supplier_id === id)?.segments ?? []).map((segment) => ({
+  const rowsFor = (source: OrderResult, id?: string): Row[] =>
+    (
+      source.proposals.find((p) => p.supplier_id === id && p.segments.length === unitCount)
+        ?.segments ?? []
+    ).map((segment) => ({
       unitId: segment.unit_id,
       zoneLabel: segment.zone_label || segment.zone_id || '—',
       boxId: segment.box_id ?? '',
-      boxCount: segment.box_count,
+      boxCount: segment.packing_failure ? 1 : segment.box_count,
       unitPrice: segment.manual_price ? (segment.unit_price ?? '') : '',
       boxOptions: segment.box_options ?? [],
     }));
-  const [rows, setRows] = useState<Row[]>(() => rowsFor(supplier));
+  const [rows, setRows] = useState<Row[]>(() => rowsFor(order, supplier));
   const [editing, setEditing] = useState<Row | null>(null);
   const [preview, setPreview] = useState<AdjustmentResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const [changed, setChanged] = useState(false);
   const currentOrder = preview?.order ?? order;
   const segments = new Map(
     currentOrder.proposals
       .find((p) => p.supplier_id === supplier)
       ?.segments.map((s) => [s.unit_id, s]),
   );
+  const mixed = [...segments.values()].some((s) => s.box_parts?.length);
+  const contractOnly = reviewing || mixed;
+  const incomplete = rows.some((row) => !row.boxId);
   // Keep a filtered input visible through the last keystroke, even when the new
   // value no longer matches the price, count or box filter.
   const stable = (row: Row) => (editing?.unitId === row.unitId ? editing : row);
@@ -77,26 +85,48 @@ export function AdjustmentDialog({
 
   function edit(row: Row, patch: Partial<Row>) {
     setError('');
-    setChanged(true);
     setRows((current) => current.map((r) => (r.unitId === row.unitId ? { ...r, ...patch } : r)));
   }
 
-  const payload = (): SegmentAdjustment[] =>
-    rows.map((row) => ({
+  // Compare with the last successful preview. An unchanged draft is saved by ID.
+  const updates: SegmentAdjustment[] = [];
+  for (const row of rows) {
+    const original = segments.get(row.unitId);
+    if (!original || original.box_parts?.length) continue;
+    const price = contractOnly ? null : row.unitPrice.trim() || null;
+    if (
+      row.boxId === (original.box_id ?? '') &&
+      row.boxCount === original.box_count &&
+      price === (original.manual_price ? original.unit_price : null)
+    )
+      continue;
+    updates.push({
       unit_id: row.unitId,
       box_id: row.boxId || null,
-      box_count: Number(row.boxCount) || 0,
-      unit_price: row.unitPrice.trim() || null,
-      reset_price: !row.unitPrice.trim() && !!segments.get(row.unitId)?.manual_price,
-    }));
+      box_count: row.boxCount,
+      unit_price: price,
+      reset_price: !contractOnly && !price && !!original.manual_price,
+    });
+  }
+  const switchTo = supplier === currentOrder.selected_supplier_id ? undefined : supplier;
+  const changed = !!switchTo || updates.length > 0;
 
   const run = async (saved: boolean) => {
+    for (const update of updates) {
+      const segment = segments.get(update.unit_id);
+      if (segment && !validBoxCount(update.box_count ?? 0, segment.max_box_count)) {
+        setError(
+          `${segment.zone_label || segment.zone_id} 箱数须为 1 至 ${segment.max_box_count} 的整数`,
+        );
+        return;
+      }
+    }
     setBusy(true);
     setError('');
     try {
       const body = {
-        supplier_id: supplier === currentOrder.selected_supplier_id ? undefined : supplier,
-        segments: saved && preview && !changed ? [] : payload(),
+        supplier_id: switchTo,
+        segments: updates,
         expected_revision: order.revision,
         draft_id: preview?.order.draft_id ?? order.draft_id,
       };
@@ -107,7 +137,7 @@ export function AdjustmentDialog({
         onApplied(result, true);
       } else {
         setPreview(result);
-        setChanged(false);
+        setRows(rowsFor(result.order, supplier));
         onApplied(result, false);
       }
     } catch (caught) {
@@ -126,7 +156,7 @@ export function AdjustmentDialog({
           <button
             type="button"
             className="btn sm"
-            disabled={busy || !rows.length}
+            disabled={busy || !rows.length || incomplete || !changed}
             onClick={() => void run(false)}
           >
             预览
@@ -134,7 +164,7 @@ export function AdjustmentDialog({
           <button
             type="button"
             className="btn sm primary"
-            disabled={busy || !rows.length}
+            disabled={busy || !rows.length || incomplete || (!changed && !currentOrder.draft_id)}
             onClick={() => void run(true)}
           >
             保存
@@ -142,19 +172,18 @@ export function AdjustmentDialog({
         </>
       }
     >
-      {!order.selected_supplier_id && available.length > 0 && (
+      {reviewing && available.length > 0 && (
         <label>
           人工指定供应商
           <select
             className="input"
             value={supplier}
-            disabled={busy}
+            disabled={busy || !!preview}
             onChange={(event) => {
-              setChanged(true);
               setError('');
               setSupplier(event.target.value);
               table.reset();
-              setRows(rowsFor(event.target.value));
+              setRows(rowsFor(currentOrder, event.target.value));
             }}
           >
             {available.map((item) => (
@@ -166,10 +195,16 @@ export function AdjustmentDialog({
         </label>
       )}
       {rows.length === 0 ? <p className="hint">该订单暂无可调整的温区段。</p> : null}
-      <p className="hint">人工单价仅本票生效，最多两位小数。清空后按合同报价。</p>
+      <p className="hint">
+        每个温区至少指定 1 箱，最多与该温区商品件数相同，每箱都须使用。
+        {reviewing &&
+          '请为未装箱的温区选择箱型。Packvium 将复核指定组合，保存后整票切换至该供应商并按合同价结算。'}
+        {mixed && '本票按合同价结算。混合箱型的温区保留原组合，其他温区可同时调整箱型与箱数。'}
+        {!contractOnly && '人工单价仅本票生效，最多两位小数。清空后按合同报价。'}
+      </p>
       {table.filtered && (
         <div className="detail-filter-note">
-          显示 {table.rows.length} / {rows.length} 个温区，保存时包含全部温区。
+          显示 {table.rows.length} / {rows.length} 个温区，保存时包含已隐藏的修改。
           <button type="button" className="plain" onClick={table.clearFilters}>
             清空筛选
           </button>
@@ -182,12 +217,21 @@ export function AdjustmentDialog({
               <th>{table.header('zone', '温区')}</th>
               <th>{table.header('box', '箱型')}</th>
               <th>{table.header('count', '箱数')}</th>
-              <th>{table.header('price', '人工单价（可选）')}</th>
+              {!contractOnly && <th>{table.header('price', '人工单价（可选）')}</th>}
             </tr>
           </thead>
           <tbody>
             {table.rows.map((row) => {
               const segment = segments.get(row.unitId);
+              if (segment?.box_parts?.length) {
+                return (
+                  <tr key={row.unitId}>
+                    <td>{row.zoneLabel}</td>
+                    <td>{boxLabel(segment)}（只读）</td>
+                    <td>{segment.box_count}</td>
+                  </tr>
+                );
+              }
               const boxProps = {
                 className: 'input',
                 'aria-label': '箱型 ' + row.zoneLabel,
@@ -200,13 +244,23 @@ export function AdjustmentDialog({
                   onFocus={() => setEditing(row)}
                   onBlur={() => setEditing(null)}
                 >
-                  <td {...changeMarker(segment, 'zone_id')}>{row.zoneLabel}</td>
+                  <td {...changeMarker(segment, 'zone_id')}>
+                    {row.zoneLabel}
+                    {segment?.packing_failure && (
+                      <div className="packing-issue">{failureMessage(segment.packing_failure)}</div>
+                    )}
+                  </td>
                   <td {...changeMarker(segment, 'box_id')}>
                     {row.boxOptions.length > 0 ? (
                       <select
                         {...boxProps}
                         onChange={(event) => edit(row, { boxId: event.target.value })}
                       >
+                        {!row.boxId && (
+                          <option value="" disabled>
+                            请选择箱型
+                          </option>
+                        )}
                         {!row.boxOptions.some((option) => option.box_id === row.boxId) &&
                         row.boxId ? (
                           <option value={row.boxId}>{row.boxId}</option>
@@ -229,23 +283,27 @@ export function AdjustmentDialog({
                       className="input"
                       type="number"
                       min={1}
+                      max={segment?.max_box_count}
+                      title={`此温区可指定 1 至 ${segment?.max_box_count} 箱`}
                       disabled={busy}
                       aria-label={'箱数 ' + row.zoneLabel}
                       value={row.boxCount}
                       onChange={(event) => edit(row, { boxCount: Number(event.target.value) })}
                     />
                   </td>
-                  <td {...changeMarker(segment, 'unit_price')}>
-                    <input
-                      className="input"
-                      inputMode="decimal"
-                      disabled={busy}
-                      aria-label={'人工单价 ' + row.zoneLabel}
-                      placeholder="留空按报价"
-                      value={row.unitPrice}
-                      onChange={(event) => edit(row, { unitPrice: event.target.value })}
-                    />
-                  </td>
+                  {!contractOnly && (
+                    <td {...changeMarker(segment, 'unit_price')}>
+                      <input
+                        className="input"
+                        inputMode="decimal"
+                        disabled={busy}
+                        aria-label={'人工单价 ' + row.zoneLabel}
+                        placeholder="留空按报价"
+                        value={row.unitPrice}
+                        onChange={(event) => edit(row, { unitPrice: event.target.value })}
+                      />
+                    </td>
+                  )}
                 </tr>
               );
             })}

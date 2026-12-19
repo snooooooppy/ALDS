@@ -54,6 +54,30 @@
 .cost-strip .saving b {
   color: #087953;
 }
+.cost-strip .above b {
+  color: #b45309;
+}
+.cost-strip .no-quote b {
+  color: #61738b;
+  font-size: 14px;
+}
+.reference-totals .dispatch-row {
+  flex-wrap: wrap;
+  margin-top: 5px;
+}
+.reference-totals small {
+  display: block;
+  color: #52647e;
+}
+.cost-explanation {
+  border-block: 1px solid var(--line);
+  margin-block: 16px;
+  font-size: 13px;
+}
+.cost-explanation p {
+  color: #52647e;
+  margin-block: 6px 12px;
+}
 .result-controls {
   gap: 10px;
   font-size: 12px;
@@ -579,6 +603,25 @@
 .detail-actions button:first-child {
   color: var(--result-blue);
 }
+.packing-failures,
+.packing-issue {
+  color: #92400e;
+  white-space: normal;
+  line-height: 1.5;
+  font-size: 12px;
+}
+.packing-failures {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  background: #fffbeb;
+  border-left: 3px solid #fbbf24;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+}
+.packing-failures button {
+  margin-left: auto;
+}
 .result-table .box-detail {
   width: 100%;
   border: 1px solid var(--hair);
@@ -613,7 +656,7 @@
   font-weight: 500;
 }
 .box-detail input[type='number'] {
-  width: 52px;
+  width: 68px;
   text-align: center;
   padding-inline: 3px;
 }

@@ -498,12 +498,6 @@
             "default": "0.80",
             "title": "Alpha"
           },
-          "compare_multi_box_cost": {
-            "default": false,
-            "description": "成本优先时，允许用更便宜的多箱方案替代可行单箱",
-            "title": "Compare Multi Box Cost",
-            "type": "boolean"
-          },
           "mode": {
             "default": "enforce_3d",
             "enum": [
@@ -519,12 +513,8 @@
             "$ref": "#/components/schemas/PackingRules"
           },
           "strategy": {
-            "default": "boxes",
-            "enum": [
-              "boxes",
-              "cost",
-              "balanced"
-            ],
+            "const": "cost",
+            "default": "cost",
             "title": "Strategy",
             "type": "string"
           }
@@ -558,22 +548,82 @@
         "title": "CommitResult",
         "type": "object"
       },
+      "ContractQuote": {
+        "additionalProperties": false,
+        "description": "按执行箱单核实的整票合同价。缺少可比报价时保留原因。",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "in_pool": {
+            "title": "In Pool",
+            "type": "boolean"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "supplier_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Supplier Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "supplier_id",
+          "in_pool",
+          "amount",
+          "reason"
+        ],
+        "title": "ContractQuote",
+        "type": "object"
+      },
       "CostSummary": {
         "additionalProperties": false,
         "properties": {
-          "best": {
-            "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
-            "title": "Best",
-            "type": "string"
+          "benchmark_count": {
+            "minimum": 0,
+            "title": "Benchmark Count",
+            "type": "integer"
+          },
+          "benchmark_mean": {
+            "anyOf": [
+              {
+                "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Mean"
+          },
+          "benchmark_saving": {
+            "anyOf": [
+              {
+                "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Saving"
           },
           "blocked": {
             "minimum": 0,
             "title": "Blocked",
             "type": "integer"
-          },
-          "comparable": {
-            "title": "Comparable",
-            "type": "boolean"
           },
           "covered": {
             "minimum": 0,
@@ -585,18 +635,12 @@
             "title": "Current",
             "type": "string"
           },
-          "gap": {
-            "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
-            "title": "Gap",
-            "type": "string"
-          },
           "incomplete_selected": {
             "minimum": 0,
             "title": "Incomplete Selected",
             "type": "integer"
           },
           "manual_released": {
-            "default": 0,
             "minimum": 0,
             "title": "Manual Released",
             "type": "integer"
@@ -613,28 +657,56 @@
             "title": "Orders",
             "type": "array"
           },
+          "pool_alternative": {
+            "anyOf": [
+              {
+                "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pool Alternative"
+          },
+          "pool_count": {
+            "minimum": 0,
+            "title": "Pool Count",
+            "type": "integer"
+          },
+          "pool_difference": {
+            "anyOf": [
+              {
+                "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pool Difference"
+          },
           "total": {
             "minimum": 0,
             "title": "Total",
             "type": "integer"
-          },
-          "worst": {
-            "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
-            "title": "Worst",
-            "type": "string"
           }
         },
         "required": [
-          "best",
+          "benchmark_mean",
+          "benchmark_saving",
+          "pool_alternative",
+          "pool_difference",
           "current",
-          "worst",
-          "gap",
+          "benchmark_count",
+          "pool_count",
           "covered",
           "total",
           "no_plan",
           "blocked",
           "incomplete_selected",
-          "comparable"
+          "manual_released",
+          "orders"
         ],
         "title": "CostSummary",
         "type": "object"
@@ -1283,7 +1355,7 @@
       "OrderCost": {
         "additionalProperties": false,
         "properties": {
-          "best": {
+          "benchmark_mean": {
             "anyOf": [
               {
                 "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
@@ -1293,13 +1365,19 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Best"
+            "title": "Benchmark Mean"
           },
-          "capped": {
-            "default": false,
-            "title": "Capped",
-            "type": "boolean"
+          "benchmark_saving": {
+            "anyOf": [
+              {
+                "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Saving"
           },
           "current": {
             "anyOf": [
@@ -1311,24 +1389,11 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Current"
           },
-          "included": {
-            "default": false,
-            "title": "Included",
-            "type": "boolean"
-          },
           "manual": {
-            "default": false,
             "title": "Manual",
             "type": "boolean"
-          },
-          "n_complete": {
-            "default": 0,
-            "minimum": 0,
-            "title": "N Complete",
-            "type": "integer"
           },
           "order_id": {
             "maxLength": 128,
@@ -1336,17 +1401,7 @@
             "title": "Order Id",
             "type": "string"
           },
-          "reason": {
-            "default": "",
-            "title": "Reason",
-            "type": "string"
-          },
-          "selected_complete": {
-            "default": false,
-            "title": "Selected Complete",
-            "type": "boolean"
-          },
-          "worst": {
+          "pool_alternative": {
             "anyOf": [
               {
                 "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
@@ -1356,12 +1411,47 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Worst"
+            "title": "Pool Alternative"
+          },
+          "pool_alternative_suppliers": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Pool Alternative Suppliers",
+            "type": "array"
+          },
+          "pool_difference": {
+            "anyOf": [
+              {
+                "pattern": "^-?\\d+(?:\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pool Difference"
+          },
+          "quotes": {
+            "items": {
+              "$ref": "#/components/schemas/ContractQuote"
+            },
+            "title": "Quotes",
+            "type": "array"
           }
         },
         "required": [
-          "order_id"
+          "benchmark_mean",
+          "benchmark_saving",
+          "pool_alternative",
+          "pool_difference",
+          "order_id",
+          "current",
+          "pool_alternative_suppliers",
+          "quotes",
+          "manual"
         ],
         "title": "OrderCost",
         "type": "object"
@@ -1421,7 +1511,9 @@
               "drug_sap",
               "unit",
               "hospital_city",
-              "zone_raw"
+              "zone_raw",
+              "hospital_address",
+              "arrival_time"
             ],
             "title": "Field",
             "type": "string"
@@ -2204,6 +2296,38 @@
         "title": "PackingBinSummary",
         "type": "object"
       },
+      "PackingFailure": {
+        "additionalProperties": false,
+        "description": "有匹配合同报价，但没有通过装箱校验的温区。",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "termination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Termination"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "PackingFailure",
+        "type": "object"
+      },
       "PackingJobCreated": {
         "properties": {
           "job_id": {
@@ -2664,6 +2788,11 @@
       },
       "ReviewLine": {
         "properties": {
+          "arrival_time": {
+            "default": "",
+            "title": "Arrival Time",
+            "type": "string"
+          },
           "center_id": {
             "title": "Center Id",
             "type": "string"
@@ -2674,6 +2803,11 @@
           },
           "drug_sap": {
             "title": "Drug Sap",
+            "type": "string"
+          },
+          "hospital_address": {
+            "default": "",
+            "title": "Hospital Address",
             "type": "string"
           },
           "hospital_city": {
@@ -2843,6 +2977,11 @@
             "title": "Manual Price",
             "type": "boolean"
           },
+          "max_box_count": {
+            "minimum": 1,
+            "title": "Max Box Count",
+            "type": "integer"
+          },
           "note": {
             "anyOf": [
               {
@@ -2854,6 +2993,29 @@
             ],
             "default": null,
             "title": "Note"
+          },
+          "packing_failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PackingFailure"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "termination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Termination"
           },
           "unit_id": {
             "maxLength": 128,
@@ -2907,6 +3069,7 @@
           }
         },
         "required": [
+          "max_box_count",
           "unit_id"
         ],
         "title": "SegmentResult",
@@ -2972,10 +3135,6 @@
             ],
             "title": "Committed At"
           },
-          "comparable_count": {
-            "title": "Comparable Count",
-            "type": "integer"
-          },
           "cost": {
             "$ref": "#/components/schemas/CostSummary"
           },
@@ -2994,10 +3153,6 @@
             "title": "Origin",
             "type": "string"
           },
-          "saving": {
-            "title": "Saving",
-            "type": "string"
-          },
           "simulation_id": {
             "title": "Simulation Id",
             "type": "string"
@@ -3010,8 +3165,6 @@
           "order_ids",
           "boxes",
           "cost",
-          "saving",
-          "comparable_count",
           "committed_at"
         ],
         "title": "ShipmentSummary",
@@ -3048,12 +3201,6 @@
             "default": "0.80",
             "title": "Alpha"
           },
-          "compare_multi_box_cost": {
-            "default": false,
-            "description": "成本优先时，允许用更便宜的多箱方案替代可行单箱",
-            "title": "Compare Multi Box Cost",
-            "type": "boolean"
-          },
           "default_origin_city": {
             "default": "苏州",
             "maxLength": 128,
@@ -3076,12 +3223,8 @@
             "$ref": "#/components/schemas/PackingRules"
           },
           "strategy": {
-            "default": "boxes",
-            "enum": [
-              "boxes",
-              "cost",
-              "balanced"
-            ],
+            "const": "cost",
+            "default": "cost",
             "title": "Strategy",
             "type": "string"
           },
@@ -3119,12 +3262,6 @@
             "default": "0.80",
             "title": "Alpha"
           },
-          "compare_multi_box_cost": {
-            "default": false,
-            "description": "成本优先时，允许用更便宜的多箱方案替代可行单箱",
-            "title": "Compare Multi Box Cost",
-            "type": "boolean"
-          },
           "default_origin_city": {
             "default": "苏州",
             "maxLength": 128,
@@ -3147,12 +3284,8 @@
             "$ref": "#/components/schemas/PackingRules"
           },
           "strategy": {
-            "default": "boxes",
-            "enum": [
-              "boxes",
-              "cost",
-              "balanced"
-            ],
+            "const": "cost",
+            "default": "cost",
             "title": "Strategy",
             "type": "string"
           },
@@ -3181,12 +3314,6 @@
             "title": "Alpha",
             "type": "string"
           },
-          "compare_multi_box_cost": {
-            "default": false,
-            "description": "成本优先时，允许用更便宜的多箱方案替代可行单箱",
-            "title": "Compare Multi Box Cost",
-            "type": "boolean"
-          },
           "default_origin_city": {
             "default": "苏州",
             "maxLength": 128,
@@ -3209,12 +3336,8 @@
             "$ref": "#/components/schemas/PackingRules"
           },
           "strategy": {
-            "default": "boxes",
-            "enum": [
-              "boxes",
-              "cost",
-              "balanced"
-            ],
+            "const": "cost",
+            "default": "cost",
             "title": "Strategy",
             "type": "string"
           },

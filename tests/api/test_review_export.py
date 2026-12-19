@@ -174,7 +174,12 @@ def test_manual_rate_does_not_release_a_ticket_without_a_route(client: TestClien
     assert problems[0][0] == _order_id("P001", "01")
     assert problems[0][-4:] == (1, "SAP1", "供应商报价", "未发运")
     assert "苏州 至 苏州" in problems[0][7]
-    assert book["比价情况"].max_row == 2 and book["比价情况"]["A2"].value == oid
-    assert book["比价情况"]["C2"].value == "人工指定·已计入"
-    assert book["比价情况"]["D2"].value == "123.45"
-    assert book["比价情况"]["J2"].value is None
+    pool = book["竞价池比价"]
+    assert pool.max_row == 2 and pool["A2"].value == oid
+    assert pool["C2"].value == "人工指定·已计入"
+    assert pool["D2"].value == pool["M2"].value == 123.45
+    assert pool["J2"].value == 200 and pool["K2"].value is None
+    assert pool["O2"].value == "暂无可比报价"
+    assert book["成本汇总"]["B4"].value == 195
+    assert book["成本汇总"]["B5"].value == 71.55
+    assert book["成本汇总"]["C7"].value == 0

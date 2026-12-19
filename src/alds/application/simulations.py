@@ -42,31 +42,6 @@ def _now() -> str:
     return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
-def _slim_universe(result: dict[str, Any]) -> dict[str, Any]:
-    comparisons = []
-    for comparison in result.get("comparisons") or []:
-        comparisons.append(
-            {
-                "order_id": comparison.get("order_id"),
-                "selected_supplier": comparison.get("selected_supplier"),
-                "proposals": [
-                    {
-                        "supplier_id": proposal.get("supplier_id"),
-                        "complete": bool(proposal.get("complete")),
-                        "under_constraint": bool(proposal.get("under_constraint", True)),
-                        "total_amount": proposal.get("total_amount"),
-                    }
-                    for proposal in comparison.get("proposals") or []
-                ],
-            }
-        )
-    return {
-        "comparisons": comparisons,
-        "excluded": result.get("excluded") or [],
-        "rejects": result.get("rejects") or [],
-    }
-
-
 class SimulationService:
     def __init__(
         self,
@@ -107,17 +82,13 @@ class SimulationService:
         datasets, temperatures = self._datasets.latest_with_temperatures(list(master.FIELDS))
         ctx, cfg = build_context(datasets, rows, origin, alpha, temperatures, temporary)
         mode = parameters.get("mode", "enforce_3d")
-        strategy = parameters.get("strategy", "boxes")
-        compare_multi_box_cost = parameters.get("compare_multi_box_cost", False)
         rules = parameters.get("rules", {})
         cfg = replace(cfg, volume_sim_mode=mode)
         ctx.update(
             cfg=cfg,
             worker=self.worker,
             mode=mode,
-            strategy=strategy,
             rules=rules,
-            compare_multi_box_cost=compare_multi_box_cost,
         )
         # Rules may reference pending rows. Only their own tickets need maintenance.
         saps = {p["sap_code"] for p in datasets["pv"].rows}
@@ -187,45 +158,20 @@ class SimulationService:
         )
         rate_issues: list[Any] = []
         rate_index = pricing.build_rate_index(ctx["rates"], [], rate_issues)
-        selection_cache: dict[str, tuple[tuple[str, int], ...]] = {}
-
-        def simulate(scope: str, suppliers: list[str]) -> dict[str, Any]:
-            raw = run_scope(
+        result = V.canonical_data(
+            run_scope(
                 ctx,
                 scope,
-                suppliers_override=suppliers,
+                suppliers_override=selected,
                 rate_index=rate_index,
                 rate_issues=rate_issues,
-                selection_cache=selection_cache,
             )
-            return V.canonical_data(raw)
-
-        result = simulate(scope, selected)
+        )
         result["temporary_dimensions"] = ctx["temporary_dimensions"]
         result["pending_orders"] = pending
         result["review_issues"] = review
-        outside = sorted(set(all_suppliers) - set(selected))
-        universe = _slim_universe(result)
-        result["_outside"] = {c["order_id"]: [] for c in result["comparisons"]}
-        if outside:
-            extra = simulate("multi", outside)
-            result["_outside"] = {c["order_id"]: c["proposals"] for c in extra["comparisons"]}
-            extra_summary = _slim_universe(extra)
-            summaries = {c["order_id"]: c for c in extra_summary["comparisons"]}
-            for c in universe["comparisons"]:
-                c["proposals"].extend(summaries[c["order_id"]]["proposals"])
-            universe["rejects"] = [*universe["rejects"], *extra_summary["rejects"]]
-        result["_universe"] = universe
         result["batch"] = ADP.append_alpha_to_batch(result["batch"], ctx["alpha"])
         result["capacity_source_map"] = ctx["capacity_source_map"]
-        for comparison in result["comparisons"]:
-            for proposal in comparison["proposals"]:
-                codes = [
-                    str(item).rsplit(":", 1)[-1]
-                    for item in (proposal.get("incomplete_reasons") or [])
-                ]
-                proposal["incomplete_reasons_cn"] = SCH.scrub_internal_codes("；".join(codes))
-
         names: dict[str, str] = {}
         for rate in ctx["rates"]:
             sid = str(rate.get("supplier_id") or "")
@@ -245,8 +191,6 @@ class SimulationService:
                 default_origin_city=origin,
                 alpha=ctx["alpha"],
                 mode=mode,
-                strategy=strategy,
-                compare_multi_box_cost=compare_multi_box_cost,
                 rules=rules,
             ),
             raw_orders=raw_orders,
@@ -415,6 +359,14 @@ class SimulationService:
                     r for r in work.get(key, []) if r.get("order_id") != oid
                 ] + fresh.result.get(key, [])
             self._ensure_active(session)
+            # Refresh layouts with the quoted segments, including any carrier that
+            # no longer has a feasible result. Other tickets keep their own layouts.
+            refreshed_units = {unit["unit_id"] for unit in fresh.result["units"]}
+            session.context["verified_layouts"] = {
+                key: layout
+                for key, layout in session.context["verified_layouts"].items()
+                if key[0] not in refreshed_units
+            } | fresh.context["verified_layouts"]
             session.result = work
             session.revisions[oid] = revision + 1
             session.saved_at[oid] = _now()

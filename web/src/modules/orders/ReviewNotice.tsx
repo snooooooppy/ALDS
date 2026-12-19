@@ -40,7 +40,7 @@ export function ReviewNotice({
         {missing.length > 0 && <Link to="/master-data">请先维护{missing.join('、')}</Link>}
         {failure && (
           <>
-            <span>主数据校验失败，{failure}</span>
+            <span>订单核对失败，{failure}</span>
             <button className="plain" onClick={retry}>
               重新校验
             </button>
@@ -66,7 +66,7 @@ export function ReviewNotice({
         {download && (
           <button
             className="plain"
-            title="导出全部订单的主数据匹配问题，包含尚未保存的编辑"
+            title="导出全部订单的收货信息和主数据匹配问题，包含尚未保存的编辑"
             disabled={busy}
             onClick={download}
           >
@@ -74,7 +74,7 @@ export function ReviewNotice({
           </button>
         )}
         {checking
-          ? '正在匹配主数据…'
+          ? '正在核对收货信息和主数据…'
           : !failure && !issues.length && !missing.length
             ? '订单字段与主数据校验通过'
             : null}

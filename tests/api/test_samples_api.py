@@ -50,12 +50,46 @@ def test_seeded_sample_data_can_simulate(tmp_path: Path) -> None:
         body = response.json()
         assert len(body["orders"]) == 50
         assert all(order["status"]["complete"] for order in body["orders"])
+        p122 = next(o for o in body["orders"] if o["order_id"].startswith("P122|"))
+        assert (p122["selected_supplier_id"], p122["current_amount"]) == ("中集冷云", "241.80")
+        assert len(p122["proposals"]) == 3
+        for proposal in p122["proposals"]:
+            (segment,) = proposal["segments"]
+            assert (segment["box_id"], segment["box_count"]) == ("BX56", 1)
         url = "/api/v1/simulations/" + body["simulation_id"]
         assert client.get(url + "/validation").json()["valid"]
         assert client.post(url + "/commit").json()["valid"]
         assert client.get(url + "/exports/simulation").is_success
         assert client.get(url + "/exports/appointment").is_success
         assert body["cost_summary"]["current"]
+
+
+def test_reordered_sample_rows_use_same_native_stock_and_preserve_line_numbers(
+    client: TestClient,
+) -> None:
+    rows = client.post("/api/v1/orders/sample").raise_for_status().json()["orders"]
+    expected = {"P121": ("BX28", "279.00"), "P122": ("BX56", "241.80"), "P124": ("BX28", "390.60")}
+    batch = []
+    for plan in expected:
+        ticket = [r for r in rows if r["plan_id"] == plan]
+        batch.extend(ticket)
+        batch.extend(dict(r, plan_id=plan + "R") for r in [ticket[1], ticket[0], *ticket[2:]])
+    client.put("/api/v1/orders", json={"rows": batch}).raise_for_status()
+    params = dict(suppliers=["中集冷云"], alpha="0.80", mode="enforce_3d")
+    result = (
+        client.post("/api/v1/simulations", json={"parameters": params}).raise_for_status().json()
+    )
+    assert result["parameters"]["strategy"] == "cost"
+    assert len(result["orders"]) == 6
+    for order in result["orders"]:
+        (proposal,) = order["proposals"]
+        (segment,) = proposal["segments"]
+        plan = order["order_id"].split("|")[0].removesuffix("R")
+        assert (segment["box_id"], order["current_amount"]) == expected[plan]
+        assert segment["box_count"] == 1
+        assert "optimality" not in segment
+        assert segment["termination"] in {"complete", "effort_limit", "time_limit"}
+        assert proposal["packing_status"] == "FEASIBLE"
 
 
 def test_reload_and_exit_preserve_original_data(client: TestClient) -> None:

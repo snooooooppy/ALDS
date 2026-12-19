@@ -1,5 +1,5 @@
 import { useVirtualizer, defaultRangeExtractor } from '@tanstack/react-virtual';
-import { Fragment, useCallback, useState, type ReactNode, type RefObject } from 'react';
+import { Fragment, useCallback, useState, type ReactNode } from 'react';
 import type { OrderResult } from '@/services/api';
 
 function Spacer({ height }: { height: number }) {
@@ -18,7 +18,7 @@ export function VirtualOrders({
   children,
 }: {
   orders: OrderResult[];
-  scroll: RefObject<HTMLDivElement | null>;
+  scroll: HTMLDivElement | null;
   children: (order: OrderResult) => ReactNode;
 }) {
   const getItemKey = useCallback((i: number) => orders[i].order_id, [orders]);
@@ -26,7 +26,7 @@ export function VirtualOrders({
   const pinned = focused === null ? -1 : orders.findIndex((order) => order.order_id === focused);
   const virtual = useVirtualizer({
     count: orders.length,
-    getScrollElement: () => scroll.current,
+    getScrollElement: () => scroll,
     estimateSize: () => 71,
     getItemKey,
     overscan: 7,

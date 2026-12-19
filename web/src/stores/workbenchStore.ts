@@ -5,6 +5,9 @@ type WorkbenchState = {
   sample?: boolean;
   setDispatch: (origin: string, suppliers: string[]) => void;
   simulationId: string | null;
+  // Source positions are immutable within a simulation. Do not store order details.
+  shipmentDraft?: { simulationId: string; positions: number[] };
+  setShipmentDraft: (simulationId: string, positions?: number[]) => void;
   suppliers: string[];
   origin: string;
   setSimulation: (id: string, suppliers: string[], origin: string) => void;
@@ -18,10 +21,19 @@ export const useWorkbenchStore = create<WorkbenchState>()(
       simulationId: null,
       suppliers: [],
       origin: '苏州',
-      setSimulation: (id, suppliers, origin) => set({ simulationId: id, suppliers, origin }),
+      setSimulation: (id, suppliers, origin) =>
+        set((state) => ({
+          simulationId: id,
+          suppliers,
+          origin,
+          shipmentDraft: state.shipmentDraft?.simulationId === id ? state.shipmentDraft : undefined,
+        })),
+      setShipmentDraft: (simulationId, positions) =>
+        set({ shipmentDraft: positions ? { simulationId, positions } : undefined }),
       reset: () =>
         set({
           simulationId: null,
+          shipmentDraft: undefined,
           suppliers: [],
           origin: '苏州',
         }),

@@ -5,10 +5,11 @@ import { BarChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent } from 'echarts/components';
 import { SVGRenderer } from 'echarts/renderers';
 import type { Shipment, OrderResult } from '@/services/api';
+import { ReferenceTotals } from './QuoteComparison';
 import { proposalOf } from './selectors';
 
 register([BarChart, GridComponent, TooltipComponent, SVGRenderer]);
-const views = ['承运费用', '承运票数', '箱型用量', '高于最低价'] as const;
+const views = ['承运费用', '承运票数', '箱型用量'] as const;
 type View = (typeof views)[number];
 function aggregate(batch: Shipment, orders: OrderResult[], view: View) {
   const totals = new Map<string, number>();
@@ -24,15 +25,11 @@ function aggregate(batch: Shipment, orders: OrderResult[], view: View) {
       const supplier = proposalOf(order)?.supplier_name || order.selected_supplier_id || '未指定';
       const c = costs.get(order.order_id);
       if (view === '承运票数') add(supplier, 1);
-      else if (c?.current == null || !c.included) missing++;
-      else if (view === '承运费用') add(supplier, Math.round(Number(c.current) * 100));
-      else if (c.best != null) {
-        const delta = Math.round(Number(c.current) * 100) - Math.round(Number(c.best) * 100);
-        if (delta > 0) add(order.order_id, delta);
-      } else missing++;
+      else if (c?.current == null) missing++;
+      else add(supplier, Math.round(Number(c.current) * 100));
     }
   const rows = [...totals].sort((a, b) => b[1] - a[1]);
-  return { rows: view === '高于最低价' ? rows.slice(0, 10) : rows, missing };
+  return { rows, missing };
 }
 
 export default function CostAnalysis({
@@ -45,7 +42,7 @@ export default function CostAnalysis({
   const [view, set] = useState<View>('承运费用');
   const ref = useRef<HTMLDivElement>(null);
   const { rows, missing } = useMemo(() => aggregate(batch, orders, view), [batch, orders, view]);
-  const money = view === '承运费用' || view === '高于最低价';
+  const money = view === '承运费用';
   const format = useCallback(
     (v: number) =>
       money
@@ -80,7 +77,7 @@ export default function CostAnalysis({
           type: 'bar',
           barMaxWidth: 24,
           itemStyle: {
-            color: view === '高于最低价' ? '#bb6b19' : '#346aa3',
+            color: '#346aa3',
             borderRadius: [0, 4, 4, 0],
           },
           data: rows.map(([, n]) => n),
@@ -101,13 +98,17 @@ export default function CostAnalysis({
   }, [rows, format, money, view]);
   return (
     <>
+      <section className="cost-explanation">
+        <ReferenceTotals cost={batch.cost} />
+        <p>
+          按相同线路、温区、箱型和箱数逐票比较。本轮竞价取其他参选供应商的最低有效整票合同价。市场基准取全库至少两家有效整票合同价的算术平均值，每家计一次，含执行方原合同价。两项均减去该票执行费用，负值表示超出，人工调价不改变合同基准。
+        </p>
+      </section>
       <Segmented options={[...views]} value={view} onChange={set} />
       <p>
-        {view === '高于最低价'
-          ? '与全部供应商的有效最低价比较，按整票差额列出前 10 票。'
-          : view === '承运费用'
-            ? '按当前承运方案汇总运费，金额受承运票数影响。'
-            : '按已勾选发运范围统计。'}
+        {view === '承运费用'
+          ? '按当前承运方案汇总运费，金额受承运票数影响。'
+          : '按已勾选发运范围统计。'}
         {missing > 0 && '缺少有效金额的 ' + missing + ' 票未计入。'}
       </p>
       {rows.length ? (
@@ -120,7 +121,7 @@ export default function CostAnalysis({
           />
         </div>
       ) : (
-        <Empty description={view === '高于最低价' ? '没有高于最低价的可比订单' : '暂无可用数据'} />
+        <Empty description="暂无可用数据" />
       )}
     </>
   );

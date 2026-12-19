@@ -279,6 +279,9 @@ def _segment_payload(
     )
     cargo = session.cargo_liters.get(line["unit_id"])
     return {
+        "packing_failure": line.get("packing_failure"),
+        "max_box_count": session.box_limits[line["unit_id"]],
+        "termination": line.get("termination"),
         "volume_utilization": str(cargo / usable) if usable and cargo is not None else None,
         "manual_changes": {},
         "unit_id": str(line.get("unit_id") or ""),
@@ -302,34 +305,10 @@ def _segment_payload(
         ]
         if len(boxes) > 1
         else [],
-        "editable": bool(editable and box_id and "," not in str(box_id)),
+        "editable": bool(options and line.get("packing_failure"))
+        or bool(editable and len(boxes) == 1),
     }
 
 
-def comparable_orders(summary: dict[str, Any]) -> list[dict[str, Any]]:
-    """Manual prices are actuals. Only independently priced tickets have a benchmark."""
-    return [
-        o
-        for o in summary["orders"]
-        if o["current"] is not None and o["best"] is not None and o["worst"] is not None
-    ]
-
-
 def cost(result: dict[str, Any], order_ids: list[str]) -> dict[str, Any]:
-    universe = result.get("_universe")
-    summary = CC.summarize_costs(
-        result, order_ids, universe if isinstance(universe, dict) else result
-    )
-    data = asdict(summary)
-    # The two totals can cover different tickets, even with matching counts.
-    data["comparable"] = any(o.best is not None for o in summary.orders)
-    data["gap"] = str(
-        sum(
-            (Decimal(o["current"]) - Decimal(o["best"]) for o in comparable_orders(data)),
-            Decimal("0.00"),
-        )
-    )
-    for order in data.get("orders") or []:
-        if "reason_cn" in order:
-            order["reason"] = order.pop("reason_cn")
-    return data
+    return asdict(CC.summarize_costs(result, order_ids))

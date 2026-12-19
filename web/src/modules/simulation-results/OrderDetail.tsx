@@ -4,7 +4,9 @@ import type { OrderResult, SegmentResult } from '@/services/api';
 import {
   available,
   boxLabel,
+  canRecheck,
   changeMarker,
+  failureMessage,
   groupedLines,
   money,
   proposalOf,
@@ -42,7 +44,8 @@ function CountInput({
       aria-label="箱数"
       type="number"
       min={1}
-      max={20}
+      max={segment.max_box_count}
+      title={`此温区可指定 1 至 ${segment.max_box_count} 箱`}
       defaultValue={segment.box_count ?? ''}
       readOnly={readOnly}
       onChange={(e) => {
@@ -67,6 +70,7 @@ export function OrderDetail({
   order,
   readOnly,
   actions,
+  recheck,
   switchTo,
   changeBox,
   changeCount,
@@ -74,6 +78,7 @@ export function OrderDetail({
   order: OrderResult;
   readOnly: boolean;
   actions: ReactNode;
+  recheck: (supplier: string) => void;
   switchTo: (id: string) => void;
   changeBox: (segment: SegmentResult, id: string) => void;
   changeCount: (segment: SegmentResult, count: string) => void;
@@ -103,12 +108,13 @@ export function OrderDetail({
     })
     .sort((a, b) => a.price - b.price);
   const lowest = offers[0]?.price;
+  const pending = !order.selected_supplier_id && offers.some(({ p }) => canRecheck(order, p));
   return (
     <tr>
       <td colSpan={8} className="order-detail">
         <div className="detail-body">
           <div className="offer-strip">
-            <b title="比较本次所选承运商的有效报价">整票比价</b>
+            <b title="竞价池内各家方案的整票费用。箱型和箱数可能不同。">整票比价</b>
             {offers.map(({ p, selected, price }) => {
               const priced = Number.isFinite(price);
               return (
@@ -121,9 +127,10 @@ export function OrderDetail({
                 >
                   {p.supplier_name || p.supplier_id}
                   <strong>{priced ? money(p.total_amount) : '不可用'}</strong>
+                  {priced && p.segments.some((s) => s.manual_price) && <span>含人工价</span>}
                   {priced &&
                     (price === lowest ? (
-                      <span className="lowest">最低</span>
+                      <span className="lowest">所选范围最低</span>
                     ) : (
                       <span>+{money(String(price - lowest))}</span>
                     ))}
@@ -132,6 +139,32 @@ export function OrderDetail({
             })}
             <div className="detail-actions">{actions}</div>
           </div>
+          {offers.map(({ p }) => {
+            const failed = p.segments.filter((segment) => segment.packing_failure);
+            if (!failed.length) return null;
+            return (
+              <div className="packing-failures" key={p.supplier_id}>
+                <b>{p.supplier_name || p.supplier_id}</b>
+                <div>
+                  {failed.map((s) => (
+                    <div key={s.unit_id}>
+                      {s.zone_label || s.zone_id} · {failureMessage(s.packing_failure!)}
+                    </div>
+                  ))}
+                </div>
+                {order.selected_supplier_id && canRecheck(order, p) && (
+                  <button
+                    type="button"
+                    className="plain"
+                    disabled={readOnly}
+                    onClick={() => recheck(p.supplier_id)}
+                  >
+                    指定箱型复核
+                  </button>
+                )}
+              </div>
+            );
+          })}
           {table.filtered && (
             <div className="detail-filter-note">
               显示 {table.rows.length} / {lines.length} 行，箱数与金额按完整箱组计算。
@@ -239,7 +272,7 @@ export function OrderDetail({
                         </>
                       ) : (
                         <td colSpan={3} rowSpan={span}>
-                          暂无可用箱型
+                          {pending ? '待复核装箱方案' : '暂无可用箱型'}
                         </td>
                       ))}
                   </tr>

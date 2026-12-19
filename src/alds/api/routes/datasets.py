@@ -77,6 +77,8 @@ class ReviewLine(BaseModel):
     drug_sap: str
     unit: str
     hospital_city: str
+    hospital_address: str = ""
+    arrival_time: str = ""
     zone_raw: str
 
 
@@ -280,7 +282,7 @@ def save_center(
         data,
         orders.rows(),
         request.state.workspace is not request.app.state.workspaces.original,
-        settings.model_dump(mode="json") if settings else None,
+        settings.model_dump(mode="json", exclude={"strategy"}) if settings else None,
         imported_keys,
     ):
         service.invalidate()

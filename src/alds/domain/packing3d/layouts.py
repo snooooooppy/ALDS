@@ -3,20 +3,18 @@
 from collections import Counter, defaultdict
 from math import hypot, prod
 from time import monotonic
-from typing import NamedTuple, Protocol
+from typing import Protocol
 
 from alds.domain.packing3d.geometry import (
     Row,
     Size,
-    StackProfile,
-    balance,
     load_ok,
     mass_center,
     placement_profile,
     validate,
     within_offset,
 )
-from alds.domain.packing3d.layers import UPRIGHT, groups, region_counts
+from alds.domain.packing3d.layers import UPRIGHT, groups, regions
 
 MAX_LAYOUTS = 10
 LayoutSignature = tuple[tuple[str, Size, int, int, int], ...]
@@ -57,49 +55,20 @@ def _signature(rows: list[Row], specs: list[Row]) -> LayoutSignature:
     )
 
 
-class _Rank(NamedTuple):
-    stack: StackProfile
-    regions: int
-    isolated: int
-    extra_orientations: int
-    offset: float
-    negative_compactness: float
-
-    def improves_stack(self, other: "_Rank") -> bool:
-        """Hide an uneven stack if flattening it costs neither height nor stability."""
-        return (
-            self.stack.height <= other.stack.height
-            and self.stack.spread < other.stack.spread
-            and self.stack.center_height <= other.stack.center_height
-        )
-
-
-class _Candidate(NamedTuple):
-    positions: list[Row]
-    raw: list[Row]
-    metrics: Row
-    rank: _Rank
-
-
 def _measure(
     box: Size,
     rows: list[Row],
     specs: list[Row],
     masses: list[int],
     weighted: bool,
-    *,
-    raw: list[Row] | None = None,
-) -> _Candidate:
+) -> Row:
     planes: dict[int, list[Row]] = defaultdict(list)
-    orientations: dict[str, set[Size]] = defaultdict(set)
     for row in rows:
         planes[row["pos"][2]].append(row)
-        orientations[specs[row["type"]]["sap_code"]].add(row["size"])
     profile = placement_profile(rows, masses)
     center = mass_center(rows, masses)
     layers = []
     irregular = 0
-    isolated = 0
     area = occupied = 0
     for z, plane in sorted(planes.items()):
         used = sum(r["size"][0] * r["size"][1] for r in plane)
@@ -110,18 +79,15 @@ def _measure(
         area += used
         occupied += envelope
         irregular += len({r["size"][2] for r in plane}) - 1
-        groups_in_plane, singletons = region_counts(plane, specs)
-        if z > 0:
-            isolated += singletons
         layers.append(
             dict(
                 z_mm=z / 100,
                 count=len(plane),
                 coverage=used / (box[0] * box[1]),
-                regions=groups_in_plane,
+                regions=regions(plane, specs),
             )
         )
-    metrics = dict(
+    return dict(
         **profile.metrics_mm(),
         floor_count=layers[0]["count"],
         floor_ratio=layers[0]["coverage"],
@@ -133,16 +99,6 @@ def _measure(
         uneven_heights=irregular,
         **({"center_of_gravity_mm": [v / 100 for v in center]} if weighted else {}),
     )
-    # Only use grouping and orientation to break ties in physical quality.
-    rank = _Rank(
-        profile,
-        sum(layer["regions"] for layer in layers),
-        isolated,
-        sum(len(sizes) - 1 for sizes in orientations.values()),
-        metrics["offset_mm"],
-        -metrics["compactness"],
-    )
-    return _Candidate(rows, rows if raw is None else raw, metrics, rank)
 
 
 def preview_layouts(
@@ -184,7 +140,7 @@ def preview_layouts(
     masses = [s["weight_g"] if weighted else prod(s["size"]) for s in specs]
     billed = _measure(box, original, specs, masses, weighted)
     detail: Row = dict(
-        metrics={**bin_data["metrics"], **billed.metrics},
+        metrics={**bin_data["metrics"], **billed},
         layouts={},
         recommended_mode="original",
         layout_source=bin_data.get("engine", "original"),
@@ -225,30 +181,29 @@ def preview_layouts(
     def allowed(rows: list[Row]) -> bool:
         return limit is None or within_offset(box, rows, masses, limit)
 
-    # Rank only verified, complete solutions. The number of raw alternatives
-    # can be larger than the limit because some starts return the same packing.
-    unique: dict[LayoutSignature, _Candidate] = {}
+    # Preserve the verified bill, then the order in which Packvium supplied
+    # alternatives. Stack metrics are descriptive, never placement objectives.
+    layouts: dict[str, Row] = {}
+    seen: set[LayoutSignature] = set()
+    if valid(original) and allowed(original):
+        layouts["variant_1"] = dict(placements=items, metrics=billed, layout_source="packvium")
+        seen.add(_signature(original, specs))
+
+    verified = False
     for placed in candidates:
         try:
             rows = [dict(r, type=instances[r["type"], r["sequence"]]) for r in placed]
         except KeyError:
             continue
-        if not valid(rows):
+        if not valid(rows) or not allowed(rows):
             continue
+        verified = True
         signature = _signature(rows, specs)
-        if signature in unique:
+        if signature in seen:
             continue
-        # A rigid shift preserves Packvium's relative positions and supports.
-        centered = balance(box, rows, masses)
-        if allowed(centered):
-            unique[signature] = _measure(box, centered, specs, masses, weighted, raw=rows)
-    if not unique:
-        return detail
-
-    def layout(candidate: _Candidate) -> Row:
-        positions = candidate.positions
+        seen.add(signature)
         output = []
-        for step, r in enumerate(positions, 1):
+        for step, r in enumerate(rows, 1):
             output.append(
                 dict(
                     items[r["type"]],
@@ -256,41 +211,20 @@ def preview_layouts(
                     rotation=r["rotation"],
                     position_mm=[v / 100 for v in r["pos"]],
                     oriented_size_mm=[v / 100 for v in r["size"]],
-                    supported_by=[items[positions[k]["type"]]["instance_id"] for k in r["supports"]]
+                    supported_by=[items[rows[k]["type"]]["instance_id"] for k in r["supports"]]
                     or ["FLOOR"],
                 )
             )
-        return dict(
+        layouts[f"variant_{len(layouts) + 1}"] = dict(
             placements=output,
-            metrics=candidate.metrics,
+            metrics=_measure(box, rows, specs, masses, weighted),
             layout_source="packvium",
         )
-
-    # Apply the same display criteria to the billed coordinates. They remain
-    # available separately in placements even when a better stack supersedes them.
-    if valid(original) and allowed(original):
-        unique.setdefault(_signature(original, specs), billed)
-    eligible = [
-        candidate
-        for candidate in unique.values()
-        if not any(other.rank.improves_stack(candidate.rank) for other in unique.values())
-    ]
-    eligible.sort(key=lambda c: c.rank)
-    choices = eligible[:MAX_LAYOUTS]
-    if any(c is billed for c in eligible[MAX_LAYOUTS:]):
-        choices[-1] = billed
-
-    layouts = {f"variant_{i}": layout(c) for i, c in enumerate(choices, 1)}
-    # Older 1.1 clients still use these names. They are not additional choices.
-    compact = layouts["variant_1"]
-    floor = choices[0].raw
-    layouts.update(
-        compact=compact,
-        balanced=compact,
-        layered=compact,
-        floor=layout(_measure(box, floor, specs, masses, weighted))
-        if floor != choices[0].positions and allowed(floor)
-        else compact,
-    )
-    detail.update(layouts=layouts, recommended_mode="compact")
+        if len(layouts) >= MAX_LAYOUTS:
+            break
+    if verified:
+        # Older 1.1 clients still read these aliases. They add no extra choices.
+        first = layouts["variant_1"]
+        layouts.update(compact=first, balanced=first, layered=first, floor=first)
+        detail.update(layouts=layouts, recommended_mode="variant_1")
     return detail

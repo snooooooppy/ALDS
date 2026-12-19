@@ -360,8 +360,6 @@ class OrderRecalc:
     segments: tuple
     total_amount: str
     proposals: tuple
-    best: str
-    worst: str
     constraint_incomplete: tuple
     dispatch_rows: list
     manually_adjusted: bool
@@ -460,6 +458,12 @@ def _resolve_segment_specs(lines: list, segments: list, oid: str):
                 {"order_id": oid, "unit_id": uid, "zone_label": _zone_label(zid)},
             )
 
+        if uid in out:
+            raise RecalcRejected(
+                "UNIT_INVALID",
+                "同一温区只能指定一次箱型和箱数",
+                {"order_id": oid, "unit_id": uid},
+            )
         n = _norm_n_boxes(n_raw)
         if n is None or n <= 0:
             # B2 第②项：箱数必须是正整数（不校验体积、不校验 max_qty）
@@ -470,8 +474,7 @@ def _resolve_segment_specs(lines: list, segments: list, oid: str):
             )
         box = str(box_raw or "").strip()
         out[uid] = (box, n)
-        if uid not in order:
-            order.append(uid)
+        order.append(uid)
     return out, order
 
 
@@ -492,17 +495,9 @@ def reprice_order_segments(
     （v5 硬口径延续）。校验失败抛 ``RecalcRejected``，**不产生任何写入**
     （先把整个 ``OrderRecalc`` 算完，成功后一次性写回，见 docs/19 §8-9）。
 
-    六条行为条款：
-      B1 段定位用 ``unit_id``（或 ``zone_id`` 反查），命中数异常即拒绝；
-      B2 校验只有两项：①该供应商该温区该箱型有报价（``volume_map`` + ``rate_index``
-         双查）②箱数为正整数；**不校验体积 / 不校验 max_qty**，允许人工超配；
-      B3 任一校验不过即拒绝且零写入；
-      B4 落档一律 ``volume_map[(sid, group, box)]``（按标称容积），不用 α/有效容积；
-      B5 未被 ``segments`` 覆盖的段沿用原值，只参与求和；
-      B6 每段 ``(price × n).quantize(0.01, ROUND_HALF_UP)`` 后再累加。
-
-    ``allowed_by_zone`` 仅为签名对齐保留：按 Q2 已拍板口径，箱型白名单**不参与**
-    校验（用户可人工超配、可选白名单外的箱型，此时按无报价拒绝）。
+    只替换本次指定温区的约束。所有供应商均按该票累计指定的箱型和箱数
+    查合同价，其余温区保留各自方案。应用层复核完整温区覆盖和装箱可行性
+    后才可发布本次结果。人工单价另行处理，不改变合同基准。
     """
     del allowed_by_zone  # Q2：不做第三项校验，保留形参仅为接口稳定
     oid = str(oid or "").strip()
@@ -516,7 +511,10 @@ def reprice_order_segments(
             "PROPOSAL_NOT_FOUND", "该供应商在本票没有方案", {"order_id": oid, "supplier_id": sid}
         )
 
-    seg_map, _seg_order = _resolve_segment_specs(p_sel.get("lines") or [], segments, oid)
+    edits, _seg_order = _resolve_segment_specs(p_sel.get("lines") or [], segments, oid)
+    # A carrier missing a requested tariff still holds its old line. Recheck
+    # the whole ticket even when a later edit concerns a different zone.
+    seg_map = {**c.get("_packing_constraints", {}), **edits}
     before = _others_snapshot(result, oid)
 
     def compute(proposal, sid):
@@ -531,8 +529,10 @@ def reprice_order_segments(
         for ln in proposal.get("lines") or []:
             uid = str(ln.get("unit_id") or "").strip()
             spec = seg_map.get(uid)
-            if spec is None:
-                # B5：未被约束覆盖的段沿用原值，只参与求和
+            if spec is None or (
+                uid not in edits and ln.get("boxes") == [{"box_id": spec[0], "n": spec[1]}]
+            ):
+                # Keep any verified layout for an unchanged, matching line.
                 amt = ln.get("amount")
                 if amt in (None, ""):
                     ok = False
@@ -612,9 +612,10 @@ def reprice_order_segments(
         else:
             det, total, ok, fail = compute(p, p_sid)
         det_by_sid[p_sid] = det
-        # §8-5：complete 判定属领域层，v6 任何路径不得改写；
-        # 人工约束能否计价只用 under_constraint 表达
-        under = bool(ok and p.get("complete"))
+        # A priced line that timed out in automatic search is eligible for
+        # an exact request. Only verification can mark the proposal complete.
+        retry = any(line.get("packing_failure") for line in p["lines"])
+        under = bool(ok and (p.get("complete") or retry))
         reason_cn = ""
         if not under:
             if fail:
@@ -641,12 +642,30 @@ def reprice_order_segments(
         )
 
     # ---- 第 2 步：一次性写回 ----
-    for p in c.get("proposals") or []:
-        for item in det_by_sid.get(str(p.get("supplier_id") or "")) or []:
+    c["_packing_constraints"] = seg_map
+    for pa in prop_amounts:
+        p = _find_proposal(c, pa.supplier_id)
+        if p is None:
+            continue
+        p["under_constraint"] = pa.under_constraint
+        p["constraint_reason_cn"] = pa.reason_cn
+        p["total_amount"] = pa.total_amount if pa.under_constraint else None
+        if not pa.under_constraint:
+            # An incomplete tariff cannot supply a new, verified partial bill.
+            if p.get("packing_status") == "FEASIBLE":
+                p["packing_status"] = "UNKNOWN"
+            continue
+        if pa.supplier_id == sid:
+            p["manually_adjusted"] = True
+        for item in det_by_sid[pa.supplier_id]:
             v = item["value"]
             if not v:
                 continue
             ln = item["line"]
+            # The automatic proof applies only to the original priced request.
+            ln.pop("optimality", None)
+            ln.pop("termination", None)
+            ln.pop("_verified_bins", None)
             ln["boxes"] = [{"box_id": v["box_id"], "n": v["n"]}]
             ln["n_boxes"] = v["n"]
             ln["band_id"] = v["band_id"]
@@ -665,17 +684,6 @@ def reprice_order_segments(
                     "rate_source": v["rate_source"],
                 }
             ]
-    for pa in prop_amounts:
-        p = _find_proposal(c, pa.supplier_id)
-        if p is None:
-            continue
-        p["under_constraint"] = pa.under_constraint
-        p["constraint_reason_cn"] = pa.reason_cn
-        # 不可按本轮约束计价的方案不得保留一个「根本做不到」的旧金额
-        p["total_amount"] = pa.total_amount if pa.under_constraint else None
-        if pa.supplier_id == sid:
-            p["manually_adjusted"] = True
-
     # 只重建该订单的预约单行，其他订单 dispatch 行按原相对顺序字节不变
     new_rows = B.build_dispatch(c, cfg)
     rebuilt, inserted = [], False
@@ -744,13 +752,6 @@ def reprice_order_segments(
             )
         )
 
-    amounts = [
-        Decimal(pa.total_amount)
-        for pa in prop_amounts
-        if pa.under_constraint and pa.total_amount not in (None, "")
-    ]
-    best = str(min(amounts).quantize(_Q2, rounding=ROUND_HALF_UP)) if amounts else ""
-    worst = str(max(amounts).quantize(_Q2, rounding=ROUND_HALF_UP)) if amounts else ""
     sel_pa = next(pa for pa in prop_amounts if pa.supplier_id == sid)
 
     return OrderRecalc(
@@ -759,8 +760,6 @@ def reprice_order_segments(
         segments=tuple(seg_results),
         total_amount=sel_pa.total_amount,
         proposals=tuple(prop_amounts),
-        best=best,
-        worst=worst,
         constraint_incomplete=tuple(
             pa.supplier_id for pa in prop_amounts if not pa.under_constraint
         ),
@@ -1218,26 +1217,10 @@ def reprice_manual_order(
     missing_fields: list = None,
     order_fields: dict = None,
 ) -> OrderRecalc:
-    """人工指定一票（A 档「指定箱型箱数」/ B 档「补齐数据 + 人工填写单价」）。
+    """按温区计算执行供应商的人工费用，并更新本票预约行。
 
-    七步算法（docs/22 §5.1，与页面、导出三处同源）：
-
-      ① 取票；``comparisons`` 里没有则补最小壳并按 ``order_ids`` 保序插入；
-      ② 供应商编码归一（两者皆空 → ``PROPOSAL_NOT_FOUND``）；
-      ③ 逐段解析：箱型必填、箱数正整数、温区必填；有 ``unit_price`` 走
-         「人工填写单价」（金额 = 单价 × 箱数），无则走真实报价链路
-         （``volume_map`` 落档 → ``rate_index`` 查价，缺一即拒绝）；
-      ④ **全段成功才写**：合成 line + ``manual_quote`` + ``under_constraint=True``，
-         ``complete`` 按已拍板口径**保持原值不改**；
-      ⑤ 其它供应商同 specs 逐家按真实报价试算（不拿人工单价顶替别家）；
-      ⑥ 只重建该票的预约单行；
-      ⑦ 返回 :class:`OrderRecalc`。
-
-    任何一步失败抛 :class:`RecalcRejected` 且**零写入**（先算后写）。
-    ``missing_fields`` 只用于在 ``manual_quote`` 里留痕「补齐了哪些字段」，
-    不参与计价（计价只认人填的单价）。``order_fields`` 为本次补齐的订单字段
-    （如修正后的城市/温区），同样只留痕，供「已处理票再次修改」时复用；不写回
-    订单文件、不影响其他票。
+    所有温区计价通过后再写入。其他供应商保留各自通过验证的原方案。
+    以实际箱单核价由应用层在装箱复核后统一完成。
     """
     oid = str(oid or "").strip()
     c = _find_comparison(result, oid)
@@ -1367,36 +1350,6 @@ def reprice_manual_order(
     total_q = total.quantize(_Q2, rounding=ROUND_HALF_UP)
     source = MANUAL_SOURCE_PRICE if use_price else MANUAL_SOURCE_BOX
 
-    # ---- 其它供应商同 specs 的真实报价试算（⑤，绝不代入人工单价） ----
-    other_ok = {}
-    for p in (c or {}).get("proposals") or []:
-        p_sid = str(p.get("supplier_id") or "")
-        if p_sid == sid:
-            continue
-        t, ok = Decimal("0"), True
-        for item in plan:
-            band = (volume_map or {}).get((p_sid, item["group_id"], item["box_id"]))
-            rate = (
-                (rate_index or {}).get(
-                    (
-                        p_sid,
-                        item["group_id"],
-                        band,
-                        item["spec"].origin_city if isinstance(item["spec"], ManualSpec) else "",
-                        item["spec"].dest_city if isinstance(item["spec"], ManualSpec) else "",
-                    )
-                )
-                if band
-                else None
-            )
-            if not band or rate is None:
-                ok = False
-                break
-            t += (Decimal(str(rate["price"])) * item["n_boxes"]).quantize(
-                _Q2, rounding=ROUND_HALF_UP
-            )
-        other_ok[p_sid] = (ok, None if not ok else str(t.quantize(_Q2, rounding=ROUND_HALF_UP)))
-
     # ---- 第 2 步：一次性写回 ----
     # 先补结构（最小 comparison 壳 / 最小方案），再取「其他订单」基线快照，
     # 这样 other_orders_unchanged 只反映**金额与 dispatch** 的变化，不被补壳影响。
@@ -1449,16 +1402,6 @@ def reprice_manual_order(
         "total_amount": str(total_q),
         "complete_kept": bool(p_sel.get("complete")),
     }
-    for p in comp.get("proposals") or []:
-        p_sid = str(p.get("supplier_id") or "")
-        if p_sid == sid:
-            continue
-        ok, amt = other_ok.get(p_sid, (False, None))
-        p["under_constraint"] = bool(ok)
-        p["total_amount"] = amt
-        p["constraint_reason_cn"] = "" if ok else "该供应商在本轮人工箱型下无报价"
-
-    # ---- 第 6 步：只重建该票的预约单行 ----
     dispatch_rows = _rebuild_dispatch(result, comp, cfg)
     unchanged = before == _others_snapshot(result, oid)
 
@@ -1481,13 +1424,6 @@ def reprice_manual_order(
         for i in plan
     )
 
-    prices = [
-        Decimal(p.get("total_amount"))
-        for p in comp.get("proposals") or []
-        if p.get("total_amount") not in (None, "")
-    ]
-    best = str(min(prices).quantize(_Q2, rounding=ROUND_HALF_UP)) if prices else ""
-    worst = str(max(prices).quantize(_Q2, rounding=ROUND_HALF_UP)) if prices else ""
     pa = tuple(
         ProposalAmount(
             supplier_id=str(p.get("supplier_id") or ""),
@@ -1507,8 +1443,6 @@ def reprice_manual_order(
         segments=seg_results,
         total_amount=str(total_q),
         proposals=pa,
-        best=best,
-        worst=worst,
         constraint_incomplete=tuple(x.supplier_id for x in pa if not x.under_constraint),
         dispatch_rows=dispatch_rows,
         manually_adjusted=True,

@@ -19,11 +19,11 @@ def test_pricing_and_preview_are_specific_to_ticket_and_supplier(client: TestCli
     with patch.object(primary, "run", wraps=primary.run) as run:
         response = client.post("/api/v1/simulations", json={"parameters": {"suppliers": ["S1"]}})
         body = response.raise_for_status().json()
-        # One result covers both orders and the competitor outside the selected scope.
+        # Shared layout for identical cargo. S2 only needs a contract lookup on the same box.
         assert run.call_count == 1
     assert not primary.cache
     assert body["cost_summary"]["current"] == "200.00"
-    assert body["cost_summary"]["best"] == "180.00"
+    assert body["cost_summary"]["benchmark_mean"] == "190.00"
     session = service._store.get(body["simulation_id"])
     for n, order in enumerate(session.result["comparisons"], 1):
         units = [u for u in session.result["units"] if u["order_id"] == order["order_id"]]
@@ -55,4 +55,46 @@ def test_switch_stops_solvers_and_resumes_saved_workspace(client, monkeypatch) -
         old_jobs.submit(session, order["order_id"], 0, False)
     assert service.jobs is not old_jobs
     assert verify_proposal(session.context, units, order["proposals"][0])["status"] == "FEASIBLE"
-    assert workers.primary.proc and workers.primary is not primary
+    # The original layout is still available after resuming, without another solver call.
+    assert workers.primary.proc is None and workers.primary is not primary
+
+
+def test_manual_repack_replays_its_verified_coordinates_without_changing_automatic_proof(
+    client: TestClient,
+) -> None:
+    _seed_all(client)
+    body = (
+        client.post("/api/v1/simulations", json={"parameters": {"suppliers": ["S1"]}})
+        .raise_for_status()
+        .json()
+    )
+    order = body["orders"][1]
+    oid = order["order_id"]
+    (segment,) = order["proposals"][0]["segments"]
+    assert segment["box_id"] == "B1" and "optimality" not in segment
+    sid = body["simulation_id"]
+    service = client.app.state.workspaces.original.simulations
+    session = service._store.get(sid)
+    updated = (
+        client.patch(
+            f"/api/v1/simulations/{sid}/orders/{oid}",
+            json={
+                "expected_revision": 0,
+                "segments": [{"unit_id": segment["unit_id"], "box_id": "B2", "box_count": 1}],
+            },
+        )
+        .raise_for_status()
+        .json()["order"]
+    )
+    assert "optimality" not in updated["proposals"][0]["segments"][0]
+    units = [u for u in session.result["units"] if u["order_id"] == oid]
+    comparison = next(c for c in session.result["comparisons"] if c["order_id"] == oid)
+    with patch.object(service.worker, "run", side_effect=AssertionError("repacked saved layout")):
+        manual = verify_proposal(session.context, units, comparison["proposals"][0])
+        automatic = verify_proposal(
+            session.context, units, session.recommendations[oid]["proposals"][0]
+        )
+    assert manual["bins"][0]["box_type"] == "B2"
+    assert automatic["bins"][0]["box_type"] == "B1"
+    for result in [manual, automatic]:
+        assert len(result["bins"][0]["placements"]) == 3

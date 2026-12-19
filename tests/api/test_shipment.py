@@ -6,17 +6,21 @@ from openpyxl import load_workbook
 
 def test_confirmed_subset_and_archive(client: TestClient) -> None:
     client.post("/api/v1/orders/sample").raise_for_status()
-    suppliers = client.get("/api/v1/datasets/suppliers").json()
+    suppliers = ["中集冷云", "生生物流"]
     ids = []
     for _ in range(4):
         result = client.post(
             "/api/v1/simulations",
-            json={"parameters": {"suppliers": suppliers[:2], "mode": "scalar"}},
+            json={"parameters": {"suppliers": suppliers, "mode": "scalar"}},
         ).json()
         sid = result["simulation_id"]
         ids.append(sid)
         url = "/api/v1/simulations/" + sid
-        order = result["orders"][0]
+        assert result["cost_summary"]["current"] == "20048.94"
+        assert result["cost_summary"]["benchmark_mean"] == "21065.10"
+        assert result["cost_summary"]["benchmark_saving"] == "1016.16"
+        assert result["cost_summary"]["pool_difference"] == "1509.06"
+        order = next(o for o in result["orders"] if o["plan_no"] == "P101")
         oid = order["order_id"]
         recalc = client.post(url + "/orders/" + oid + "/recalculate?revision=0")
         assert recalc.is_success, recalc.text
@@ -42,7 +46,17 @@ def test_confirmed_subset_and_archive(client: TestClient) -> None:
             assert len(rows) == 2
             assert rows[1][3] == order["plan_no"]
         else:
-            assert list(book["成本汇总"].values)[-1][1] == confirmed["saving"]
+            archived = recent[-1]["cost"]
+            assert archived["benchmark_count"] == archived["pool_count"] == 1
+            assert archived["benchmark_saving"] == "10.50"
+            assert archived["pool_difference"] == "21.00"
+            summary = book["成本汇总"]
+            assert summary["B3"].value == 279
+            assert summary["B4"].value == 289.5
+            assert summary["B5"].value == 10.5
+            assert summary["B7"].value == 21
+            assert book["竞价池比价"].max_row == 3
+            assert book["全库基准分析"].max_row == 4
         book.close()
     assert client.delete("/api/v1/orders/sample").is_success
     assert client.get("/api/v1/reports").json() == []

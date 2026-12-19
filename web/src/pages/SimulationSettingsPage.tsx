@@ -187,7 +187,7 @@ export function SimulationSettingsPage() {
       if (
         issues.length &&
         !window.confirm(
-          '还有 ' + issues.length + ' 项主数据问题，部分订单可能无法参与测算。继续测算？',
+          '还有 ' + issues.length + ' 项订单或主数据问题，受影响的整票将暂缓。继续测算？',
         )
       ) {
         const first = issues[0];

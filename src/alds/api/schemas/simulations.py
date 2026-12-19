@@ -10,7 +10,6 @@ from pydantic import Field, PlainSerializer, WithJsonSchema
 
 from alds.api.schemas.common import ApiModel, Identifier, Money
 from alds.api.schemas.orders import DimensionInput
-from alds.domain.selection import Strategy
 
 
 def _unit_price(value: Decimal) -> str:
@@ -75,10 +74,7 @@ class PackingRules(ApiModel):
 
 
 class CalculationSettings(ApiModel):
-    strategy: Strategy = "boxes"
-    compare_multi_box_cost: bool = Field(
-        default=False, description="成本优先时，允许用更便宜的多箱方案替代可行单箱"
-    )
+    strategy: Literal["cost"] = "cost"
     mode: Literal["scalar", "preview_3d", "shadow_3d", "enforce_3d"] = "enforce_3d"
     rules: PackingRules = Field(default_factory=PackingRules)
     alpha: Decimal = Field(default=Decimal("0.80"), gt=0, le=1)
@@ -101,7 +97,18 @@ class BoxPart(ApiModel):
     unit_price: UnitPrice | None = None
 
 
+class PackingFailure(ApiModel):
+    """有匹配合同报价，但没有通过装箱校验的温区。"""
+
+    code: str
+    message: str
+    termination: str | None = None
+
+
 class SegmentResult(ApiModel):
+    packing_failure: PackingFailure | None = None
+    max_box_count: int = Field(ge=1)
+    termination: str | None = None
     manual_changes: dict[str, str] = Field(
         default_factory=dict,
         description="人工修改的字段及该承运商首次推荐值，单价按当前箱型合同价对比",
@@ -165,32 +172,41 @@ class OrderResult(ApiModel):
     current_amount: Money | None = None
 
 
-class OrderCost(ApiModel):
+class ContractQuote(ApiModel):
+    """按执行箱单核实的整票合同价。缺少可比报价时保留原因。"""
+
+    supplier_id: Identifier
+    in_pool: bool
+    amount: Money | None
+    reason: str
+
+
+class CostMetrics(ApiModel):
+    benchmark_mean: Money | None
+    benchmark_saving: Money | None
+    pool_alternative: Money | None
+    pool_difference: Money | None
+
+
+class OrderCost(CostMetrics):
     order_id: Identifier
-    best: Money | None = None
-    worst: Money | None = None
-    current: Money | None = None
-    included: bool = False
-    reason: str = ""
-    selected_complete: bool = False
-    n_complete: int = Field(default=0, ge=0)
-    capped: bool = False
-    manual: bool = False
+    current: Money | None
+    pool_alternative_suppliers: list[Identifier]
+    quotes: list[ContractQuote]
+    manual: bool
 
 
-class CostSummary(ApiModel):
-    best: Money
+class CostSummary(CostMetrics):
     current: Money
-    worst: Money
-    gap: Money
+    benchmark_count: int = Field(ge=0)
+    pool_count: int = Field(ge=0)
     covered: int = Field(ge=0)
     total: int = Field(ge=0)
     no_plan: int = Field(ge=0)
     blocked: int = Field(ge=0)
     incomplete_selected: int = Field(ge=0)
-    comparable: bool
-    orders: list[OrderCost] = Field(default_factory=list)
-    manual_released: int = Field(default=0, ge=0)
+    manual_released: int = Field(ge=0)
+    orders: list[OrderCost]
 
 
 class SimulationRequest(ApiModel):
@@ -272,6 +288,4 @@ class ShipmentSummary(ApiModel):
     order_ids: list[str]
     boxes: list[Reservation]
     cost: CostSummary
-    saving: str
-    comparable_count: int
     committed_at: str | None

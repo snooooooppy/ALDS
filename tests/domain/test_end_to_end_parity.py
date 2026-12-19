@@ -77,8 +77,13 @@ def test_two_zones_are_priced_and_dispatched_as_one_order(
     assert not issues
     assert result["recommended_supplier"] == "S2"
     assert result["selected_supplier"] == selected
+    result["quotes"] = [
+        dict(supplier_id=p["supplier_id"], amount=p["total_amount"], in_pool=True, reason="")
+        for p in result["proposals"]
+    ]
     summary = costs.summarize_costs({"comparisons": [result]})
-    assert (summary.best, summary.current, summary.worst) == ("370.00", current, "400.00")
+    assert (summary.benchmark_mean, summary.current) == ("385.00", current)
+    assert summary.pool_alternative == ("370.00" if selected == "S1" else "400.00")
     dispatch = comparison.build_dispatch(result, cfg)
     assert {row["supplier_id"] for row in dispatch} == {selected}
     assert [(row["zone_id"], row["box_id"], row["n_boxes"]) for row in dispatch] == [

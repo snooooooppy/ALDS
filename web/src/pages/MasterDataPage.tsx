@@ -204,8 +204,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
         const values = form.getFieldsValue(true) as SettingsDraft;
         settings = {
           alpha: values.alpha,
-          strategy: values.strategy,
-          compare_multi_box_cost: values.compare_multi_box_cost,
+          strategy: 'cost' as const,
           mode: values.mode,
           rules: buildRules(values),
         };

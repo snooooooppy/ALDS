@@ -7,6 +7,7 @@ from openpyxl import load_workbook
 
 from .test_simulations import (
     _create,
+    _limit_sap1,
     _order_csv,
     _order_row,
     _path_order_id,
@@ -16,8 +17,10 @@ from .test_simulations import (
 )
 
 
-def _second_order(client: TestClient) -> tuple[str, str, dict]:
+def _second_order(client: TestClient, *, split_b2: bool = True) -> tuple[str, str, dict]:
     _seed_all(client)
+    if split_b2:
+        _limit_sap1(client, "B2", 2, "S1", "S2")
     simulation = _create(client)
     base = "/api/v1/simulations/" + simulation["simulation_id"]
     order = simulation["orders"][1]
@@ -54,19 +57,16 @@ def test_highlight_preview_discard_save_and_restore(client: TestClient) -> None:
     saved = client.patch(path, json=edit).raise_for_status().json()["order"]
     assert _selected(saved)[0]["manual_changes"] == original
     assert saved in client.get(base).json()["orders"]
-    edited = (
-        client.patch(
-            path,
-            json={
-                "expected_revision": 1,
-                "segments": [{**segment, "box_id": "B1", "box_count": 3}],
-            },
-        )
-        .raise_for_status()
-        .json()["order"]
+    rejected = client.patch(
+        path,
+        json={
+            "expected_revision": 1,
+            "segments": [{**segment, "box_id": "B1", "box_count": 3}],
+        },
     )
-    assert _selected(edited)[0]["manual_changes"] == {"box_count": "1"}
-    restored = client.post(path + "/recalculate?revision=2&confirm_reset=true").raise_for_status()
+    assert rejected.status_code == 422
+    assert saved in client.get(base).json()["orders"]
+    restored = client.post(path + "/recalculate?revision=1&confirm_reset=true").raise_for_status()
     assert _selected(restored.json()["order"]) == _selected(order)
 
 
@@ -91,14 +91,15 @@ def test_supplier_and_price_restore_independently(client: TestClient) -> None:
         .json()["order"]
     )
     assert _selected(manual)[0]["manual_changes"] == {"unit_price": "100.00"}
-    segment["box_count"] = 2
+    segment.update(box_id="B2", box_count=2)
     changed = (
         client.patch(path, json={"expected_revision": 2, "segments": [segment]})
         .raise_for_status()
         .json()["order"]
     )
     assert changed["current_amount"] == "158.50"
-    assert _selected(changed)[0]["manual_changes"] == {"unit_price": "100.00", "box_count": "1"}
+    original = {"box_id": "B1", "box_count": "1"}
+    assert _selected(changed)[0]["manual_changes"] == {**original, "unit_price": "200.00"}
     cleared = (
         client.patch(
             path, json={"expected_revision": 3, "segments": [{**segment, "reset_price": True}]}
@@ -106,9 +107,9 @@ def test_supplier_and_price_restore_independently(client: TestClient) -> None:
         .raise_for_status()
         .json()["order"]
     )
-    assert cleared["current_amount"] == "200.00"
+    assert cleared["current_amount"] == "400.00"
     assert cleared["manual_changes"] == {"supplier_id": "S2"}
-    assert _selected(cleared)[0]["manual_changes"] == {"box_count": "1"}
+    assert _selected(cleared)[0]["manual_changes"] == original
     assert not _selected(cleared)[0]["manual_price"]
     restored = (
         client.patch(
@@ -116,7 +117,7 @@ def test_supplier_and_price_restore_independently(client: TestClient) -> None:
             json={
                 "expected_revision": 4,
                 "supplier_id": "S2",
-                "segments": [{**segment, "box_count": 1}],
+                "segments": [{**segment, "box_id": "B1", "box_count": 1}],
             },
         )
         .raise_for_status()
@@ -131,12 +132,14 @@ def test_only_edited_segment_marked_and_price_reset_keeps_other_zone(client: Tes
     _replace_master(
         client,
         quotes=[
-            ["S1", "苏州", "北京", zone, "B1", price, "24"]
+            ["S1", "苏州", "北京", zone, box, price, "24"]
             for zone, price in zip(zones, ("100.00", "120.00"), strict=True)
+            for box in ("B1", "B2")
         ],
-        geo=[["S1", "B1", "200", "200", "200", zone] for zone in zones],
+        geo=[["S1", box, "200", "200", "200", zone] for zone in zones for box in ("B1", "B2")],
     )
-    data = _order_csv([{**_order_row("P001", "01", "1"), "运输温区": t} for t in zones])
+    _limit_sap1(client, "B2", 1, "S1")
+    data = _order_csv([{**_order_row("P001", "01", "2"), "运输温区": t} for t in zones])
     client.post(
         "/api/v1/orders/import", files={"file": ("orders.csv", data, "text/csv")}
     ).raise_for_status()
@@ -160,7 +163,7 @@ def test_only_edited_segment_marked_and_price_reset_keeps_other_zone(client: Tes
         {},
         {"unit_price": second["unit_price"]},
     ]
-    count = {"unit_id": first["unit_id"], "box_id": "B1", "box_count": 2}
+    count = {"unit_id": first["unit_id"], "box_id": "B2", "box_count": 2}
     client.patch(path, json={"expected_revision": 1, "segments": [count]}).raise_for_status()
     restored = (
         client.patch(
@@ -173,7 +176,10 @@ def test_only_edited_segment_marked_and_price_reset_keeps_other_zone(client: Tes
         .raise_for_status()
         .json()["order"]
     )
-    assert [s["manual_changes"] for s in _selected(restored)] == [{"box_count": "1"}, {}]
+    assert [s["manual_changes"] for s in _selected(restored)] == [
+        {"box_id": "B1", "box_count": "1"},
+        {},
+    ]
     assert _selected(restored)[1]["unit_price"] == second["unit_price"]
 
     url = base + "/" + sim["simulation_id"]
@@ -188,7 +194,7 @@ def test_only_edited_segment_marked_and_price_reset_keeps_other_zone(client: Tes
 
 
 def test_price_highlight_uses_current_box_contract(client: TestClient) -> None:
-    _, path, order = _second_order(client)
+    _, path, order = _second_order(client, split_b2=False)
     edit = {"unit_id": order["order_id"], "box_id": "B2", "box_count": 1}
     for rev, price, expected in [
         (0, "90.00", {"box_id": "B1", "unit_price": "190.00"}),
@@ -227,8 +233,17 @@ def test_shipment_exports_mark_inputs_only_without_disclosing_original_to_carrie
     }
     assert all(c.comment is None for c in appointment[2])
     internal = load_workbook(BytesIO(client.get(base + "/exports/simulation").content))
-    compare = internal["比价情况"]
-    assert compare.auto_filter.ref == "A1:L3"
+    compare = internal["竞价池比价"]
+    assert compare.auto_filter.ref == "A1:P3"
+    execution = internal["执行方案"]
+    assert execution["C2"].value == 259.7
+    assert {c.column_letter for c in execution[2] if c.fill.patternType == "solid"} == {
+        "B",
+        "E",
+        "F",
+        "G",
+    }
+    assert "合同单价 200.00" in execution["G2"].comment.text
     for row in list(compare.rows)[1:]:
         if row[1].value == "S1":
             assert row[5].value == "是"
@@ -241,13 +256,13 @@ def test_shipment_exports_mark_inputs_only_without_disclosing_original_to_carrie
             assert "B1" in row[6].comment.text
             assert "合同单价 200.00" in row[11].comment.text
             assert "129.85" in row[11].value
+            assert row[9].value == 400
+            assert row[12].value == 259.7
         else:
             assert all(c.fill.patternType is None and c.comment is None for c in row)
     for sheet in internal:
-        assert sheet.freeze_panes == "A2" and sheet.auto_filter.ref.startswith("A1:")
-    for name in ("成本最优", "成本最差"):
-        assert internal[name].auto_filter.ref == "A1:D2"
-        assert internal[name]["A3"].value == "合计"
+        assert sheet.freeze_panes == "A2" and sheet.auto_filter.ref == sheet.dimensions
+        assert all("最优性" not in c.value and "终止原因" not in c.value for c in sheet[1])
 
 
 def test_template_header_filters_cover_visible_sheets_only(client: TestClient) -> None:

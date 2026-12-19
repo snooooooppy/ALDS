@@ -10,6 +10,7 @@ from decimal import Decimal
 from functools import cached_property
 from typing import Any
 
+from alds.application.packing_service import max_box_count
 from alds.shared.errors import AppError
 
 
@@ -19,9 +20,7 @@ class SimulationParametersView:
     default_origin_city: str
     alpha: str
     mode: str
-    strategy: str
     rules: dict[str, Any]
-    compare_multi_box_cost: bool = False
 
     def payload(self) -> dict[str, Any]:
         return {
@@ -29,8 +28,7 @@ class SimulationParametersView:
             "default_origin_city": self.default_origin_city,
             "alpha": self.alpha,
             "mode": self.mode,
-            "strategy": self.strategy,
-            "compare_multi_box_cost": self.compare_multi_box_cost,
+            "strategy": "cost",
             "rules": self.rules,
         }
 
@@ -38,16 +36,13 @@ class SimulationParametersView:
 def order_workspace(result: dict[str, Any], oid: str) -> dict[str, Any]:
     """Copy only editable branches of one order. Units and batch metadata are immutable."""
     work = dict(result)
-    work["_universe"] = dict(result["_universe"])
-    for container in (work, work["_universe"]):
-        container["comparisons"] = [
-            deepcopy(c) if c["order_id"] == oid else c for c in container["comparisons"]
-        ]
-    for key in ("_outside", "_before_manual"):
-        branch = dict(result.get(key, {}))
-        if oid in branch:
-            branch[oid] = deepcopy(branch[oid])
-        work[key] = branch
+    work["comparisons"] = [
+        deepcopy(c) if c["order_id"] == oid else c for c in result["comparisons"]
+    ]
+    overrides = dict(result.get("_before_manual", {}))
+    if oid in overrides:
+        overrides[oid] = deepcopy(overrides[oid])
+    work["_before_manual"] = overrides
     # Adjustment functions replace dispatch with a new list.
     work["dispatch"] = list(result["dispatch"])
     return work
@@ -58,8 +53,6 @@ class SavedOrder:
     """References into a published snapshot. Edits always operate on a private copy."""
 
     comparison: dict[str, Any]
-    universe: dict[str, Any]
-    outside: list[dict[str, Any]]
     before_manual: dict[str, Any]
     dispatch: list[dict[str, Any]]
 
@@ -67,19 +60,15 @@ class SavedOrder:
     def capture(cls, result: dict[str, Any], oid: str) -> SavedOrder:
         return cls(
             next(c for c in result["comparisons"] if c["order_id"] == oid),
-            next(c for c in result["_universe"]["comparisons"] if c["order_id"] == oid),
-            result["_outside"][oid],
             result.get("_before_manual", {}).get(oid, {}),
             [d for d in result["dispatch"] if d["order_id"] == oid],
         )
 
     def restore(self, work: dict[str, Any]) -> None:
         oid = self.comparison["order_id"]
-        for container, saved in ((work, self.comparison), (work["_universe"], self.universe)):
-            container["comparisons"] = [
-                saved if c["order_id"] == oid else c for c in container["comparisons"]
-            ]
-        work["_outside"][oid] = self.outside
+        work["comparisons"] = [
+            self.comparison if c["order_id"] == oid else c for c in work["comparisons"]
+        ]
         work.setdefault("_before_manual", {})[oid] = self.before_manual
         others = [r for r in work["dispatch"] if r["order_id"] != oid]
         order = {c["order_id"]: i for i, c in enumerate(work["comparisons"])}
@@ -122,6 +111,10 @@ class SimulationSession:
     @cached_property
     def source_order(self) -> dict[str, int]:
         return {oid: i for i, oid in enumerate(self.order_ids, 1)}
+
+    @cached_property
+    def box_limits(self) -> dict[str, int]:
+        return {u["unit_id"]: max_box_count(u) for u in self.result["units"]}
 
     @cached_property
     def cargo_liters(self) -> dict[str, Decimal]:

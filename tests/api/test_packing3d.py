@@ -2,6 +2,8 @@ import time
 from decimal import Decimal
 from importlib.metadata import version
 from io import BytesIO
+from math import prod
+from typing import Any
 from urllib.parse import quote
 
 import pytest
@@ -214,7 +216,7 @@ def test_supported_mix_selects_56l_before_70l(client: TestClient) -> None:
     layouts = detail["layouts"]
     for view in (detail, *layouts.values()):
         tops = {}
-        loaded = {}
+        loaded: dict[str, Any] = {}
         for p in view["placements"]:
             assert p["rotation"] in {"XYZ", "YXZ"}
             x, y, z = p["position_mm"]
@@ -236,11 +238,9 @@ def test_supported_mix_selects_56l_before_70l(client: TestClient) -> None:
     contents = {p["instance_id"]: p["sap_code"] for p in detail["placements"]}
     assert len(contents) == 100
     signatures = set()
-    heights = []
     for i in range(1, count + 1):
         layout = layouts[f"variant_{i}"]
         assert layout["layout_source"] == "packvium"
-        heights.append(layout["metrics"]["height_mm"])
         placements = layout["placements"]
         assert {p["instance_id"]: p["sap_code"] for p in placements} == contents
         left = min(p["position_mm"][0] for p in placements)
@@ -259,17 +259,27 @@ def test_supported_mix_selects_56l_before_70l(client: TestClient) -> None:
                 )
             )
         )
-    assert heights == sorted(heights)
-    # A two-level packing exists. All such layouts have 2x76 and 2x85 mm tops.
-    for view in (detail, layouts["variant_1"]):
-        assert view["metrics"]["max_stack_layers"] == 2
-        assert view["metrics"]["layer_count"] == 3
-        assert [layer["z_mm"] for layer in view["metrics"]["layers"]] == [0, 76, 85]
-        assert view["metrics"]["height_mm"] == 170
-        assert view["metrics"]["column_height_spread_mm"] == 18
-        assert view["metrics"]["center_height_mm"] == pytest.approx(79.98359, abs=0.001)
-        assert "center_of_gravity_mm" not in view["metrics"]
-        assert sum(p["position_mm"][2] == 0 for p in view["placements"]) == 50
+    # Stack quality is measured from the approved coordinates, without
+    # moving or replacing the billed layout when alternatives are available.
+    assert detail["recommended_mode"] == "variant_1"
+    assert layouts["variant_1"]["placements"] == detail["placements"]
+    for view in (detail, *layouts.values()):
+        rows = view["placements"]
+        metrics = view["metrics"]
+        levels = sorted({p["position_mm"][2] for p in rows})
+        assert metrics["layer_count"] == len(levels)
+        assert [layer["z_mm"] for layer in metrics["layers"]] == levels
+        assert metrics["height_mm"] == max(
+            p["position_mm"][2] + p["oriented_size_mm"][2] for p in rows
+        )
+        volumes = [prod(p["oriented_size_mm"]) for p in rows]
+        moment = sum(
+            volume * (p["position_mm"][2] + p["oriented_size_mm"][2] / 2)
+            for volume, p in zip(volumes, rows, strict=True)
+        )
+        assert metrics["center_height_mm"] == pytest.approx(moment / sum(volumes))
+        assert "center_of_gravity_mm" not in metrics
+        assert metrics["floor_count"] == sum(p["position_mm"][2] == 0 for p in rows)
     assert len(signatures) == count
     assert client.get(detail_url).json() == detail
     assert client.get(base).json()["orders"][0] == order
@@ -285,7 +295,7 @@ def test_all_modes_require_a_verified_automatic_layout(client: TestClient, mode:
     assert upload(client, "pv", f"{sap},示例药品,2-8℃,250,50,50") == 200
     assert upload(client, "geo", "S,B1,200,200,200,2-8℃\nS,B2,300,300,300,2-8℃") == 200
     assert upload(client, "quotes", "S,苏州,北京,2-8℃,B1,20,24\nS,苏州,北京,2-8℃,B2,90,24") == 200
-    params = dict(
+    params: dict[str, Any] = dict(
         suppliers=["S"],
         mode=mode,
         strategy="cost",

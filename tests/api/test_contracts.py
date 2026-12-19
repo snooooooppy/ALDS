@@ -92,5 +92,16 @@ def test_openapi_exposes_contract_models(tmp_path: Path) -> None:
     ):
         assert name in names
 
-    cost_best = json.dumps(names["CostSummary"]["properties"]["best"], ensure_ascii=False)
-    assert '"type": "string"' in cost_best
+    fields = names["CostSummary"]["properties"]
+    for key in (
+        "current",
+        "benchmark_mean",
+        "benchmark_saving",
+        "pool_alternative",
+        "pool_difference",
+    ):
+        assert '"type": "string"' in json.dumps(fields[key])
+    assert {"benchmark_count", "pool_count"} <= fields.keys()
+    assert not {"best", "worst", "gap"} & fields.keys()
+    assert "max_box_count" in names["SegmentResult"]["properties"]
+    assert "optimality" not in names["SegmentResult"]["properties"]

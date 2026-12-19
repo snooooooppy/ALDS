@@ -6,8 +6,9 @@ from collections import Counter
 from decimal import Decimal
 from typing import Any
 
+from alds.application.contract_quotes import update_quotes
 from alds.application.master_data import require_eligible
-from alds.application.packing_service import verify_proposal
+from alds.application.packing_service import failure_details, max_box_count, verify_proposal
 from alds.application.simulation_session import SimulationSession
 from alds.domain.costs import manual_ok
 from alds.domain.models import OrderRecalc
@@ -92,6 +93,10 @@ def _check_capacity(
         unit = indexed.get(line["unit_id"])
         if unit is None:
             raise AppError("UNIT_UNKNOWN", "未找到对应发运单元", 422)
+        maximum = max_box_count(unit)
+        counts = [int(box["n"]) for box in line["boxes"]]
+        if not counts or min(counts) < 1 or sum(counts) > maximum:
+            raise AppError("N_BOXES_INVALID", f"{unit['zone_id']} 请指定 1 至 {maximum} 箱", 422)
         geo = ctx["geo_by_zone"][unit["zone_id"]]
         quantities: Counter[str] = Counter()
         volumes = {}
@@ -118,9 +123,8 @@ def _check_capacity(
 def verify_changes(
     session: SimulationSession, work: dict[str, Any], oid: str, rec: OrderRecalc | None
 ) -> None:
-    # Only a contract recalculation changes competing quotes and the cost benchmark.
+    # A changed packing constraint also requires rechecking the other invited plans.
     repriced = rec is not None and not rec.manual_quote
-    mode = session.parameters.mode
     comparison = next(c for c in work["comparisons"] if c["order_id"] == oid)
     units = [u for u in work["units"] if u["order_id"] == oid]
     indexed = {u["unit_id"]: u for u in units}
@@ -130,7 +134,11 @@ def verify_changes(
     if not selected.get("under_constraint", True) or selected.get("total_amount") is None:
         message = selected.get("incomplete_reasons_cn") or "当前供应商无法按本票约束计价"
         raise AppError("INCOMPLETE_ORDER", message, 422)
-    proposals = comparison["proposals"] + work["_outside"][oid]
+    proposals = comparison["proposals"]
+    prior = next(c for c in session.result["comparisons"] if c["order_id"] == oid)
+    if repriced:
+        contracts = {p["supplier_id"]: p for p in prior["proposals"]}
+        contracts.update(session.result.get("_before_manual", {}).get(oid, {}))
     for p in proposals:
         if p is not selected and (not repriced or not p.get("under_constraint", True)):
             continue
@@ -138,20 +146,30 @@ def verify_changes(
         try:
             _check_capacity(session.context, indexed, p)
             if not reuse:
-                check = verify_proposal(session.context, units, p)
+                check = verify_proposal(session.context, units, p, save_manual=True)
                 p["packing_status"] = check["status"]
-                if mode == "enforce_3d" and check["status"] != "FEASIBLE":
-                    raise AppError(check["status"], check["message"], 422)
+                if check["status"] != "FEASIBLE":
+                    raise AppError(check["status"], failure_details(check)["message"], 422)
+                # An earlier automatic failure only describes the discarded
+                # layout. Success requires a verified bill for every zone.
+                if repriced and any(line.get("packing_failure") for line in p["lines"]):
+                    for line in p["lines"]:
+                        line.pop("packing_failure", None)
+                    p["complete"] = True
+                if p.get("complete") or manual_ok(p):
+                    p["incomplete_reasons"] = []
+                    p["incomplete_reasons_cn"] = ""
         except AppError as exc:
             if p is selected:
                 raise
-            p.update(under_constraint=False, total_amount=None, constraint_reason_cn=exc.message)
-    if repriced:
-        entry = next(c for c in work["_universe"]["comparisons"] if c["order_id"] == oid)
-        entry["proposals"] = [
-            {
-                key: p.get(key)
-                for key in ("supplier_id", "complete", "under_constraint", "total_amount")
-            }
-            for p in proposals
-        ]
+            # Never expose a provisional line as billed after its check fails.
+            # Keep the supplier's prior contract data, including failed zones.
+            p.update(
+                lines=contracts[p["supplier_id"]]["lines"],
+                under_constraint=False,
+                total_amount=None,
+                packing_status=exc.code,
+                constraint_reason_cn=exc.message,
+            )
+    comparison["selected_complete"] = bool(selected.get("complete"))
+    update_quotes(session.context, units, session.rate_index, comparison, previous=prior)

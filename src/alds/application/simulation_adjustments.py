@@ -56,7 +56,10 @@ def apply_adjustment(
         manual.get("released")
     )
     try:
-        specs = _manual_specs(selected, segments, manual) if use_manual else []
+        # A price override starts with the ticket's current packing constraints.
+        # An existing override already carries its own verified packing.
+        inherited = {} if manual.get("released") else comparison.get("_packing_constraints", {})
+        specs = _manual_specs(selected, segments, manual, inherited) if use_manual else []
         if any(spec.unit_price for spec in specs):
             # Manual rates belong only to the selected supplier. Keep competitors'
             # amounts and dispatch inputs paired with their own unchanged lines.
@@ -64,8 +67,6 @@ def apply_adjustment(
                 work.setdefault("_before_manual", {}).setdefault(oid, {})[
                     selected["supplier_id"]
                 ] = selected.copy()
-            proposals = comparison["proposals"]
-            comparison["proposals"] = [selected]
             rec = pricing.reprice_manual_order(
                 work,
                 oid,
@@ -78,12 +79,11 @@ def apply_adjustment(
                 missing_fields=manual.get("missing_fields") or [],
                 order_fields=manual.get("order_fields") or {},
             )
-            comparison["proposals"] = proposals
             _carry_box_options(session, work, oid)
             return rec
         if specs:
-            # Restore just this carrier's contract. The dialog sends every zone,
-            # but only packing changes since the override constrain other offers.
+            # Restore just this carrier's contract. Only packing changes since
+            # the override add constraints to the other offers.
             original = work["_before_manual"][oid].pop(selected["supplier_id"])
             selected.clear()
             selected.update(original)
@@ -113,8 +113,6 @@ def apply_adjustment(
             if original is not None:
                 original["is_selected"] = False
                 comparison["proposals"][index] = original
-        visible = comparison["proposals"]
-        comparison["proposals"] = visible + work["_outside"][oid]
         rec = pricing.reprice_order_segments(
             work,
             oid,
@@ -124,7 +122,6 @@ def apply_adjustment(
             session.cfg,
         )
         _carry_box_options(session, work, oid)
-        comparison["proposals"] = visible
         return rec
     except RecalcRejected as exc:
         detail = getattr(exc, "detail", None)
@@ -177,6 +174,7 @@ def _manual_specs(
     selected: dict[str, Any],
     segments: Sequence[dict[str, Any]],
     manual: dict[str, Any],
+    inherited: dict[str, tuple[str, int]],
 ) -> list[ManualSpec]:
     lines = {str(line.get("unit_id") or ""): line for line in selected.get("lines") or []}
     specs: list[ManualSpec] = []
@@ -185,6 +183,9 @@ def _manual_specs(
         raise AppError("UNIT_INVALID", "温区段重复或不存在", 422)
     for uid, line in lines.items():
         segment = changes.get(uid)
+        if segment is None and uid in inherited:
+            requested_box, requested_count = inherited[uid]
+            segment = dict(unit_id=uid, box_id=requested_box, box_count=requested_count)
         if segment is None:
             boxes = line.get("boxes") or []
             if len(boxes) != 1:

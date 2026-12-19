@@ -42,7 +42,7 @@ def test_one_rate_index_and_no_full_snapshot_serialization_on_edits(client: Test
         )
         sid = run["simulation_id"]
         session = client.app.state.workspaces.original.simulations._store.get(sid)
-        target, other = run["orders"]
+        target, _ = run["orders"]
         oid = target["order_id"]
         before = deepcopy(session.result)
         other_dispatch = [row for row in before["dispatch"] if row["order_id"] != oid]
@@ -56,14 +56,16 @@ def test_one_rate_index_and_no_full_snapshot_serialization_on_edits(client: Test
             assert session.result["batch"] == before["batch"]
             assert session.result["units"] == before["units"]
             assert session.result["comparisons"][1] == before["comparisons"][1]
-            assert (
-                session.result["_outside"][other["order_id"]]
-                == before["_outside"][other["order_id"]]
-            )
             assert [
                 row for row in session.result["dispatch"] if row["order_id"] != oid
             ] == other_dispatch
-        assert run["cost_summary"]["best"] == "280.00"
+        # S1 executes one B2 (200 vs 190) and one B1 (100 vs 90).
+        # S2's cheaper two-B1 solution for the first order has a different bill.
+        assert [row["benchmark_mean"] for row in run["cost_summary"]["orders"]] == [
+            "195.00",
+            "95.00",
+        ]
+        assert run["cost_summary"]["benchmark_mean"] == "290.00"
         assert run["cost_summary"]["current"] == "300.00"
         index.assert_called_once()
         serialize.assert_not_called()

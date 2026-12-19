@@ -162,15 +162,3 @@ def within_offset(box: Size, rows: list[Row], masses: list[int], limit_mm: int) 
     return all(
         abs(v - box[d] / 2) <= limit_mm * 100 for d, v in enumerate(mass_center(rows, masses)[:2])
     )
-
-
-def balance(box: Size, rows: list[Row], masses: list[int]) -> list[Row]:
-    center = mass_center(rows, masses)
-    shifts = []
-    for d in (0, 1):
-        low = -min(r["pos"][d] for r in rows)
-        high = box[d] - max(r["pos"][d] + r["size"][d] for r in rows)
-        shifts.append(max(low, min(high, round(box[d] / 2 - center[d]))))
-    return [
-        dict(r, pos=(r["pos"][0] + shifts[0], r["pos"][1] + shifts[1], r["pos"][2])) for r in rows
-    ]

@@ -163,14 +163,12 @@ def test_no_layout_if_only_possible_stack_crosses_products() -> None:
     assert not result["bins"]
 
 
-def test_centered_grid_may_need_fewer_columns() -> None:
-    # Three columns leave one item on its own in the second row. A 2 x 2
-    # grid allows an exact translation to the centre of the floor.
+def test_native_layout_passing_explicit_horizontal_center_limit_is_accepted() -> None:
     item = dict(line="1", sap_code="A", size=(1000,) * 3, rotations=["XYZ"], qty=4, weight_g=20)
-    box = dict(box_type="B", size=(3000,) * 3, limits={}, rule={"max_offset_mm": 0})
+    box = dict(box_type="B", size=(2000, 2000, 1000), limits={}, rule={"max_offset_mm": 0})
     result = solve(dict(bins=[box], items=[item], alpha="1", temperature="2-8℃"))
     assert result["status"] == "FEASIBLE"
-    assert result["bins"][0]["metrics"]["center_of_gravity_mm"] == [15, 15, 5]
+    assert result["bins"][0]["metrics"]["center_of_gravity_mm"] == [10, 10, 5]
 
 
 def test_floor_only_cubes_cannot_support_a_slab() -> None:
@@ -185,15 +183,12 @@ def test_floor_only_cubes_cannot_support_a_slab() -> None:
     assert not result["bins"]
 
 
-@pytest.mark.parametrize("count", [5, 10, 11])
-def test_off_center_partial_grid_is_rebalanced_and_verified(count: int) -> None:
-    item = dict(line="1", sap_code="A", size=(1000,) * 3, rotations=["XYZ"], qty=count, weight_g=10)
+def test_misaligned_weight_never_moves_the_native_layout_to_pass_validation() -> None:
+    item = dict(line="1", sap_code="A", size=(1000,) * 3, rotations=["XYZ"], qty=1, weight_g=10)
     box = dict(box_type="B", size=(3000,) * 3, limits={}, rule={"max_offset_mm": 0})
     result = solve(dict(bins=[box], items=[item], alpha="1", temperature="T"))
-    assert result["status"] == "FEASIBLE"
-    (packed,) = result["bins"]
-    assert packed["metrics"]["center_of_gravity_mm"][:2] == [15, 15]
-    assert all(p["supported_by"] for p in packed["placements"])
+    assert result["status"] == "VALIDATION_FAILED"
+    assert result["bins"] == []
 
 
 def test_no_cross_product_stack_even_when_the_slab_could_go_on_top() -> None:
@@ -277,8 +272,8 @@ def test_repeated_cartons_keep_support_references_local() -> None:
 
 
 def test_free_turns_cannot_discard_a_manually_billed_carton() -> None:
-    # A complete two-carton grid matches the manual bill. A lower score for
-    # one carton after individual turns must not invalidate that bill.
+    # If the native candidates all use just one of the two billed boxes,
+    # there is no matching proof. Never silently bill two for one.
     item = dict(line="1", sap_code="A", size=(2000, 1000, 1000), rotations=["XYZ", "YXZ"], qty=4)
     boxes = [
         dict(box_type=name, size=(3000, 3000, 1000), rule={}, limits={}) for name in ("A", "B")
@@ -286,11 +281,15 @@ def test_free_turns_cannot_discard_a_manually_billed_carton() -> None:
     req = dict(bins=boxes, items=[item], alpha="1", temperature="T")
     assert len(solve(dict(req, max_containers=2))["bins"]) == 1
     fixed = solve(req)
-    assert fixed["status"] == "FEASIBLE"
-    assert {box["box_type"] for box in fixed["bins"]} == {"A", "B"}
+    assert fixed["status"] == "UNKNOWN"
+    assert not fixed["bins"]
+    # A real two-carton request must still pack both specified types.
+    required = solve(dict(req, items=[dict(item, qty=6)]))
+    assert required["status"] == "FEASIBLE"
+    assert {box["box_type"] for box in required["bins"]} == {"A", "B"}
 
 
-def test_single_carton_failure_keeps_whole_catalog_for_multi_carton_search() -> None:
+def test_native_cost_search_receives_the_entire_priced_catalog_once() -> None:
     """Splitting the two A items leaves 60 mm of height, too little for B or C."""
     from unittest.mock import patch
 
@@ -308,18 +307,10 @@ def test_single_carton_failure_keeps_whole_catalog_for_multi_carton_search() -> 
         dict(box_type=bid, size=(side,) * 3, limits={"A": 2}, rule={}, cost_minor=cost)
         for bid, side, cost in [("small", 10000, 101), ("large", 13000, 555)]
     ]
-    req = dict(
-        bins=bins, items=items, alpha="0.80", temperature="T", strategy="cost", max_containers=5
-    )
+    req = dict(bins=bins, items=items, alpha="0.80", temperature="T", max_containers=5)
     with patch.object(Packer, "pack", autospec=True, side_effect=Packer.pack) as native:
         result = solve(req)
-    # Only the large carton passes the volume screen. Its geometry fails,
-    # so both sizes must still be available to the multi-carton search.
-    single_trials = native.call_args_list[:-1]
-    assert single_trials
-    for call in single_trials:
-        assert call.args[0].config.max_containers == 1
-        assert [b.id for b in call.args[2]] == ["large"]
+    native.assert_called_once()
     packer, products, catalog = native.call_args.args
     assert packer.config.max_containers == 5
     assert packer.config.objective == "lowest_cost"
@@ -345,7 +336,7 @@ def test_single_carton_failure_keeps_whole_catalog_for_multi_carton_search() -> 
     ]
     assert sorted(b["metrics"]["geometric_utilization"] for b in result["bins"]) == [0.65, 0.8]
     fixed = solve(dict(bins=[bins[0]] * 2, items=items, alpha="0.80", temperature="T"))
-    assert fixed == result
+    assert fixed["bins"] == result["bins"]
 
 
 def test_partial_native_result_never_becomes_a_local_solution() -> None:
@@ -355,7 +346,14 @@ def test_partial_native_result_never_becomes_a_local_solution() -> None:
     from packvium import Packer, PackingStatus
 
     item = dict(line="1", sap_code="A", size=(1000,) * 3, qty=1, rotations=["XYZ"])
-    partial = SimpleNamespace(status=PackingStatus.TIME_LIMIT, unpacked=[item], containers=[])
+    partial = SimpleNamespace(
+        status=PackingStatus.TIME_LIMIT,
+        unpacked=[item],
+        containers=[],
+        alternatives=(),
+        termination=SimpleNamespace(code="time_limit"),
+        optimality=None,
+    )
     with patch.object(Packer, "pack", return_value=partial) as native:
         result = _solve((10000,) * 3, [item])
     native.assert_called_once()
@@ -363,8 +361,7 @@ def test_partial_native_result_never_becomes_a_local_solution() -> None:
     assert not result["bins"]
 
 
-@pytest.mark.parametrize("strategy", ["cost", "balanced"])
-def test_native_search_keeps_large_cartons_when_cheaper_ones_cannot_finish(strategy: str) -> None:
+def test_native_search_keeps_large_cartons_when_cheaper_ones_cannot_finish() -> None:
     from alds.domain.packing3d.layers import ROTATIONS
 
     items = [dict(line="1", sap_code="P", size=(15000, 10000, 8000), qty=300, rotations=ROTATIONS)]
@@ -378,7 +375,6 @@ def test_native_search_keeps_large_cartons_when_cheaper_ones_cannot_finish(strat
             items=items,
             alpha="0.80",
             temperature="T",
-            strategy=strategy,
             max_containers=5,
         )
     )
@@ -387,10 +383,12 @@ def test_native_search_keeps_large_cartons_when_cheaper_ones_cannot_finish(strat
     assert sum(len(b["placements"]) for b in answer["bins"]) == 300
 
 
-@pytest.mark.parametrize(("qty", "count"), [(4, 3), (6, 4), (11, 5)])
+@pytest.mark.parametrize(("qty", "count"), [(5, 3), (7, 4), (13, 5)])
 def test_manually_billed_cartons_are_all_nonempty(qty: int, count: int) -> None:
     item = dict(line="1", sap_code="A", size=(1000,) * 3, rotations=["XYZ"], qty=qty)
-    result = _solve((10000,) * 3, [item], count=count)
+    result = _solve(
+        (1000, 1000, 3000), [item], count=count, limits={"A": (qty + count - 1) // count}
+    )
     assert result["status"] == "FEASIBLE"
     assert len(result["bins"]) == count
     assert all(b["box_type"] == "B" and b["placements"] for b in result["bins"])
@@ -407,18 +405,7 @@ def test_packvium_can_open_a_second_carton_for_a_uniform_stack_limit() -> None:
     assert sorted(len(b["placements"]) for b in result["bins"]) == [1, 2]
 
 
-@pytest.mark.parametrize(
-    ("strategy", "compare", "expected"),
-    [
-        ("cost", False, ["large"]),
-        ("cost", True, ["small", "small"]),
-        ("balanced", False, ["small", "small"]),
-        ("boxes", False, ["large"]),
-    ],
-)
-def test_mixed_order_compares_two_cheaper_cartons_only_under_the_selected_policy(
-    strategy: str, compare: bool, expected: list[str]
-) -> None:
+def test_mixed_order_uses_two_cheaper_cartons() -> None:
     items = [
         dict(line=sap, sap_code=sap, size=(10000,) * 3, qty=4, rotations=["XYZ"])
         for sap in ("A", "B")
@@ -433,18 +420,13 @@ def test_mixed_order_compares_two_cheaper_cartons_only_under_the_selected_policy
             items=items,
             alpha="0.8",
             temperature="T",
-            strategy=strategy,
-            compare_multi_box_cost=compare,
             max_containers=5,
         )
     )
-    assert [b["box_type"] for b in result["bins"]] == expected
+    assert [b["box_type"] for b in result["bins"]] == ["small", "small"]
 
 
-@pytest.mark.parametrize("strategy", ["cost", "balanced", "boxes"])
-def test_failed_balance_check_retries_other_cartons_only_for_automatic_selection(
-    strategy: str,
-) -> None:
+def test_failed_balance_check_preserves_hard_limit_without_excluding_a_box_type() -> None:
     items = [
         dict(line=sap, sap_code=sap, size=(5000,) * 3, qty=1, rotations=["XYZ"], weight_g=weight)
         for sap, weight in [("A", 100), ("B", 900)]
@@ -458,13 +440,20 @@ def test_failed_balance_check_retries_other_cartons_only_for_automatic_selection
         limits={},
     )
     large = dict(box_type="large", size=(15000, 10000, 7000), cost_minor=20, rule={}, limits={})
-    req = dict(items=items, alpha="0.8", temperature="T", strategy=strategy)
+    req = dict(items=items, alpha="0.8", temperature="T")
     fixed = solve(dict(req, bins=[small]))
     assert fixed["status"] == "VALIDATION_FAILED"
     assert not fixed["bins"]
     result = solve(dict(req, bins=[small, large], max_containers=2))
-    assert [b["box_type"] for b in result["bins"]] == ["large"]
-    assert result["bins"][0]["metrics"]["packed_weight_g"] == 1000
+    assert result["status"] == "VALIDATION_FAILED"
+    assert result["message"] == "重心偏移超限"
+    assert "optimality" not in result
+    assert result["bins"] == []
+    # A rejected native candidate does not prove every other carton infeasible.
+    # An explicit manual check must still be available with all hard rules intact.
+    checked = solve(dict(req, bins=[large]))
+    assert checked["status"] == "FEASIBLE"
+    assert [b["box_type"] for b in checked["bins"]] == ["large"]
 
 
 def test_unweighed_goods_cannot_share_a_carton_with_a_top_load_limit() -> None:

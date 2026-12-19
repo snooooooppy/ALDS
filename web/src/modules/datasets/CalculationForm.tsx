@@ -1,8 +1,6 @@
-import { Checkbox, Form, Select, InputNumber, type FormInstance } from 'antd';
-import type { CalculationSettings } from '@/services/api';
+import { Form, Select, InputNumber, type FormInstance } from 'antd';
 import { PackingRulesForm } from '@/modules/orders/PackingRulesForm';
 import type { SettingsDraft } from '@/modules/orders/packingRules';
-import { strategies } from '@/modules/simulation-results/strategies';
 import { active, type Tables, type BoxOption } from './center';
 
 export function CalculationForm({
@@ -23,10 +21,6 @@ export function CalculationForm({
   changed: () => void;
 }) {
   const mode = Form.useWatch('mode', form) ?? initial.mode;
-  const strategy: CalculationSettings['strategy'] =
-    Form.useWatch('strategy', form) ?? initial.strategy;
-  const compareMultiBox =
-    Form.useWatch('compare_multi_box_cost', form) ?? initial.compare_multi_box_cost;
   return (
     <Form
       className="mc-calculation"
@@ -51,14 +45,6 @@ export function CalculationForm({
         >
           <InputNumber stringMode step="0.01" changeOnBlur={false} style={{ width: '100%' }} />
         </Form.Item>
-        <Form.Item name="strategy" label="推荐策略">
-          <Select
-            options={Object.entries(strategies).map(([value, item]) => ({
-              value,
-              label: item.name,
-            }))}
-          />
-        </Form.Item>
         <Form.Item name="mode" label="预览与校验方式">
           <Select
             options={[
@@ -71,29 +57,20 @@ export function CalculationForm({
         </Form.Item>
       </div>
       <div>
-        <Form.Item
-          name="compare_multi_box_cost"
-          valuePropName="checked"
-          hidden={strategy !== 'cost'}
-          style={{ marginBottom: 0 }}
-        >
-          <Checkbox>允许多箱比价</Checkbox>
-        </Form.Item>
         <p className="hint">
-          {strategy === 'cost' && compareMultiBox
-            ? strategies.cost.multiBoxHint
-            : strategies[strategy].hint}
+          <b>成本优先</b> · Packvium
+          按温区同时比较单箱和多箱方案。每票由一家供应商承运，在所选供应商中推荐本次整票有效报价最低的一家。
         </p>
         <p className="hint">
-          所有模式均由 Packvium 按三维规则自动选箱。
+          α
+          限制可装体积。商品默认直立，同款包装可分别水平转向，上层每件须由下方一件同款包装完整承托。
+          柱顶高差和重心高度供查看布局时参考。
+        </p>
+        <p className="hint">
+          所有模式都按三维规则自动选箱。手动指定的箱数必须全部使用。
           {mode === 'enforce_3d'
             ? '人工调整和提交也须通过三维校验。'
-            : '人工调整的方案即使未通过三维校验也可提交，正式发运建议启用三维强校验。'}
-          按供应商、线路、运输温区和箱型匹配报价。α 仅限制可装体积。
-        </p>
-        <p className="hint">
-          正式选箱和预览默认直立摆放，同款包装（相同 SAP）可分别水平转向。
-          每个上层包装须由下方一个同款包装完整承托。优先选择堆放较低、柱顶高差小、重心低的摆法。
+            : '正式发运建议启用三维强校验。'}
         </p>
       </div>
       <div>

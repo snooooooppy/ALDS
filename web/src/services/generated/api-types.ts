@@ -899,12 +899,6 @@ export interface components {
              */
             alpha: number | string;
             /**
-             * Compare Multi Box Cost
-             * @description 成本优先时，允许用更便宜的多箱方案替代可行单箱
-             * @default false
-             */
-            compare_multi_box_cost: boolean;
-            /**
              * Mode
              * @default enforce_3d
              * @enum {string}
@@ -913,10 +907,10 @@ export interface components {
             rules?: components["schemas"]["PackingRules"];
             /**
              * Strategy
-             * @default boxes
-             * @enum {string}
+             * @default cost
+             * @constant
              */
-            strategy: "boxes" | "cost" | "balanced";
+            strategy: "cost";
         };
         /** CommitResult */
         CommitResult: {
@@ -927,35 +921,50 @@ export interface components {
             /** Valid */
             valid: boolean;
         };
+        /**
+         * ContractQuote
+         * @description 按执行箱单核实的整票合同价。缺少可比报价时保留原因。
+         */
+        ContractQuote: {
+            /** Amount */
+            amount: string | null;
+            /** In Pool */
+            in_pool: boolean;
+            /** Reason */
+            reason: string;
+            /** Supplier Id */
+            supplier_id: string;
+        };
         /** CostSummary */
         CostSummary: {
-            /** Best */
-            best: string;
+            /** Benchmark Count */
+            benchmark_count: number;
+            /** Benchmark Mean */
+            benchmark_mean: string | null;
+            /** Benchmark Saving */
+            benchmark_saving: string | null;
             /** Blocked */
             blocked: number;
-            /** Comparable */
-            comparable: boolean;
             /** Covered */
             covered: number;
             /** Current */
             current: string;
-            /** Gap */
-            gap: string;
             /** Incomplete Selected */
             incomplete_selected: number;
-            /**
-             * Manual Released
-             * @default 0
-             */
+            /** Manual Released */
             manual_released: number;
             /** No Plan */
             no_plan: number;
             /** Orders */
-            orders?: components["schemas"]["OrderCost"][];
+            orders: components["schemas"]["OrderCost"][];
+            /** Pool Alternative */
+            pool_alternative: string | null;
+            /** Pool Count */
+            pool_count: number;
+            /** Pool Difference */
+            pool_difference: string | null;
             /** Total */
             total: number;
-            /** Worst */
-            worst: string;
         };
         /**
          * DatasetKind
@@ -1227,53 +1236,24 @@ export interface components {
         };
         /** OrderCost */
         OrderCost: {
-            /**
-             * Best
-             * @default null
-             */
-            best: string | null;
-            /**
-             * Capped
-             * @default false
-             */
-            capped: boolean;
-            /**
-             * Current
-             * @default null
-             */
+            /** Benchmark Mean */
+            benchmark_mean: string | null;
+            /** Benchmark Saving */
+            benchmark_saving: string | null;
+            /** Current */
             current: string | null;
-            /**
-             * Included
-             * @default false
-             */
-            included: boolean;
-            /**
-             * Manual
-             * @default false
-             */
+            /** Manual */
             manual: boolean;
-            /**
-             * N Complete
-             * @default 0
-             */
-            n_complete: number;
             /** Order Id */
             order_id: string;
-            /**
-             * Reason
-             * @default
-             */
-            reason: string;
-            /**
-             * Selected Complete
-             * @default false
-             */
-            selected_complete: boolean;
-            /**
-             * Worst
-             * @default null
-             */
-            worst: string | null;
+            /** Pool Alternative */
+            pool_alternative: string | null;
+            /** Pool Alternative Suppliers */
+            pool_alternative_suppliers: string[];
+            /** Pool Difference */
+            pool_difference: string | null;
+            /** Quotes */
+            quotes: components["schemas"]["ContractQuote"][];
         };
         /** OrderImportRequest */
         OrderImportRequest: {
@@ -1295,7 +1275,7 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "drug_sap" | "unit" | "hospital_city" | "zone_raw";
+            field: "drug_sap" | "unit" | "hospital_city" | "zone_raw" | "hospital_address" | "arrival_time";
             /** Master */
             master: ("pv" | "quotes" | "geo" | "zones") | null;
             /** Message */
@@ -1681,6 +1661,21 @@ export interface components {
             /** Unit Price */
             unit_price: string | null;
         };
+        /**
+         * PackingFailure
+         * @description 有匹配合同报价，但没有通过装箱校验的温区。
+         */
+        PackingFailure: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /**
+             * Termination
+             * @default null
+             */
+            termination: string | null;
+        };
         /** PackingJobCreated */
         PackingJobCreated: {
             /** Job Id */
@@ -1852,12 +1847,22 @@ export interface components {
         };
         /** ReviewLine */
         ReviewLine: {
+            /**
+             * Arrival Time
+             * @default
+             */
+            arrival_time: string;
             /** Center Id */
             center_id: string;
             /** Center Sap */
             center_sap: string;
             /** Drug Sap */
             drug_sap: string;
+            /**
+             * Hospital Address
+             * @default
+             */
+            hospital_address: string;
             /** Hospital City */
             hospital_city: string;
             /** Plan Id */
@@ -1932,11 +1937,20 @@ export interface components {
              * @default false
              */
             manual_price: boolean;
+            /** Max Box Count */
+            max_box_count: number;
             /**
              * Note
              * @default null
              */
             note: string | null;
+            /** @default null */
+            packing_failure: components["schemas"]["PackingFailure"] | null;
+            /**
+             * Termination
+             * @default null
+             */
+            termination: string | null;
             /** Unit Id */
             unit_id: string;
             /**
@@ -1983,8 +1997,6 @@ export interface components {
             boxes: components["schemas"]["Reservation"][];
             /** Committed At */
             committed_at: string | null;
-            /** Comparable Count */
-            comparable_count: number;
             cost: components["schemas"]["CostSummary"];
             /** Destination */
             destination: string;
@@ -1992,8 +2004,6 @@ export interface components {
             order_ids: string[];
             /** Origin */
             origin: string;
-            /** Saving */
-            saving: string;
             /** Simulation Id */
             simulation_id: string;
         };
@@ -2010,12 +2020,6 @@ export interface components {
              */
             alpha: number | string;
             /**
-             * Compare Multi Box Cost
-             * @description 成本优先时，允许用更便宜的多箱方案替代可行单箱
-             * @default false
-             */
-            compare_multi_box_cost: boolean;
-            /**
              * Default Origin City
              * @default 苏州
              */
@@ -2029,10 +2033,10 @@ export interface components {
             rules?: components["schemas"]["PackingRules"];
             /**
              * Strategy
-             * @default boxes
-             * @enum {string}
+             * @default cost
+             * @constant
              */
-            strategy: "boxes" | "cost" | "balanced";
+            strategy: "cost";
             /** Suppliers */
             suppliers: string[];
         };
@@ -2044,12 +2048,6 @@ export interface components {
              */
             alpha: number | string;
             /**
-             * Compare Multi Box Cost
-             * @description 成本优先时，允许用更便宜的多箱方案替代可行单箱
-             * @default false
-             */
-            compare_multi_box_cost: boolean;
-            /**
              * Default Origin City
              * @default 苏州
              */
@@ -2063,10 +2061,10 @@ export interface components {
             rules?: components["schemas"]["PackingRules"];
             /**
              * Strategy
-             * @default boxes
-             * @enum {string}
+             * @default cost
+             * @constant
              */
-            strategy: "boxes" | "cost" | "balanced";
+            strategy: "cost";
             /** Suppliers */
             suppliers: string[];
         };
@@ -2078,12 +2076,6 @@ export interface components {
              */
             alpha: string;
             /**
-             * Compare Multi Box Cost
-             * @description 成本优先时，允许用更便宜的多箱方案替代可行单箱
-             * @default false
-             */
-            compare_multi_box_cost: boolean;
-            /**
              * Default Origin City
              * @default 苏州
              */
@@ -2097,10 +2089,10 @@ export interface components {
             rules?: components["schemas"]["PackingRules"];
             /**
              * Strategy
-             * @default boxes
-             * @enum {string}
+             * @default cost
+             * @constant
              */
-            strategy: "boxes" | "cost" | "balanced";
+            strategy: "cost";
             /** Suppliers */
             suppliers: string[];
         };

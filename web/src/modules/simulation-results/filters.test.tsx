@@ -1,19 +1,43 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 import { SimulationResultsPage } from '@/pages/SimulationResultsPage';
-import { shipment, type OrderResult } from '@/services/api';
+import { previewAdjustment, shipment, type OrderResult } from '@/services/api';
 import { ToastProvider } from '@/shared/components/ToastProvider';
 import { useWorkbenchStore } from '@/stores/workbenchStore';
 import { PendingOrders } from './PendingOrders';
 
 vi.mock('@/services/api', async (original) => ({
   ...(await original<typeof import('@/services/api')>()),
-  shipment: vi.fn(async () => ({ boxes: [], cost: { current: '200' }, order_ids: ['A', 'B'] })),
+  previewAdjustment: vi.fn(async () => {
+    throw new Error('未找到符合指定箱数的布局');
+  }),
+  shipment: vi.fn(async () => ({
+    boxes: [],
+    cost: {
+      current: '200',
+      covered: 2,
+      benchmark_count: 2,
+      pool_count: 1,
+      benchmark_mean: '195.00',
+      benchmark_saving: '-5.00',
+      pool_alternative: '90.00',
+      pool_difference: '-10.00',
+    },
+    order_ids: ['A', 'B'],
+  })),
 }));
 vi.mock('@/modules/packing/PackingViewer', () => ({ default: () => null }));
+vi.mock('@/shared/components/Modal', () => ({
+  Modal: ({ children, footer }: { children: ReactNode; footer: ReactNode }) => (
+    <div role="dialog">
+      {children}
+      {footer}
+    </div>
+  ),
+}));
 // JSDOM has no measured viewport. Render the supplied rows without virtualization.
 vi.mock('./VirtualOrders', () => ({
   VirtualOrders: ({
@@ -39,14 +63,16 @@ function order(id: string, index: number, warn: boolean) {
         complete: true,
         under_constraint: true,
         total_amount: '100',
-        segments: [{ unit_id: id, box_id: 'BX', box_count: 2, volume_utilization: '0.91' }],
+        segments: [
+          { unit_id: id, box_id: 'BX', box_count: 2, max_box_count: 2, volume_utilization: '0.91' },
+        ],
       },
     ],
     rows: ['A', 'B'].map((sap_code) => ({ sap_code, unit_id: id, qty: 1 })),
   };
 }
 
-it('组合筛选采用全量最低价，排序或清空筛选不会重新发起发运预览', () => {
+it('筛选排序不改变发运范围，顶部三项按顺序显示有符号金额，明细只保留整票比价', async () => {
   const client = new QueryClient();
   const orders = [order('A', 1, true), order('B', 0, false)];
   const store = useWorkbenchStore.getState();
@@ -54,11 +80,36 @@ it('组合筛选采用全量最低价，排序或清空筛选不会重新发起�
   client.setQueryData(['new-simulation', 'test'], {
     simulation_id: 'test',
     orders,
-    parameters: { default_origin_city: '苏州', suppliers: ['S1'], strategy: 'boxes' },
+    parameters: { default_origin_city: '苏州', suppliers: ['S1'], strategy: 'cost' },
     cost_summary: {
       orders: [
-        { order_id: 'A', best: '90' },
-        { order_id: 'B', best: '100' },
+        {
+          order_id: 'A',
+          current: '100.00',
+          benchmark_mean: '95.00',
+          benchmark_saving: '-5.00',
+          pool_alternative: '90.00',
+          pool_difference: '-10.00',
+          pool_alternative_suppliers: ['S2'],
+          quotes: [
+            { supplier_id: 'S1', in_pool: true, amount: '100.00' },
+            { supplier_id: 'S2', in_pool: true, amount: '90.00' },
+            { supplier_id: 'S3', in_pool: false, amount: null, reason: '冷藏 BX56 线路无报价' },
+          ],
+        },
+        {
+          order_id: 'B',
+          current: '100.00',
+          benchmark_mean: '100.00',
+          benchmark_saving: '0.00',
+          pool_alternative: null,
+          pool_difference: null,
+          pool_alternative_suppliers: [],
+          quotes: [
+            { supplier_id: 'S1', in_pool: true, amount: '100.00' },
+            { supplier_id: 'S3', in_pool: false, amount: '100.00' },
+          ],
+        },
       ],
     },
   });
@@ -76,14 +127,28 @@ it('组合筛选采用全量最低价，排序或清空筛选不会重新发起�
     const shown = () =>
       screen.getAllByLabelText(/^发运 /).map((node) => node.getAttribute('aria-label'));
     expect(shown()).toEqual(['发运 B', '发运 A']);
+    expect(screen.queryByText('已最优')).toBeNull();
     fireEvent.click(screen.getByText('异常优先'));
     expect(shown()).toEqual(['发运 A', '发运 B']);
     fireEvent.click(screen.getByText('原订单顺序'));
     fireEvent.click(screen.getByLabelText('一票多药'));
     fireEvent.click(screen.getByLabelText('一票多箱'));
-    fireEvent.change(screen.getByLabelText('筛选测算结果'), { target: { value: 'premium' } });
+    fireEvent.click(screen.getByText('预警 (1)'));
     expect(shown()).toEqual(['发运 A']);
-    expect(screen.getByText('最低 ¥90.00')).toBeInTheDocument();
+    const summary = screen.getByLabelText('已勾选订单费用');
+    await vi.waitFor(() =>
+      expect(Array.from(summary.children, (item) => item.textContent)).toEqual([
+        '最优方案运输总费用：¥200.00',
+        '本轮竞价节省：-¥10.00',
+        '较市场基准节省：-¥5.00',
+      ]),
+    );
+    fireEvent.click(screen.getByLabelText('展开明细 A'));
+    expect(screen.getByText('整票比价')).toBeVisible();
+    expect(screen.queryByText('同箱型报价')).toBeNull();
+    expect(screen.queryByText('冷藏 BX56 线路无报价')).toBeNull();
+    expect(screen.getByText('超 ¥5.00')).toBeVisible();
+    fireEvent.click(screen.getByLabelText('收起明细 A'));
     expect(screen.getByText('91.0%')).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: '装载率' })).toHaveAttribute('value', '0.91');
     fireEvent.change(screen.getByLabelText('装载率大于百分之'), { target: { value: '91' } });
@@ -92,6 +157,9 @@ it('组合筛选采用全量最低价，排序或清空筛选不会重新发起�
     expect(shown()).toEqual(['发运 B', '发运 A']);
     expect(screen.getByLabelText('发运 A')).toBeChecked();
     expect(screen.getByLabelText('发运 B')).toBeChecked();
+    fireEvent.click(screen.getByLabelText('展开明细 B'));
+    expect(screen.queryByText('同箱型报价')).toBeNull();
+    expect(screen.getByText('省 ¥0.00')).toBeVisible();
     expect(shipment).toHaveBeenCalledTimes(1);
     expect(shipment).toHaveBeenCalledWith('test', orders);
   } finally {
@@ -122,5 +190,206 @@ it('待维护订单仅展开时渲染明细，收起后保留设置的排序', a
     expect(container.querySelector('tbody td')).toHaveTextContent('P1');
   } finally {
     unmount();
+  }
+});
+
+it('箱数上限按温区件数，10 箱只提交当前温区且不改动混合箱组', async () => {
+  const client = new QueryClient();
+  const store = useWorkbenchStore.getState();
+  const ticket = order('A', 1, false);
+  const offer = {
+    ...ticket.proposals[0],
+    segments: [
+      {
+        unit_id: 'A',
+        box_id: 'L,S',
+        box_count: 2,
+        box_parts: [
+          { box_id: 'L', count: 1 },
+          { box_id: 'S', count: 1 },
+        ],
+        max_box_count: 2,
+      },
+      {
+        unit_id: 'B',
+        box_id: 'S',
+        box_count: 1,
+        max_box_count: 10,
+        editable: true,
+      },
+      { unit_id: 'C', box_id: 'S', box_count: 1, max_box_count: 1, manual_price: true },
+    ],
+  };
+  const rows = offer.segments.map(({ unit_id, max_box_count }) => ({
+    unit_id,
+    sap_code: unit_id,
+    qty: max_box_count,
+  }));
+  store.setSimulation('proof', ['S1'], '苏州');
+  client.setQueryData(['new-simulation', 'proof'], {
+    simulation_id: 'proof',
+    orders: [{ ...ticket, revision: 1, proposals: [offer], rows }],
+    parameters: { default_origin_city: '苏州', suppliers: ['S1'], strategy: 'cost' },
+  });
+  const { unmount } = render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <ToastProvider>
+          <SimulationResultsPage />
+        </ToastProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+  try {
+    fireEvent.click(screen.getByLabelText('展开明细 A'));
+    expect(screen.getByText('含人工价')).toBeVisible();
+    const input = screen.getByLabelText('箱数');
+    fireEvent.change(input, { target: { value: '11' } });
+    fireEvent.blur(input);
+    expect(previewAdjustment).not.toHaveBeenCalled();
+    expect(input).toHaveValue(1);
+    fireEvent.change(input, { target: { value: '10' } });
+    fireEvent.blur(input);
+    expect(previewAdjustment).toHaveBeenCalledWith(
+      'proof',
+      'A',
+      expect.objectContaining({
+        segments: [expect.objectContaining({ unit_id: 'B', box_id: 'S', box_count: 10 })],
+      }),
+    );
+    expect(await screen.findByText('未找到符合指定箱数的布局')).toBeInTheDocument();
+    expect(input).toHaveValue(1);
+  } finally {
+    unmount();
+    client.clear();
+    store.reset();
+  }
+});
+
+function showRun(id: string, orders: object[], suppliers = ['S1']) {
+  const client = new QueryClient();
+  useWorkbenchStore.getState().setSimulation(id, suppliers, '苏州');
+  client.setQueryData(['new-simulation', id], {
+    simulation_id: id,
+    orders,
+    parameters: { default_origin_city: '苏州', suppliers, strategy: 'cost' },
+  });
+  const { unmount } = render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <ToastProvider>
+          <SimulationResultsPage />
+        </ToastProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+  return () => {
+    unmount();
+    client.clear();
+  };
+}
+
+it('同一批保留空选和部分勾选，排除不可发票，重新测算按新批次初始化', () => {
+  const orders = [order('A', 1, false), order('B', 2, false)];
+  const unavailable = { ...orders[1], selected_supplier_id: null, status: { complete: false } };
+  let close = showRun('first', orders);
+  try {
+    fireEvent.click(screen.getByLabelText('发运 A'));
+    close();
+    close = showRun('first', orders);
+    expect(screen.getByLabelText('发运 A')).not.toBeChecked();
+    expect(screen.getByLabelText('发运 B')).toBeChecked();
+    close();
+    close = showRun('first', [orders[0], unavailable]);
+    expect(screen.getByLabelText('发运 B')).toBeDisabled();
+    expect(screen.getByLabelText('发运 B')).not.toBeChecked();
+    const all = screen.getByLabelText('全选当前筛选结果');
+    fireEvent.click(all);
+    expect(all).toBeChecked();
+    expect(screen.getByLabelText('发运 B')).not.toBeChecked();
+    fireEvent.click(all);
+    close();
+    close = showRun('first', orders);
+    expect(screen.getByLabelText('发运 A')).not.toBeChecked();
+    expect(screen.getByLabelText('发运 B')).not.toBeChecked();
+    close();
+    close = showRun('second', orders);
+    expect(screen.getByLabelText('发运 A')).toBeChecked();
+    expect(screen.getByLabelText('发运 B')).toBeChecked();
+  } finally {
+    close();
+    useWorkbenchStore.getState().reset();
+  }
+});
+
+it('展示未找到布局的温区，人工复核只提交有效报价的箱型和确切箱数', async () => {
+  const ticket = order('A', 1, false);
+  const failed = {
+    unit_id: 'B',
+    zone_label: '冷藏',
+    box_id: null,
+    box_count: 0,
+    max_box_count: 10,
+    amount: null,
+    packing_failure: { code: 'UNKNOWN', message: '未找到完整布局', termination: 'time_limit' },
+    box_options: [{ box_id: 'S', label: '小箱' }],
+  };
+  const proposal = {
+    ...ticket.proposals[0],
+    complete: false,
+    total_amount: null,
+    segments: [...ticket.proposals[0].segments, failed],
+  };
+  const close = showRun(
+    'check',
+    [
+      {
+        ...ticket,
+        revision: 0,
+        status: { complete: false, text: '无可用方案' },
+        selected_supplier_id: null,
+        current_amount: null,
+        rows: [ticket.rows[0], { ...ticket.rows[1], unit_id: 'B', qty: 10 }],
+        proposals: [
+          proposal,
+          { ...proposal, supplier_id: 'S2', segments: [{ ...failed, box_options: [] }] },
+        ],
+      },
+    ],
+    ['S1', 'S2'],
+  );
+  try {
+    fireEvent.click(screen.getByLabelText('展开明细 A'));
+    expect(screen.getAllByText(/冷藏.*未找到完整布局.*已达到计算时限/)).toHaveLength(2);
+    expect(screen.queryAllByText('暂无可用箱型')).toHaveLength(0);
+    expect(screen.getAllByText('待复核装箱方案')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: '人工指定' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.queryByRole('option', { name: 'S2' })).toBeNull();
+    expect(dialog.getByText(/未找到完整布局/)).toBeVisible();
+    expect(dialog.queryByLabelText(/人工单价/)).toBeNull();
+    const preview = dialog.getByRole('button', { name: '预览' });
+    expect(preview).toBeDisabled();
+    expect(dialog.getByLabelText('箱型 冷藏')).toHaveValue('');
+    fireEvent.change(dialog.getByLabelText('箱型 冷藏'), { target: { value: 'S' } });
+    fireEvent.change(dialog.getByLabelText('箱数 冷藏'), { target: { value: '11' } });
+    fireEvent.click(preview);
+    expect(dialog.getByText(/1 至 10/)).toBeVisible();
+    fireEvent.change(dialog.getByLabelText('箱数 冷藏'), { target: { value: '10' } });
+    fireEvent.click(preview);
+    expect(previewAdjustment).toHaveBeenCalledWith(
+      'check',
+      'A',
+      expect.objectContaining({
+        supplier_id: 'S1',
+        segments: [
+          expect.objectContaining({ unit_id: 'B', box_id: 'S', box_count: 10, unit_price: null }),
+        ],
+      }),
+    );
+    expect(await dialog.findByText('未找到符合指定箱数的布局')).toBeVisible();
+  } finally {
+    close();
+    useWorkbenchStore.getState().reset();
   }
 });

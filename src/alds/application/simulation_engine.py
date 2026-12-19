@@ -10,6 +10,7 @@ from typing import Any
 from alds.adapters.persistence.repositories import DatasetSnapshot
 from alds.application import master_data
 from alds.application import packing_service as packing
+from alds.application.contract_quotes import update_quotes
 from alds.application.dimensions import AXES, Sizes, apply_sizes
 from alds.domain import capacity, master, pricing
 from alds.domain import packing as V
@@ -131,7 +132,7 @@ def run_scope(
     *,
     rate_index: dict[Any, Any] | None = None,
     rate_issues: Sequence[Any] = (),
-    selection_cache: dict[str, tuple[tuple[str, int], ...]] | None = None,
+    selection_cache: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """按指定供应商范围生成整票推荐。"""
     cfg = ctx["cfg"]
@@ -212,10 +213,9 @@ def run_scope(
                         packing.selection_problem(ctx, unit, sid, geo, rate_index),
                     )
 
-    selections = ctx["worker"].select(
-        requests(), selection_cache if selection_cache is not None else {}
-    )
-    strategy = ctx.get("strategy", "boxes")
+    cache = selection_cache if selection_cache is not None else {}
+    selections = ctx["worker"].select(requests(), cache)
+    layouts = ctx.setdefault("verified_layouts", {})
     comparisons: list[dict[str, Any]] = []
     for oid in sorted(by_order):
         order_units = sorted(by_order[oid], key=lambda item: item["unit_id"])
@@ -232,25 +232,40 @@ def run_scope(
                         ctx, supplier_id, unit["zone_id"], unit["origin_city"], unit["dest_city"]
                     )
                     detail = "；".join(problem.message for problem in problems)
-                    reasons.append(f"{unit['unit_id']}:{detail or '请维护供应商报价和线路时效'}")
+                    reasons.append(f"{unit['zone_id']} · {detail or '请维护供应商报价和线路时效'}")
                     continue
                 caps = master_data.capacities(ctx, unit, supplier_id, geo)
                 crosscheck.extend(
                     capacity.capacity_volume_crosscheck(unit, caps, supplier_id, geo, cfg)
                 )
-                counts, status = selections[unit["unit_id"], supplier_id]
+                ticket = (unit["unit_id"], supplier_id)
+                solution = selections[ticket]
+                status = solution["status"]
+                options = [
+                    {"box_id": box_id, "label": box_id, "capacity": caps.get(box_id)}
+                    for _, box_id in sorted(geo)
+                ]
                 if status != "FEASIBLE":
                     complete = False
-                    reasons.append(f"{unit['unit_id']}:{status}")
+                    issue = packing.failure_details(solution)
+                    reasons.append(f"{unit['zone_id']} · {issue['message']}")
+                    line = pricing.unpriced_unit(unit, supplier_id)
+                    line.update(
+                        amount_status=status,
+                        reason=issue["message"],
+                        packing_failure=issue,
+                        box_options=options,
+                    )
+                    lines.append(line)
                     continue
-                plan = packing.selection_plan(unit, supplier_id, caps, geo, counts)
+                layouts[ticket] = solution
+                plan = packing.selection_plan(unit, supplier_id, caps, geo, solution["counts"])
                 line = pricing.price_unit(
                     unit, plan, supplier_id, ctx["volume_map"], rate_index, cfg, issues
                 )
-                line["box_options"] = [
-                    {"box_id": box_id, "label": box_id, "capacity": caps[box_id]}
-                    for box_id in sorted(caps)
-                ]
+                line["optimality"] = solution.get("optimality")
+                line["termination"] = solution.get("termination")
+                line["box_options"] = options
                 line["total_volume_l"] = str(unit["total_volume_l"])
                 line["v_max"] = str(unit["v_max"])
                 line["volume_utilization"] = (
@@ -275,7 +290,7 @@ def run_scope(
                 lines.append(line)
                 if line["amount"] is None:
                     complete = False
-                    reasons.append(f"{unit['unit_id']}:{line['amount_status']}")
+                    reasons.append(f"{unit['zone_id']} · 未找到可用的箱型合同报价")
             total = None
             if complete:
                 total = sum((Decimal(line["amount"]) for line in lines), Decimal("0")).quantize(
@@ -288,28 +303,23 @@ def run_scope(
                     "complete": complete,
                     "total_amount": str(total) if total is not None else None,
                     "incomplete_reasons": reasons,
+                    "incomplete_reasons_cn": "；".join(reasons),
                     "lines": lines,
                 }
             )
-        if ctx.get("mode") in ("enforce_3d", "shadow_3d"):
-            # Every priced segment already has a verified Packvium layout.
-            for p in proposals:
-                p["packing_status"] = (
-                    "FEASIBLE" if len(p["lines"]) == len(order_units) else "UNKNOWN"
-                )
+        for p in proposals:
+            failures = {
+                ln["packing_failure"]["code"] for ln in p["lines"] if ln.get("packing_failure")
+            }
+            p["packing_status"] = (
+                "FEASIBLE"
+                if p["complete"]
+                else next(iter(failures))
+                if len(failures) == 1
+                else "UNKNOWN"
+            )
         eligible = [proposal for proposal in proposals if proposal["complete"]]
-        recommended = (
-            min(
-                eligible,
-                key=lambda proposal: proposal_key(
-                    proposal,
-                    strategy,
-                    compare_multi_box_cost=ctx.get("compare_multi_box_cost", False),
-                ),
-            )["supplier_id"]
-            if eligible
-            else None
-        )
+        recommended = min(eligible, key=proposal_key)["supplier_id"] if eligible else None
         for proposal in proposals:
             proposal["is_recommended"] = proposal["supplier_id"] == recommended
             proposal["is_selected"] = proposal["supplier_id"] == recommended
@@ -325,6 +335,14 @@ def run_scope(
 
     dispatch: list[dict[str, Any]] = []
     for comparison in comparisons:
+        update_quotes(
+            ctx,
+            by_order[comparison["order_id"]],
+            rate_index,
+            comparison,
+            automatic=True,
+            cache=cache,
+        )
         dispatch.extend(build_dispatch(comparison, cfg))
 
     inputs = {
@@ -336,7 +354,7 @@ def run_scope(
         "rates": ctx["rates"],
         "scope": scope,
         "mode": ctx.get("mode"),
-        "strategy": strategy,
+        "strategy": "cost",
         "rules": ctx.get("rules"),
     }
     geo = {

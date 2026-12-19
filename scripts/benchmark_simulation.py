@@ -22,6 +22,8 @@ REVIEW_FIELDS = (
     "drug_sap",
     "unit",
     "hospital_city",
+    "hospital_address",
+    "arrival_time",
     "zone_raw",
 )
 
@@ -125,8 +127,7 @@ def run(args: argparse.Namespace) -> tuple[dict[str, float], str]:
             stats["核对 ms"] = (perf_counter() - start) * 1000
             parameters = dict(
                 mode=args.mode,
-                strategy=args.strategy,
-                compare_multi_box_cost=args.multi_box,
+                strategy="cost",
                 suppliers=suppliers,
                 alpha="0.80",
                 default_origin_city="苏州",
@@ -187,9 +188,7 @@ def run(args: argparse.Namespace) -> tuple[dict[str, float], str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--strategy", choices=["boxes", "cost", "balanced"], default="boxes")
     parser.add_argument("--mode", choices=["scalar", "enforce_3d"], default="enforce_3d")
-    parser.add_argument("--multi-box", action="store_true", help="允许成本优先多箱比价")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--copies", type=int, default=1)
     source.add_argument("--workbook", action="store_true", help="初始主数据 + 300 票工作簿")
@@ -201,7 +200,7 @@ def main() -> None:
     summaries = {summary for _, summary in samples}
     if len(summaries) != 1:
         raise RuntimeError(f"各次回放结果不一致 {summaries}")
-    print(f"{args.mode} {args.strategy} {args.runs} 次，{summaries.pop()}")
+    print(f"{args.mode} cost {args.runs} 次，{summaries.pop()}")
     for name in samples[0][0]:
         print(f"{name} 中位数 {median(s[name] for s, _ in samples):.1f}")
     if sys.platform != "win32":

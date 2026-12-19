@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
@@ -199,9 +200,28 @@ def capacities(
 @dataclass(frozen=True)
 class OrderIssue:
     row: int
-    field: Literal["drug_sap", "unit", "hospital_city", "zone_raw"]
+    field: Literal[
+        "drug_sap", "unit", "hospital_city", "zone_raw", "hospital_address", "arrival_time"
+    ]
     message: str
     master: Literal["pv", "quotes", "geo", "zones"] | None
+
+
+def _arrival_key(value: str) -> str:
+    """Normalize ordinary spreadsheet timestamps, preserving free-text delivery windows."""
+    text = " ".join(value.split())
+    if not text:
+        return ""
+    date = text.replace("/", "-")
+    # A date alone does not specify a midnight delivery.
+    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(date.replace("T", " "), fmt).strftime(
+                fmt if "%H" not in fmt else "%Y-%m-%d %H:%M:%S"
+            )
+        except ValueError:
+            continue
+    return text
 
 
 def order_gaps(
@@ -222,9 +242,16 @@ def order_gaps(
         zone: {s for s, _ in boxes} & selected for zone, boxes in ctx["geo_by_zone"].items()
     }
     units: dict[str, set[str]] = defaultdict(set)
+    addresses: dict[str, set[str]] = defaultdict(set)
+    arrivals: dict[str, set[str]] = defaultdict(set)
     for line in ctx["line_rows"]:
         if line["unit"]:
             units[line["sap_code"]].add(line["unit"])
+        raw = line.get("_raw_order", {})
+        if address := " ".join(raw.get("hospital_address", "").split()):
+            addresses[line["order_id"]].add(address)
+        if arrival := _arrival_key(raw.get("arrival_time", "")):
+            arrivals[line["order_id"]].add(arrival)
     priced: dict[str, set[str]] = {}
     ticket_rows: dict[str, list[int]] = defaultdict(list)
 
@@ -237,6 +264,18 @@ def order_gaps(
         oid = line["order_id"]
         row = int(line["line_no"])
         ticket_rows[oid].append(row)
+        if len(addresses[oid]) > 1:
+            report(
+                oid,
+                OrderIssue(
+                    row, "hospital_address", "同票收货地址不一致，请核对医院地址或拆票", None
+                ),
+            )
+        if len(arrivals[oid]) > 1:
+            report(
+                oid,
+                OrderIssue(row, "arrival_time", "同票到货时间不一致，请核对到货时间或拆票", None),
+            )
         sap = line["sap_code"]
         if sap not in ctx["products"]:
             report(oid, OrderIssue(row, "drug_sap", f"缺少产品尺寸 {sap}，请维护产品尺寸", "pv"))

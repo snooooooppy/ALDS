@@ -14,6 +14,8 @@ const row = {
   drug_name: '物料',
   unit: '盒',
   hospital_city: '上海',
+  hospital_address: '晶路 1 号',
+  arrival_time: '2026-12-21 08:00',
   hospital_name: '医院',
   zone_raw: '干冰',
   qty: '1',
@@ -25,7 +27,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-it('reuses unchanged rows in a 10,000-row draft and invalidates only the seven review fields', () => {
+it('rechecks address and arrival time without rebuilding unrelated rows of a 10,000-row draft', () => {
   const initial = projectDraft(
     Array.from({ length: 10000 }, (_, i) => ({ ...row, plan_id: String(i) })),
   );
@@ -38,9 +40,11 @@ it('reuses unchanged rows in a 10,000-row draft and invalidates only the seven r
   expect(invalidFields(edited.rows[0])).toBe(invalidFields(initial.rows[0]));
   expect(firstError(initial.rows)).toBeUndefined();
   expect(Object.keys(initial.lines[0]).sort()).toEqual([
+    'arrival_time',
     'center_id',
     'center_sap',
     'drug_sap',
+    'hospital_address',
     'hospital_city',
     'plan_id',
     'unit',

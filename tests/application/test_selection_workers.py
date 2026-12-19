@@ -1,4 +1,4 @@
-"""Automatic selection shares only verified carton counts inside the current run."""
+"""Automatic selection shares verified layouts and native results inside a run."""
 
 from copy import deepcopy
 from threading import Barrier, Event
@@ -21,9 +21,7 @@ def _problem(n: int, *, qty: int = 1) -> packing.Problem:
         "bins": [
             dict(box_type="B", size=[120, 180, 240], limits={"A": 10}, rule={}, cost_minor=500)
         ],
-        "strategy": "cost",
         "max_containers": 2,
-        "compare_multi_box_cost": False,
     }
 
 
@@ -35,11 +33,9 @@ def test_only_ticket_identity_is_ignored() -> None:
     key = packing._selection_key(original)
     assert key == packing._selection_key(_problem(2)[1])
     for field, change in [
-        ("strategy", "boxes"),
         ("alpha", "0.9"),
         ("temperature", "T2"),
         ("max_containers", 3),
-        ("compare_multi_box_cost", True),
     ]:
         assert packing._selection_key({**original, field: change}) != key
     for kind, field, change in [
@@ -77,9 +73,9 @@ def test_failures_are_independent_and_success_spans_chunks_and_scopes() -> None:
         ],
     ) as run:
         selected = workers.select((_problem(n) for n in range(300)), cache)
-        assert selected["U0", "S0"] == ((), "UNKNOWN")
-        assert selected["U1", "S1"] == ((), "INFEASIBLE")
-        assert selected["U299", "S299"] == (OK["counts"], "FEASIBLE")
+        assert selected["U0", "S0"] == {"status": "UNKNOWN"}
+        assert selected["U1", "S1"] == {"status": "INFEASIBLE"}
+        assert selected["U299", "S299"] == OK
         assert len(cache) == 1
         workers.select([_problem(300)], cache)
         assert run.call_count == 3
@@ -99,8 +95,8 @@ def test_two_concurrent_consumers_keep_ticket_identity(monkeypatch: pytest.Monke
 
     monkeypatch.setattr(packing.Worker, "run", select)
     assert workers.select([_problem(0), _problem(1, qty=2)], {}) == {
-        ("U0", "S0"): ((("B", 1),), "FEASIBLE"),
-        ("U1", "S1"): ((("B", 2),), "FEASIBLE"),
+        ("U0", "S0"): OK,
+        ("U1", "S1"): dict(OK, counts=(("B", 2),)),
     }
 
 
@@ -122,7 +118,7 @@ def test_helper_start_failure_falls_back_to_primary(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(workers.primary, "run", select)
     answers = workers.select([_problem(0), _problem(1, qty=2)], {})
     assert attempted.is_set() and workers.helper.closed.is_set()
-    assert all(status == "FEASIBLE" for _, status in answers.values())
+    assert all(a["status"] == "FEASIBLE" for a in answers.values())
     workers.close()
     with pytest.raises(AppError, match="工作区已切换"):
         workers.select([_problem(0)], {})
@@ -170,3 +166,41 @@ def test_timeout_and_broken_pipe_allow_a_fresh_process(exit_early: bool) -> None
         assert worker.run({"x": 1}, summary_only=True) == OK
     assert not worker.cache
     worker.close()
+
+
+def test_shared_native_layout_replays_with_the_right_order_line_and_no_second_solve() -> None:
+    from alds.application.packing_service import verify_proposal
+
+    workers = packing.PackingWorkers()
+    try:
+        jobs = [_problem(11, qty=2), _problem(22, qty=2)]
+        for _, req in jobs:
+            req["bins"][0]["size"] = [20, 30, 100]
+        cache = {}
+        selected = workers.select(jobs, cache)
+        assert len(cache) == 1
+        for (uid, sid), req in jobs[::-1]:
+            answer = selected[uid, sid]
+            assert answer["optimality"]["code"]
+            assert answer["counts"] == (("B", 1),)
+            ctx = {
+                "worker": workers,
+                "geo_by_zone": {"T": {(sid, "B"): {"nominal_volume_l": 1}}},
+                "verified_layouts": {(uid, sid): answer},
+            }
+            unit = {
+                "unit_id": uid,
+                "zone_id": "T",
+                "lines": [dict(line_no=req["items"][0]["line"], sap_code="A", qty=2)],
+            }
+            proposal = {
+                "supplier_id": sid,
+                "lines": [{"unit_id": uid, "boxes": [{"box_id": "B", "n": 1}]}],
+            }
+            with patch.object(workers, "run", side_effect=AssertionError("unnecessary re-solve")):
+                result = verify_proposal(ctx, [unit], proposal)
+            base, top = result["bins"][0]["placements"]
+            assert {base["instance_id"], top["instance_id"]} == {f"{uid[1:]}-1", f"{uid[1:]}-2"}
+            assert top["supported_by"] == [base["instance_id"]]
+    finally:
+        workers.close()

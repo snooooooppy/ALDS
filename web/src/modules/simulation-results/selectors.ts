@@ -1,16 +1,10 @@
-import type { CostSummary, OrderResult, SegmentAdjustment } from '@/services/api';
+import type { CostSummary, OrderResult } from '@/services/api';
 export function proposalOf(order: OrderResult) {
   return order.proposals.find((proposal) => proposal.supplier_id === order.selected_supplier_id);
 }
 
-export function segmentsOf(order: OrderResult): SegmentAdjustment[] {
-  return (proposalOf(order)?.segments ?? []).map((segment) => ({
-    unit_id: segment.unit_id,
-    box_id: segment.box_id,
-    box_count: segment.box_count,
-    unit_price: null,
-    reset_price: false,
-  }));
+export function validBoxCount(count: number, maximum: number) {
+  return Number.isInteger(count) && count > 0 && count <= maximum;
 }
 
 export function rowsOf(order: OrderResult): OrderResult['rows'] {
@@ -44,11 +38,6 @@ export function rowsOf(order: OrderResult): OrderResult['rows'] {
   }));
 }
 
-export function gapText(cost?: CostSummary) {
-  if (!cost?.orders?.some((o) => o.current != null && o.best != null)) return '—';
-  return (Number(cost.gap) > 0 ? '+' : '') + money(cost.gap);
-}
-
 const currency = new Intl.NumberFormat('zh-CN', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 3,
@@ -58,8 +47,56 @@ export function money(value?: string | null) {
   return (Number(value) < 0 ? '-¥' : '¥') + currency.format(Math.abs(Number(value)));
 }
 
+/** Missing quotes and equal prices must remain distinguishable. */
+export function comparisons(cost?: CostSummary) {
+  return [
+    {
+      key: 'pool',
+      label: '本轮竞价节省',
+      count: cost?.pool_count,
+      value: cost?.pool_difference,
+      reference: cost?.pool_alternative,
+      source: '最低备选价',
+    },
+    {
+      key: 'benchmark',
+      label: '较市场基准节省',
+      count: cost?.benchmark_count,
+      value: cost?.benchmark_saving,
+      reference: cost?.benchmark_mean,
+      source: '全库有效报价均价',
+    },
+  ].map((entry) => ({
+    ...entry,
+    text: entry.value == null && cost ? '暂无可比报价' : money(entry.value),
+    tone: entry.value == null ? 'no-quote' : Number(entry.value) < 0 ? 'above' : 'saving',
+  }));
+}
+
 export function available(offer: OrderResult['proposals'][number]) {
   return offer.complete && offer.under_constraint && offer.total_amount != null;
+}
+
+export function canRecheck(order: OrderResult, offer: OrderResult['proposals'][number]) {
+  // Failed packing can be checked against existing tariffs. Missing routes cannot.
+  const units = new Set(offer.segments.map((segment) => segment.unit_id));
+  return (
+    offer.segments.some((s) => s.packing_failure) &&
+    order.rows.every((row) => units.has(row.unit_id)) &&
+    offer.segments.every((s) => (s.packing_failure ? !!s.box_options?.length : !!s.box_id))
+  );
+}
+
+export function failureMessage(failure: NonNullable<Segment['packing_failure']>) {
+  if (failure.termination === 'time_limit' && !/超时|时限/.test(failure.message))
+    return failure.message + '（已达到计算时限）';
+  if (failure.termination === 'effort_limit' && !/工作量/.test(failure.message))
+    return failure.message + '（已达到计算工作量上限）';
+  return failure.message;
+}
+
+export function canShip(order: OrderResult) {
+  return order.status.complete || order.status.manual_released;
 }
 
 type Segment = OrderResult['proposals'][number]['segments'][number];

@@ -30,7 +30,7 @@ def test_tall_columns_only_visit_their_current_support() -> None:
     class Placements(list[Row]):
         reads = 0
 
-        def __getitem__(self, index: int) -> Row:
+        def __getitem__(self, index: int) -> Row:  # type: ignore[override]
             self.reads += 1
             return super().__getitem__(index)
 
@@ -121,6 +121,7 @@ def preview_bin() -> Row:
                 instance_id=str(i),
                 sap_code="A",
                 position_mm=[0, i // 4 * 85, i % 4 * 65],
+                step=i + 1,
                 oriented_size_mm=[110, 85, 65],
                 rotation="XYZ",
                 supported_by=[str(i - 1) if i % 4 else "FLOOR"],
@@ -130,7 +131,7 @@ def preview_bin() -> Row:
     )
 
 
-def test_preview_floor_and_balance_preserve_original(preview_bin: Row) -> None:
+def test_preview_aliases_preserve_original(preview_bin: Row) -> None:
     before = deepcopy(preview_bin)
     rules: Row = {"products": {"A": {"rotations": ["XYZ"]}}}
     result = preview_layouts(preview_bin, "S", rules, search=pack_variants)
@@ -141,13 +142,15 @@ def test_preview_floor_and_balance_preserve_original(preview_bin: Row) -> None:
     assert result["layouts"]["variant_1"] == result["layouts"]["compact"]
     assert all(v["layout_source"] == "packvium" for v in result["layouts"].values())
     centered = result["layouts"]["balanced"]
+    assert centered["placements"] == before["placements"]
+    assert result["recommended_mode"] == "variant_1"
     count = sum(p["position_mm"][2] == 0 for p in centered["placements"])
     assert centered["metrics"]["floor_count"] == count
     assert centered["metrics"]["floor_ratio"] == pytest.approx(count * 110 * 85 / 304**2)
-    assert centered["metrics"]["height_mm"] <= result["metrics"]["height_mm"]
+    assert centered["metrics"]["height_mm"] == result["metrics"]["height_mm"]
     assert "center_of_gravity_mm" not in centered["metrics"]
     floor = result["layouts"]["floor"]
-    assert centered["metrics"]["offset_mm"] <= floor["metrics"]["offset_mm"]
+    assert centered is floor
     seen = {"FLOOR"}
     for step, row in enumerate(centered["placements"], 1):
         assert row["step"] == step and row["rotation"] == "XYZ"
@@ -165,17 +168,12 @@ def test_preview_preserves_packvium_relative_positions(preview_bin: Row) -> None
     result = preview_layouts(preview_bin, "S", {}, search=search)
     search.assert_called_once()
     assert result["layouts"]
-    assert result["layouts"]["variant_2"]["metrics"]["height_mm"] == 260
-    for mode in ("compact", "floor", "variant_1"):
-        variant = result["layouts"][mode]
-        assert [r["instance_id"] for r in variant["placements"]] == [
-            str(i) for i in reversed(range(8))
-        ]
-        shifts = {
-            tuple(round(v * 100) - p[d] for d, v in enumerate(row["position_mm"]))
-            for row, p in zip(variant["placements"], positions, strict=True)
-        }
-        assert len(shifts) == 1 and shifts.pop()[2] == 0
+    assert result["layouts"]["variant_1"]["placements"] == preview_bin["placements"]
+    variant = result["layouts"]["variant_2"]
+    assert [r["instance_id"] for r in variant["placements"]] == [str(i) for i in reversed(range(8))]
+    assert [r["position_mm"] for r in variant["placements"]] == [
+        [coordinate / 100 for coordinate in pos] for pos in positions
+    ]
     placed[0]["sequence"] = placed[1]["sequence"]
     assert not preview_layouts(preview_bin, "S", {}, search=search)["layouts"]
 
@@ -218,10 +216,10 @@ def test_weighted_preview_uses_real_weights_and_rejects_excess_offset() -> None:
             dict(
                 instance_id=str(i),
                 sap_code=sap,
-                position_mm=[40, 40, 20 * i],
+                position_mm=[35 + 20 * i, 40, 0],
                 oriented_size_mm=[20] * 3,
                 rotation="XYZ",
-                supported_by=["FLOOR" if not i else "0"],
+                supported_by=["FLOOR"],
             )
             for i, sap in enumerate(["heavy", "light"])
         ],
@@ -230,21 +228,24 @@ def test_weighted_preview_uses_real_weights_and_rejects_excess_offset() -> None:
         products={"heavy": {"weight_g": 3}, "light": {"weight_g": 1}},
         boxes=[dict(supplier="S", box="B", temperature="T", max_offset_mm=0, max_payload_g=4)],
     )
-    search = Mock(wraps=pack_variants)
+    centered = [
+        dict(type=i, sequence=1, rotation="XYZ", pos=(4500 - i * 2000, 4000, 0)) for i in range(2)
+    ]
+    search = Mock(return_value=[centered])
     result = preview_layouts(data, "S", rules, search=search)
     assert search.call_args.kwargs == {"max_payload_g": 4}
     assert [s["sap_code"] for s in search.call_args.args[1]] == ["heavy", "light"]
     assert result["layouts"]
     for variant in result["layouts"].values():
         assert variant["metrics"]["center_of_gravity_mm"][:2] == [50, 50]
-    # The two products span the full carton width. Rigid translation cannot
-    # bring their combined center of gravity to the center of the carton.
-    rows = [dict(type=i, sequence=1, rotation="XYZ", pos=(i * 8000, 0, 0)) for i in range(2)]
+    # A native layout outside the limit must be rejected, even if shifting
+    # the entire layout by hand could center it.
+    rows = [dict(type=i, sequence=1, rotation="XYZ", pos=(i * 2000, 0, 0)) for i in range(2)]
     invalid = Mock(return_value=[rows])
     assert not preview_layouts(data, "S", rules, search=invalid)["layouts"]
 
 
-def test_center_repeated_items_before_rejecting_offset() -> None:
+def test_reject_off_center_native_layout_without_translation() -> None:
     req: Row = dict(
         bins=[dict(box_type="B", size=(10000, 10000, 10000), limits={}, rule={"max_offset_mm": 0})],
         items=[
@@ -261,12 +262,13 @@ def test_center_repeated_items_before_rejecting_offset() -> None:
         temperature="2-8℃",
     )
     answer = solve(req)
-    assert answer["status"] == "FEASIBLE"
-    box = answer["bins"][0]
-    assert box["metrics"]["center_of_gravity_mm"] == [50, 50, 10]
-    assert box["placements"][0]["position_mm"] == [30, 40, 0]
-    req["bins"][0]["size"] = (10001, 10000, 10000)
-    assert solve(req)["status"] == "VALIDATION_FAILED"
+    assert answer["status"] == "VALIDATION_FAILED"
+    assert answer["message"] == "重心偏移超限"
+    assert not answer["bins"]
+    req["bins"][0]["size"] = (4000, 2000, 2000)
+    centered = solve(req)
+    assert centered["status"] == "FEASIBLE"
+    assert centered["bins"][0]["metrics"]["center_of_gravity_mm"] == [20, 10, 10]
 
 
 def test_mixed_layers_100_items_retain_ids_and_full_support() -> None:
@@ -379,7 +381,7 @@ def test_mixed_carton_preserves_split_lines_and_directions(locked: bool) -> None
     for sap in ("A", "B"):
         directions = {p["rotation"] for p in rows if p["sap_code"] == sap}
         assert directions and directions <= ({"XYZ"} if locked else set(ROTATIONS))
-    seen = {}
+    seen: dict[str, Row] = {}
     for row in rows:
         (support,) = row["supported_by"]
         if support != "FLOOR":
@@ -437,8 +439,8 @@ def test_preview_collapses_equivalent_positions_and_skips_invalid_candidates() -
     )
     result = preview_layouts(data, "S", {}, search=search)
     variants = [v for k, v in result["layouts"].items() if k.startswith("variant_")]
-    assert [v["metrics"]["height_mm"] for v in variants] == [10, 20]
-    assert variants[1]["placements"] == data["placements"]
+    assert [v["metrics"]["height_mm"] for v in variants] == [20, 10]
+    assert variants[0]["placements"] == data["placements"]
     assert data == before
     assert search.call_count == 1
 
@@ -455,7 +457,7 @@ def test_preview_caps_verified_choices_and_retains_distinct_billed_layout() -> N
     result = preview_layouts(data, "S", {}, search=Mock(return_value=candidates))
     modes = [key for key in result["layouts"] if key.startswith("variant_")]
     assert modes == [f"variant_{i}" for i in range(1, 11)]
-    assert result["layouts"]["variant_10"]["placements"] == data["placements"]
+    assert result["layouts"]["variant_1"]["placements"] == data["placements"]
 
 
 def test_preview_hides_invalid_rotations_and_overloaded_stacks_individually() -> None:

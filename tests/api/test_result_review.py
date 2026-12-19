@@ -4,11 +4,48 @@ from decimal import Decimal
 
 from fastapi.testclient import TestClient
 
-from .test_simulations import _order_csv, _order_row, _path_order_id, _seed_datasets
+from alds.application.packing_service import verify_proposal
+
+from .test_simulations import (
+    _create,
+    _limit_sap1,
+    _order_csv,
+    _order_row,
+    _path_order_id,
+    _seed_all,
+    _seed_datasets,
+)
+
+
+def test_recalculation_restores_layout_for_target_without_repacking_other_tickets(
+    client: TestClient,
+) -> None:
+    _seed_all(client)
+    sim = _create(client)
+    sid = sim["simulation_id"]
+    service = client.app.state.workspaces.original.simulations
+    session = service._store.get(sid)
+    first, second = sim["orders"]
+    oid = second["order_id"]
+    layouts = session.context["verified_layouts"]
+    other = layouts[first["order_id"], "S1"]
+    # Simulate a missing saved layout. A fresh quote must publish its own coordinates.
+    layouts.pop((oid, "S1"))
+    path = f"/api/v1/simulations/{sid}/orders/{_path_order_id(oid)}"
+    client.post(path + "/recalculate?revision=0").raise_for_status()
+    refreshed = session.context["verified_layouts"]
+    assert (oid, "S1") in refreshed
+    assert refreshed[first["order_id"], "S1"] == other
+    units = [u for u in session.result["units"] if u["order_id"] == oid]
+    proposal = session.result["comparisons"][1]["proposals"][0]
+    result = verify_proposal(session.context, units, proposal)
+    assert result["status"] == "FEASIBLE"
+    assert {p["instance_id"] for p in result["bins"][0]["placements"]} == {"2-1", "2-2", "2-3"}
 
 
 def test_saved_box_is_not_reset_without_confirmation(client: TestClient) -> None:
     _seed_datasets(client)
+    _limit_sap1(client, "B2", 1, "S1")
     rows = [_order_row("Z", "01", "2"), _order_row("A", "02", "1")]
     assert client.post(
         "/api/v1/orders/import", files={"file": ("orders.csv", _order_csv(rows), "text/csv")}

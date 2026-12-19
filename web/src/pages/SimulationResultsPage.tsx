@@ -4,12 +4,14 @@ import { lazy, Suspense } from 'react';
 import { Dropdown, Modal } from 'antd';
 import { DownOutlined, MoreOutlined, RightOutlined } from '@ant-design/icons';
 import { PendingOrders } from '@/modules/simulation-results/PendingOrders';
-import { strategies } from '@/modules/simulation-results/strategies';
 
 import './results.css';
+import { CostStrip } from '@/modules/simulation-results/QuoteComparison';
 import { OrderDetail } from '@/modules/simulation-results/OrderDetail';
 import {
   available,
+  canRecheck,
+  canShip,
   boxSummary,
   changeMarker,
   modified,
@@ -20,10 +22,10 @@ import {
   packingMatches,
   peakUtilization,
   proposalOf,
-  segmentsOf,
+  validBoxCount,
   utilizationText,
 } from '@/modules/simulation-results/selectors';
-import { useRef, useEffect, useMemo, useCallback, useState } from 'react';
+import { useEffect, useMemo, useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PackingViewer from '@/modules/packing/PackingViewer';
 import { PreviewBoundary } from '@/modules/packing/PreviewBoundary';
@@ -74,12 +76,17 @@ export function SimulationResultsPage() {
 
   const [view, setView] = useState<OrderResult | null>(null);
   const [resetTarget, setResetTarget] = useState<OrderResult | null>(null);
-  const [adjusting, setAdjusting] = useState<OrderResult | null>(null);
+  const [adjusting, setAdjusting] = useState<{ order: OrderResult; supplier?: string } | null>(
+    null,
+  );
   const [error, setError] = useState('');
   const [reviewError, setReviewError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const [chosen, setIncluded] = useState<string[] | null>(null);
+  const chosen =
+    !simulation?.committed && store.shipmentDraft?.simulationId === simulationId
+      ? store.shipmentDraft.positions
+      : undefined;
   const [warnings, setWarnings] = useState<Record<string, ApiError | undefined>>({});
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
@@ -97,9 +104,11 @@ export function SimulationResultsPage() {
   }
   const [reviewing, review] = useState(false);
   const [confirmed, setConfirmed] = useState<Shipment>();
-  const scroll = useRef<HTMLDivElement>(null);
+  // The table mounts before the parent scroll node. Attach it explicitly even
+  // when no shipment is selected and there is no summary query to rerender it.
+  const [scroll, setScroll] = useState<HTMLDivElement | null>(null);
   function resetScroll() {
-    scroll.current?.scrollTo({ top: 0 });
+    scroll?.scrollTo({ top: 0 });
   }
   function selectFilter(value: string) {
     setFilter(value);
@@ -134,14 +143,12 @@ export function SimulationResultsPage() {
 
   const orders = useMemo(() => simulation?.orders ?? [], [simulation]);
   const shipping = useMemo(() => {
-    const ids = chosen && new Set(chosen);
-    return orders.filter((o) =>
-      ids ? ids.has(o.order_id) : o.status.complete || o.status.manual_released,
-    );
+    const positions = chosen && new Set(chosen);
+    return orders.filter((o) => canShip(o) && (!positions || positions.has(o.source_order)));
   }, [orders, chosen]);
   const overloads = useMemo(() => new Map(orders.map((o) => [o.order_id, overload(o)])), [orders]);
-  const bestQuotes = useMemo(
-    () => new Map(simulation?.cost_summary?.orders?.map((c) => [c.order_id, c.best])),
+  const orderCosts = useMemo(
+    () => new Map(simulation?.cost_summary?.orders?.map((c) => [c.order_id, c])),
     [simulation],
   );
 
@@ -164,8 +171,10 @@ export function SimulationResultsPage() {
   });
   const summary = confirmed ?? summaryQuery.data;
   const cost = summary?.cost;
-  const shippingIds = useMemo(() => shipping.map((o) => o.order_id), [shipping]);
-  const included = simulation?.committed && summary ? summary.order_ids : shippingIds;
+  const included = useMemo(
+    () => (simulation?.committed ? (summary?.order_ids ?? []) : shipping.map((o) => o.order_id)),
+    [simulation?.committed, summary?.order_ids, shipping],
+  );
   const includedSet = useMemo(() => new Set(included), [included]);
   const alerts = useMemo(() => {
     const ids = new Set<string>();
@@ -195,11 +204,6 @@ export function SimulationResultsPage() {
         if (filter === 'draft' && !o.draft_id) return false;
         if (filter === 'modified' && !modified(o)) return false;
         if (excludeSelected?.has(o.order_id)) return false;
-        if (filter === 'premium') {
-          const best = bestQuotes.get(o.order_id);
-          if (best == null || o.current_amount == null || Number(o.current_amount) <= Number(best))
-            return false;
-        }
         if (!packingMatches(o, packing)) return false;
         return (
           !needle ||
@@ -218,7 +222,7 @@ export function SimulationResultsPage() {
           )
         );
       }),
-    [ordered, filter, alerts, excludeSelected, bestQuotes, packing, needle],
+    [ordered, filter, alerts, excludeSelected, packing, needle],
   );
 
   const statusText = useCallback(
@@ -251,9 +255,10 @@ export function SimulationResultsPage() {
   );
   const table = useHeaderFilters(filtered, columns, resetScroll);
   const matches = table.rows;
+  const selectable = useMemo(() => matches.filter(canShip), [matches]);
   const selectedMatches = useMemo(
-    () => matches.reduce((n, o) => n + Number(includedSet.has(o.order_id)), 0),
-    [matches, includedSet],
+    () => selectable.reduce((n, o) => n + Number(includedSet.has(o.order_id)), 0),
+    [selectable, includedSet],
   );
   const pendingCount = useMemo(
     () => Object.keys(simulation?.pending_orders ?? {}).length,
@@ -266,13 +271,14 @@ export function SimulationResultsPage() {
       return '所选订单存在未解决的异常';
     return '';
   }, [shipping, warnings]);
-  function selectMatches(checked: boolean) {
-    const next = new Set(included);
-    for (const { order_id } of matches) {
-      if (checked) next.add(order_id);
-      else next.delete(order_id);
+  function select(items: OrderResult[], checked: boolean) {
+    if (!simulationId || simulation?.committed) return;
+    const next = new Set(shipping.map((o) => o.source_order));
+    for (const { source_order } of items) {
+      if (checked) next.add(source_order);
+      else next.delete(source_order);
     }
-    setIncluded([...next]);
+    store.setShipmentDraft(simulationId, [...next]);
   }
 
   if (!simulationId) {
@@ -340,17 +346,11 @@ export function SimulationResultsPage() {
     );
   };
 
-  const segmentsFor = (order: OrderResult, mutate?: (segments: SegmentAdjustment[]) => void) => {
-    const segments = segmentsOf(order);
-    mutate?.(segments);
-    return segments;
-  };
-
-  const previewOrder = async (order: OrderResult, segments: SegmentAdjustment[]) => {
+  const previewOrder = async (order: OrderResult, segment: SegmentAdjustment) => {
     setBusy(true);
     try {
       const result = await previewAdjustment(simulationId, order.order_id, {
-        segments,
+        segments: [segment],
         expected_revision: order.revision,
         draft_id: order.draft_id,
       });
@@ -377,29 +377,24 @@ export function SimulationResultsPage() {
     }
   };
 
-  const changeBox = (order: OrderResult, segment: SegmentResult, boxId: string) => {
-    const segments = segmentsFor(order, (items) => {
-      const hit = items.find((item) => item.unit_id === segment.unit_id);
-      if (hit) {
-        hit.box_id = boxId;
-      }
-    });
-    void previewOrder(order, segments);
-  };
-
-  const changeCount = (order: OrderResult, segment: SegmentResult, raw: string) => {
-    const count = Number(raw);
-    if (!Number.isInteger(count) || count <= 0 || count > 20) {
-      showToast('箱数须为 1 至 20 的整数', 'error');
+  const changeBox = (
+    order: OrderResult,
+    segment: SegmentResult,
+    boxId: string | null,
+    count: number,
+  ) => {
+    if (!validBoxCount(count, segment.max_box_count)) {
+      showToast(`箱数须为 1 至 ${segment.max_box_count} 的整数`, 'error');
       return;
     }
-    const segments = segmentsFor(order, (items) => {
-      const hit = items.find((item) => item.unit_id === segment.unit_id);
-      if (hit) {
-        hit.box_count = count;
-      }
+    // Other zones can contain several box types. Their display text isn't a box ID.
+    void previewOrder(order, {
+      unit_id: segment.unit_id,
+      box_id: boxId,
+      box_count: count,
+      unit_price: null,
+      reset_price: false,
     });
-    void previewOrder(order, segments);
   };
 
   const discardOrder = async (order: OrderResult) => {
@@ -478,7 +473,6 @@ export function SimulationResultsPage() {
   const boxes = summary?.boxes.reduce((n, b) => n + b.count, 0) ?? 0;
   const allOpen = matches.length > 0 && matches.every((o) => expanded.has(o.order_id));
   const current = included.length ? money(cost?.current) : money('0');
-  const saving = summary?.comparable_count ? Number(summary.saving) : null;
   const toggleAll = () => {
     const next = new Set(expanded);
     for (const o of matches) {
@@ -499,7 +493,7 @@ export function SimulationResultsPage() {
       const batch = await shipment(simulationId, shipping, true);
       setConfirmed(batch);
       review(false);
-      setIncluded(batch.order_ids);
+      store.setShipmentDraft(simulationId);
       setSimulation({ ...simulation, committed: true, committed_at: batch.committed_at });
       setExporting(true);
     } catch (e) {
@@ -532,25 +526,7 @@ export function SimulationResultsPage() {
   return (
     <section className="portal-page decision">
       <header className="result-bar">
-        <div className="cost-strip" aria-busy={isLoading} aria-label="已勾选订单费用">
-          <div>
-            当前方案总费用<b>{current}</b>
-          </div>
-          <div title="取全部供应商对已勾选订单的有效最低报价，含未受邀供应商">
-            最低价方案<b>{money(cost?.comparable ? cost.best : null)}</b>
-          </div>
-          <div title="取全部供应商对已勾选订单的有效最高报价，含未受邀供应商">
-            最高价方案<b>{money(cost?.comparable ? cost.worst : null)}</b>
-          </div>
-          <div
-            className={saving != null && saving >= 0 ? 'saving' : ''}
-            title="仅统计有可比报价的已选订单"
-          >
-            {saving != null && saving < 0 ? '高于最高价' : '较最高价节省'} ·{' '}
-            {summary?.comparable_count ?? '—'} 票可比
-            <b>{saving == null ? '—' : money(String(Math.abs(saving)))}</b>
-          </div>
-        </div>
+        <CostStrip cost={cost} total={current} loading={isLoading} />
         <div className="result-controls">
           <input
             type="search"
@@ -584,7 +560,6 @@ export function SimulationResultsPage() {
             onChange={(e) => selectFilter(e.target.value)}
           >
             <option value="all">更多筛选</option>
-            <option value="premium">高于最低价</option>
             <option value="modified">人工调整</option>
             <option value="draft">待保存</option>
             <option value="excluded">未选发运</option>
@@ -688,7 +663,7 @@ export function SimulationResultsPage() {
             </Suspense>
           )}
         </Modal>
-        <div className="portal-scroll decision-scroll" ref={scroll}>
+        <div className="portal-scroll decision-scroll" ref={setScroll}>
           <table className="result-table">
             <colgroup>
               <col style={{ width: '5%' }} />
@@ -707,14 +682,14 @@ export function SimulationResultsPage() {
                     <input
                       type="checkbox"
                       aria-label="全选当前筛选结果"
-                      disabled={readOnly || !matches.length}
-                      checked={matches.length > 0 && selectedMatches === matches.length}
+                      disabled={readOnly || !selectable.length}
+                      checked={selectable.length > 0 && selectedMatches === selectable.length}
                       ref={(node) => {
                         if (node)
                           node.indeterminate =
-                            selectedMatches > 0 && selectedMatches < matches.length;
+                            selectedMatches > 0 && selectedMatches < selectable.length;
                       }}
-                      onChange={(e) => selectMatches(e.target.checked)}
+                      onChange={(e) => select(selectable, e.target.checked)}
                     />
                     {table.header('ship', null, '发运')}
                   </div>
@@ -740,12 +715,9 @@ export function SimulationResultsPage() {
                   pending = !!order.draft_id,
                   open = expanded.has(id);
                 const summaryText = boxSummary(proposal?.segments);
+                const hasMixedBoxes = proposal?.segments.some((s) => s.box_parts?.length);
                 const loadRate = peakUtilization(proposal?.segments);
-                const best = bestQuotes.get(id);
-                const optimal =
-                  best != null &&
-                  order.current_amount != null &&
-                  Number(order.current_amount) === Number(best);
+                const saving = orderCosts.get(id)?.benchmark_saving;
                 const quantity = order.rows.reduce((n, row) => n + Number(row.qty), 0);
                 const zones = new Set(order.rows.map((r) => r.unit_id)).size;
                 const rejection = warnings[id];
@@ -767,14 +739,9 @@ export function SimulationResultsPage() {
                           aria-label={'发运 ' + id}
                           type="checkbox"
                           checked={includedSet.has(id)}
-                          disabled={readOnly}
-                          onChange={(e) =>
-                            setIncluded(
-                              e.target.checked
-                                ? [...included, id]
-                                : included.filter((k) => k !== id),
-                            )
-                          }
+                          disabled={readOnly || !canShip(order)}
+                          title={canShip(order) ? undefined : '未取得完整有效的报价，暂不能发运'}
+                          onChange={(e) => select([order], e.target.checked)}
                         />
                       </td>
                       <td className="order-plan">
@@ -853,12 +820,17 @@ export function SimulationResultsPage() {
                       </td>
                       <td className="order-cost">
                         <b>{money(order.current_amount)}</b>
-                        <small
-                          className={best != null && !optimal ? 'price-gap' : undefined}
-                          title={'全部供应商的可比整票最低报价 ' + money(best)}
-                        >
-                          {optimal ? '已最优' : '最低 ' + money(best)}
-                        </small>
+                        {order.current_amount != null && (
+                          <small
+                            className={Number(saving) < 0 ? 'price-gap' : undefined}
+                            title="与全库同箱型有效整票合同报价的算术均价比较"
+                          >
+                            {saving == null
+                              ? '暂无可比报价'
+                              : (Number(saving) < 0 ? '超 ' : '省 ') +
+                                money(saving.replace(/^-/, ''))}
+                          </small>
+                        )}
                       </td>
                       <td className="align-center">
                         <span
@@ -938,16 +910,30 @@ export function SimulationResultsPage() {
                       <OrderDetail
                         order={offerOrder}
                         readOnly={readOnly}
+                        recheck={(supplier) => setAdjusting({ order: offerOrder, supplier })}
                         switchTo={(sid) => void switchSupplier(order, sid)}
-                        changeBox={(segment, box) => changeBox(order, segment, box)}
-                        changeCount={(segment, count) => changeCount(order, segment, count)}
+                        changeBox={(segment, box) =>
+                          changeBox(order, segment, box, segment.box_count)
+                        }
+                        changeCount={(segment, count) =>
+                          changeBox(order, segment, segment.box_id, Number(count))
+                        }
                         actions={
                           !locked && (
                             <>
-                              {(!order.status.complete ||
-                                proposal?.segments.every((s) => !s.box_parts?.length)) && (
-                                <button disabled={readOnly} onClick={() => setAdjusting(order)}>
-                                  {order.status.complete ? '调整单价' : '人工指定'}
+                              {((!proposal && offers.some((p) => canRecheck(offerOrder, p))) ||
+                                proposal?.segments.some(
+                                  (s) => s.editable && !s.box_parts?.length,
+                                )) && (
+                                <button
+                                  disabled={readOnly}
+                                  onClick={() => setAdjusting({ order: offerOrder })}
+                                >
+                                  {!order.status.complete
+                                    ? '人工指定'
+                                    : hasMixedBoxes
+                                      ? '调整箱型和箱数'
+                                      : '调整单价'}
                                 </button>
                               )}
                               {pending && (
@@ -999,8 +985,8 @@ export function SimulationResultsPage() {
             </span>
           </span>
           <span className="run-info" title={warehouse(simulation.parameters.default_origin_city)}>
-            {strategies[simulation.parameters.strategy].name} ·{' '}
-            {simulation.parameters.suppliers.length} 家承运商{locked ? ' · 已确认锁定' : ''}
+            成本优先 · {simulation.parameters.suppliers.length} 家承运商
+            {locked ? ' · 已确认锁定' : ''}
           </span>
           <button
             className="plain"
@@ -1067,7 +1053,8 @@ export function SimulationResultsPage() {
       {adjusting ? (
         <AdjustmentDialog
           simulationId={simulationId}
-          order={adjusting}
+          order={adjusting.order}
+          reviewSupplier={adjusting.supplier}
           onClose={() => setAdjusting(null)}
           onApplied={(result, saved) => {
             updateFromAdjustment(result);

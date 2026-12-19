@@ -27,7 +27,7 @@ export const PendingOrders = memo(function PendingOrders({ pending, count, inclu
         待维护订单整票暂缓，不计入运费和预约单。确认发运后，模拟结果的“异常内容”仍保留本批待维护记录。
       </p>
       <Link to="/master-data">维护主数据</Link> ·{' '}
-      <Link to="/order-verification">返回核对补录尺寸</Link>（可下载待维护清单）
+      <Link to="/order-verification">返回核对收货信息或补录尺寸</Link>（可下载待维护清单）
       <details onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary>查看待维护订单及原因</summary>
         {open && table.filtered && (

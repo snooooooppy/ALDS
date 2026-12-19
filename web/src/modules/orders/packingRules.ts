@@ -63,19 +63,10 @@ export function buildRules(draft: RuleDraft): SimulationParameters['rules'] {
   return { products, boxes };
 }
 
-export type SettingsDraft = RuleDraft &
-  Pick<CalculationSettings, 'mode' | 'strategy' | 'compare_multi_box_cost'> & { alpha: string };
-export function settingsDraft({
-  alpha,
-  strategy,
-  compare_multi_box_cost = false,
-  mode,
-  rules,
-}: CalculationSettings): SettingsDraft {
+export type SettingsDraft = RuleDraft & Pick<CalculationSettings, 'mode'> & { alpha: string };
+export function settingsDraft({ alpha, mode, rules }: CalculationSettings): SettingsDraft {
   return {
     alpha: String(alpha),
-    strategy,
-    compare_multi_box_cost,
     mode,
     products: Object.entries(rules?.products ?? {}).map(([sap, r]) => ({
       sap,

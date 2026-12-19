@@ -11,13 +11,19 @@ const product: RuleDraft['products'][number] = {
 };
 const box = { supplier: 'A', box: 'B', zone: '冷藏', payload: '100', height: '', offset: '0' };
 
-it('旧设置默认关闭多箱比价，其他策略也保留已保存的开关', () => {
-  const legacy = { alpha: '0.8', mode: 'enforce_3d', strategy: 'cost' } as CalculationSettings;
-  expect(settingsDraft(legacy).compare_multi_box_cost).toBe(false);
-  for (const strategy of ['boxes', 'cost', 'balanced'] as const) {
-    const draft = settingsDraft({ ...legacy, strategy, compare_multi_box_cost: true });
-    expect(draft.compare_multi_box_cost).toBe(true);
-  }
+it('历史测算设置中的推荐策略和多箱开关不再进入编辑草稿', () => {
+  const settings = {
+    mode: 'enforce_3d',
+    alpha: '0.8',
+    strategy: 'cost',
+    compare_multi_box_cost: false,
+  } as CalculationSettings;
+  expect(settingsDraft(settings)).toEqual({
+    mode: 'enforce_3d',
+    alpha: '0.8',
+    products: [],
+    boxes: [],
+  });
 });
 
 it('保留编码前导零，区分未设限和零载荷', () => {

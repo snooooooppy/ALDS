@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+from decimal import Decimal
 from pathlib import Path
 from urllib.parse import quote
 
@@ -94,13 +95,14 @@ def test_full_execution_flow(seeded_client: TestClient) -> None:
     assert segment["box_options"]
     assert segment["editable"] is True
     assert segment["unit_price"]
+    assert segment["box_id"] != "BX130"
     path = f"/api/v1/simulations/{simulation_id}/orders/{quote(target['order_id'], safe='')}"
     body = {
         "segments": [
             {
                 "unit_id": segment["unit_id"],
-                "box_id": segment["box_id"],
-                "box_count": segment["box_count"] + 1,
+                "box_id": "BX130",
+                "box_count": 1,
             }
         ],
         "expected_revision": 0,
@@ -142,9 +144,31 @@ def test_full_execution_flow(seeded_client: TestClient) -> None:
     assert appointment_export.status_code == 200, appointment_export.text
 
     result_book = load_workbook(io.BytesIO(result_export.content))
-    assert result_book.sheetnames == ["异常内容", "比价情况", "成本最优", "成本最差", "成本汇总"]
-    summary_rows = list(result_book["成本汇总"].iter_rows(values_only=True))
-    assert summary_rows[2][1] == refreshed["cost_summary"]["current"]
+    assert result_book.sheetnames == [
+        "异常内容",
+        "执行方案",
+        "竞价池比价",
+        "全库基准分析",
+        "成本汇总",
+    ]
+    # Every detailed amount should be summable once per ticket, even when
+    # several suppliers could provide the same bill of cartons.
+    costs = refreshed["cost_summary"]
+    summary = result_book["成本汇总"]
+    for metric, sheet, column, row, count in [
+        ("current", "执行方案", "C", 3, "covered"),
+        ("benchmark_mean", "全库基准分析", "I", 4, "benchmark_count"),
+        ("benchmark_saving", "全库基准分析", "J", 5, "benchmark_count"),
+        ("pool_alternative", "竞价池比价", "N", 6, "pool_count"),
+        ("pool_difference", "竞价池比价", "O", 7, "pool_count"),
+    ]:
+        cells = result_book[sheet][column][1:]
+        amounts = [Decimal(str(cell.value)) for cell in cells if cell.data_type == "n"]
+        assert len(amounts) == summary[f"C{row}"].value == costs[count]
+        assert sum(amounts) == Decimal(str(summary[f"B{row}"].value)) == Decimal(costs[metric])
+    execution = next(r for r in result_book["执行方案"].values if r[0] == target["order_id"])
+    assert "BX130×1" in execution[4]
+    assert execution[7] == "是"
 
     appointment_book = load_workbook(io.BytesIO(appointment_export.content))
     assert appointment_book.sheetnames == ["Sheet1"]
