@@ -1,0 +1,30 @@
+.download-link {
+  position: relative;
+}
+.download-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+.download-link[aria-busy='true'] {
+  cursor: progress;
+}
+.download-link[aria-busy='true'] .download-label {
+  animation: hide-download-label 100ms 140ms forwards;
+}
+.download-link > .packing-loader {
+  position: absolute;
+  inset: 0;
+}
+@keyframes hide-download-label {
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .download-link[aria-busy='true'] .download-label {
+    animation: none;
+    opacity: 0;
+  }
+}

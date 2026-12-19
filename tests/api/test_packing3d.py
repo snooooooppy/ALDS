@@ -109,9 +109,12 @@ def test_temperature_price_geometry_and_revision(client: TestClient) -> None:
         time.sleep(0.02)
     bins = client.get(url + "/plans").json()[0]["bins"]
     assert len(bins) == 2
+    original = client.get(url + "/plans/1/original").raise_for_status().json()
+    assert len(original) == 2 and all("layouts" not in b for b in original)
     assert {b["temperature"] for b in bins} == {"2-8℃", "15-25℃"}
     for b in bins:
         detail = client.get(url + "/plans/1/bins/" + b["bin_id"]).json()
+        assert detail["placements"] == original[int(b["bin_id"]) - 1]["placements"]
         assert len(detail["placements"]) == 1
         assert detail["schema_version"] == "1.1"
         assert detail["engine"] == f"Packvium {version('packvium')}"
@@ -211,14 +214,15 @@ def test_supported_mix_selects_56l_before_70l(client: TestClient) -> None:
     detail = client.get(detail_url).raise_for_status().json()
     assert detail["box_type"] == "B56"
     assert "uniform_rotation" not in detail["checks"]
-    for key in ("single_support", "same_sku_stack", "rotation", "top_loading"):
+    assert "same_sku_stack" not in detail["checks"]
+    for key in ("single_support", "aligned_stack", "rotation", "top_loading"):
         assert detail["checks"][key] == "PASS"
     layouts = detail["layouts"]
     for view in (detail, *layouts.values()):
         tops = {}
         loaded: dict[str, Any] = {}
         for p in view["placements"]:
-            assert p["rotation"] in {"XYZ", "YXZ"}
+            assert p["rotation"] in {"XYZ", "YXZ", "XZY", "ZXY"}
             x, y, z = p["position_mm"]
             tops[x, y] = z + p["oriented_size_mm"][2]
             (parent,) = p["supported_by"]
@@ -313,3 +317,74 @@ def test_all_modes_require_a_verified_automatic_layout(client: TestClient, mode:
     params["rules"]["boxes"][0]["reserved_height_mm"] = 260
     sim = client.post("/api/v1/simulations", json={"parameters": params}).raise_for_status().json()
     assert sim["orders"][0]["selected_supplier_id"] is None
+
+
+def test_cibi363a103_cheaper_bill_survives_adaptive_preview(client: TestClient) -> None:
+    sample = _sample_order(client)
+    products = [
+        ("CN04-011", 50, "53,38,76"),
+        ("CN04-IBI363009", 20, "65,52,85"),
+        ("CN05-IBI363002", 2, "74,58,76"),
+        ("CN05-IBI363012", 10, "118,23,109"),
+    ]
+    rows = [
+        dict(
+            sample,
+            plan_id="CIBI363A103",
+            center_id="001",
+            drug_sap=sap,
+            qty=str(n),
+            zone_raw="2-8℃",
+            hospital_city="杭州市",
+        )
+        for sap, n, _ in products
+    ]
+    client.put("/api/v1/orders", json={"rows": rows}).raise_for_status()
+    assert (
+        upload(client, "pv", "\n".join(f"{sap},药品,2-8℃,{size}" for sap, _, size in products))
+        == 200
+    )
+    boxes = [
+        ("28L", "297,297,280", "132.80"),
+        ("56L", "375,375,365", "141.10"),
+        ("70L", "490,360,360", "170.15"),
+        ("97L", "460,478,447", "170.15"),
+        ("130L", "461,629,465", "190.90"),
+    ]
+    assert upload(client, "geo", "\n".join(f"A,{key},{size},2-8℃" for key, size, _ in boxes)) == 200
+    assert (
+        upload(
+            client,
+            "quotes",
+            "\n".join(f"A,苏州,杭州,2-8℃,{key},{price},48" for key, _, price in boxes),
+        )
+        == 200
+    )
+    params = {"suppliers": ["A"], "mode": "enforce_3d", "alpha": "0.80"}
+    sim = client.post("/api/v1/simulations", json={"parameters": params}).raise_for_status().json()
+    (order,) = sim["orders"]
+    assert order["current_amount"] == "132.80"
+    assert order["minimum_cost_confirmed"] and order["cost_review_reason"] is None
+    assert order["proposals"][0]["segments"][0]["minimum_cost_confirmed"] is True
+    base = "/api/v1/simulations/" + sim["simulation_id"]
+    job = (
+        client.post(
+            base + "/orders/" + quote(order["order_id"], safe="") + "/packing-jobs?revision=0"
+        )
+        .raise_for_status()
+        .json()
+    )
+    url = "/api/v1/packing-jobs/" + job["job_id"]
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline and not client.get(url + "/plans").json():
+        time.sleep(0.05)
+    path = url + "/plans/1/bins/1"
+    original = client.get(url + "/plans/1/original").raise_for_status().json()[0]
+    assert original["box_type"] == "28L" and len(original["placements"]) == 82
+    assert client.get(path + "?stage=3").status_code == 422
+    for stage in (0, 1):
+        detail = client.get(path, params={"stage": stage}).raise_for_status().json()
+        assert detail["placements"] == original["placements"]
+        assert detail["preview_rank"][0] <= detail["metrics"]["isolated_upper_count"]
+        assert detail["search_depth"] in (0, 1, 2)
+    assert client.get(base).json()["orders"][0]["current_amount"] == "132.80"

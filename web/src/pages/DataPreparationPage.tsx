@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-
+import {
+  DownloadOutlined,
+  DownOutlined,
+  EnvironmentOutlined,
+  ExperimentOutlined,
+  SwapOutlined,
+  TruckOutlined,
+} from '@ant-design/icons';
 import { Link, useNavigate } from 'react-router-dom';
 import { DispatchSummary } from './DispatchSummary';
+import { DispatchScene, OrderSheet } from './DispatchIllustrations';
 import { warehouse } from '@/config/warehouse';
 import {
   getDatasets,
@@ -11,9 +19,12 @@ import {
   orderTemplateUrl,
   type DatasetStatusResponse,
 } from '@/services/api';
+import { DownloadLink } from '@/shared/components/DownloadLink';
 import { ErrorState, LoadingState } from '@/shared/components/AsyncState';
 import { useToast } from '@/shared/hooks/useToast';
 import { useWorkbenchStore } from '@/stores/workbenchStore';
+
+import './preparation.css';
 
 export function DataPreparationPage() {
   const navigate = useNavigate();
@@ -22,7 +33,8 @@ export function DataPreparationPage() {
   const [datasets, setDatasets] = useState<DatasetStatusResponse | null>(null);
   const [error, setError] = useState('');
 
-  const [busy, setBusy] = useState(false);
+  const [activity, setActivity] = useState('');
+  const busy = Boolean(activity);
   const [dragging, setDragging] = useState(false);
 
   const orderFileRef = useRef<HTMLInputElement>(null);
@@ -60,7 +72,7 @@ export function DataPreparationPage() {
     if (!files || files.length === 0) {
       return;
     }
-    setBusy(true);
+    setActivity('正在导入订单明细…');
     try {
       const result = await importOrders(files[0]);
       showToast(`已载入 ${result.imported} 行订单`, 'success');
@@ -71,7 +83,7 @@ export function DataPreparationPage() {
     } catch (caught) {
       showToast(caught instanceof Error ? caught.message : String(caught), 'error');
     } finally {
-      setBusy(false);
+      setActivity('');
       if (orderFileRef.current) {
         orderFileRef.current.value = '';
       }
@@ -79,7 +91,7 @@ export function DataPreparationPage() {
   };
 
   const loadSample = async (exit = false) => {
-    setBusy(true);
+    setActivity(exit ? '正在恢复原数据…' : '正在载入示例数据…');
     try {
       const result = exit ? await exitSample() : await loadSampleOrders();
       store.reset();
@@ -93,7 +105,7 @@ export function DataPreparationPage() {
     } catch (caught) {
       showToast(caught instanceof Error ? caught.message : String(caught), 'error');
     } finally {
-      setBusy(false);
+      setActivity('');
     }
   };
 
@@ -103,8 +115,18 @@ export function DataPreparationPage() {
       )
     : [];
 
-  if (error) return <ErrorState message={error} onRetry={() => void load()} />;
-  if (!datasets) return <LoadingState />;
+  if (error)
+    return (
+      <ErrorState
+        message={error}
+        onRetry={() => {
+          setDatasets(null);
+          setError('');
+          void load();
+        }}
+      />
+    );
+  if (!datasets) return <LoadingState label="正在读取发运配置…" />;
 
   const { suppliers, order_summary: orders } = datasets;
   const boxes = datasets.datasets.find((item) => item.kind === 'geo');
@@ -114,193 +136,210 @@ export function DataPreparationPage() {
   const chooseFile = () => orderFileRef.current?.click();
 
   return (
-    <div className="dispatch-grid">
-      <section className="dispatch-panel dispatch-form">
-        <div className="dispatch-row">
-          <div>
-            <h1>新建发运装箱与比价决策</h1>
-            <p>设置始发仓与参选承运商范围，导入当次订单明细即可测算</p>
-          </div>
-          <a href={orderTemplateUrl()} download>
-            下载订单模板
-          </a>
+    <div className="preparation">
+      <header className="prep-intro">
+        <div>
+          <h1>新建发运装箱与比价决策</h1>
+          <p>选择始发仓和供应商，导入订单后即可核对明细。</p>
         </div>
-        <div className="dispatch-fields">
-          <label>
-            发货始发仓 / 城市
-            <span className="dispatch-control">
-              {store.origin === '苏州' && <span>默认</span>}
-              <select
-                aria-label="发货始发仓 / 城市"
-                value={store.origin}
-                disabled={busy}
-                onChange={(e) => store.setDispatch(e.target.value, store.suppliers)}
-              >
-                {[
-                  ...new Set([
-                    '苏州',
-                    '上海',
-                    '北京',
-                    '广州',
-                    ...(datasets.origins ?? []),
-                    store.origin,
-                  ]),
-                ].map((city) => (
-                  <option key={city} value={city}>
-                    {warehouse(city)}
-                  </option>
-                ))}
-              </select>
-            </span>
-          </label>
-          <div>
-            <div className="dispatch-row">
-              参选供应商范围 <small>已选 {active.length} 家</small>
-            </div>
-            {suppliers.length ? (
-              <details
-                className="dispatch-select"
-                ref={supplierMenu}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') event.currentTarget.open = false;
-                }}
-                onBlur={(event) => {
-                  if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
-                    event.currentTarget.open = false;
-                }}
-              >
-                <summary className="dispatch-control" aria-label="选择参选供应商">
-                  <span>
-                    {active.length}/{suppliers.length}
-                  </span>
-                  <b>{active.join('、')}</b>
-                </summary>
-                <div className="dispatch-options">
-                  <button
-                    className="plain"
-                    onClick={() => store.setDispatch(store.origin, suppliers)}
-                  >
-                    全选
-                  </button>
-                  {suppliers.map((id) => (
-                    <label key={id}>
-                      <input
-                        type="checkbox"
-                        checked={active.includes(id)}
-                        disabled={active.includes(id) && active.length === 1}
-                        onChange={(event) =>
-                          store.setDispatch(
-                            store.origin,
-                            event.target.checked
-                              ? [...active, id]
-                              : active.filter((item) => item !== id),
-                          )
-                        }
-                      />
-                      {id}
-                    </label>
+        <DispatchScene />
+      </header>
+      <div className="dispatch-grid">
+        <section className="dispatch-panel dispatch-form" aria-label="发运配置" aria-busy={busy}>
+          <div className="dispatch-fields">
+            <label>
+              <span className="dispatch-row">
+                发货始发仓{store.origin === '苏州' && <small>默认</small>}
+              </span>
+              <span className="dispatch-control">
+                <EnvironmentOutlined aria-hidden />
+                <select
+                  aria-label="发货始发仓 / 城市"
+                  value={store.origin}
+                  disabled={busy}
+                  onChange={(e) => store.setDispatch(e.target.value, store.suppliers)}
+                >
+                  {[
+                    ...new Set([
+                      '苏州',
+                      '上海',
+                      '北京',
+                      '广州',
+                      ...(datasets.origins ?? []),
+                      store.origin,
+                    ]),
+                  ].map((city) => (
+                    <option key={city} value={city}>
+                      {warehouse(city)}
+                    </option>
                   ))}
-                </div>
-              </details>
-            ) : (
-              <Link className="dispatch-control" to="/master-data#geo">
-                维护供应商箱型 →
-              </Link>
-            )}
+                </select>
+                <DownOutlined aria-hidden />
+              </span>
+            </label>
+            <div>
+              <div className="dispatch-row">
+                参选供应商 <small>已选 {active.length} 家</small>
+              </div>
+              {suppliers.length ? (
+                <details
+                  className="dispatch-select"
+                  ref={supplierMenu}
+                  inert={busy}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') event.currentTarget.open = false;
+                  }}
+                  onBlur={(event) => {
+                    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
+                      event.currentTarget.open = false;
+                  }}
+                >
+                  <summary className="dispatch-control" aria-label="选择参选供应商">
+                    {suppliers.length > 1 ? (
+                      <span className="prep-carrier-count" title="已选供应商数 / 可选供应商数">
+                        {active.length}/{suppliers.length}
+                      </span>
+                    ) : (
+                      <TruckOutlined aria-hidden />
+                    )}
+                    <b title={active.join('、')}>{active.join('、')}</b>
+                    <DownOutlined aria-hidden />
+                  </summary>
+                  <div className="dispatch-options">
+                    <button
+                      className="plain"
+                      onClick={() => store.setDispatch(store.origin, suppliers)}
+                    >
+                      全选
+                    </button>
+                    {suppliers.map((id) => (
+                      <label key={id}>
+                        <input
+                          type="checkbox"
+                          checked={active.includes(id)}
+                          disabled={active.includes(id) && active.length === 1}
+                          onChange={(event) =>
+                            store.setDispatch(
+                              store.origin,
+                              event.target.checked
+                                ? [...active, id]
+                                : active.filter((item) => item !== id),
+                            )
+                          }
+                        />
+                        {id}
+                      </label>
+                    ))}
+                  </div>
+                </details>
+              ) : (
+                <Link className="dispatch-control" to="/master-data#geo">
+                  维护供应商箱型 →
+                </Link>
+              )}
+            </div>
           </div>
-        </div>
-        {!missingLabels.length && prices?.loaded && prices.blocked_count === prices.row_count && (
-          <div className="notice notice--warn">
-            当前没有可参与测算的报价。
-            {boxes?.loaded && boxes.blocked_count === boxes.row_count ? (
-              <>
-                请先补齐<Link to="/master-data#geo">箱型规格</Link>中的有效内尺寸。
-              </>
-            ) : (
-              <>
-                请核对<Link to="/master-data#quotes">报价的关联箱型和线路时效</Link>。
-              </>
-            )}
-          </div>
-        )}
-        {missingLabels.length > 0 && (
-          <div className="notice notice--warn">
-            缺少{missingLabels.join('、')}，请先<Link to="/master-data">补充主数据</Link>
-            再运行模拟。
-          </div>
-        )}
-        <input
-          type="file"
-          accept=".xlsx,.xls,.csv"
-          hidden
-          ref={orderFileRef}
-          disabled={busy}
-          onChange={(event) => void importOrderFile(event.target.files)}
-        />
-        <button
-          type="button"
-          disabled={busy}
-          className={
-            'dispatch-upload' + (orders.row_count ? ' has-file' : '') + (dragging ? ' over' : '')
-          }
-          onClick={chooseFile}
-          onDragOver={(event) => {
-            event.preventDefault();
-            if (!busy) setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(event) => {
-            event.preventDefault();
-            setDragging(false);
-            if (!busy) void importOrderFile(event.dataTransfer.files);
-          }}
-        >
-          {orders.row_count ? (
-            <>
-              <b>
-                {orders.filename || (datasets.sample_mode ? '示例发运订单.xlsx' : '已载入订单')}
-              </b>
-              <span>{busy ? '处理中…' : '更换文件'}</span>
-            </>
-          ) : (
-            <>
-              <b>点击导入发运订单明细 (.xlsx / .xls / .csv)</b>
-              <span>支持拖拽上传，导入后核对订单明细</span>
-              <strong>{busy ? '处理中…' : '导入并核对订单明细 →'}</strong>
-            </>
+          {!missingLabels.length && prices?.loaded && prices.blocked_count === prices.row_count && (
+            <div className="notice notice--warn">
+              当前没有可参与测算的报价。
+              {boxes?.loaded && boxes.blocked_count === boxes.row_count ? (
+                <>
+                  请先补齐<Link to="/master-data#geo">箱型规格</Link>中的有效内尺寸。
+                </>
+              ) : (
+                <>
+                  请核对<Link to="/master-data#quotes">报价的关联箱型和线路时效</Link>。
+                </>
+              )}
+            </div>
           )}
-        </button>
-        {orders.row_count > 0 && (
+          {missingLabels.length > 0 && (
+            <div className="notice notice--warn">
+              缺少{missingLabels.join('、')}，请先<Link to="/master-data">补充主数据</Link>
+              再运行模拟。
+            </div>
+          )}
+          <div className="dispatch-row prep-order-heading">
+            <h2>发运订单明细</h2>
+            <DownloadLink href={orderTemplateUrl()} download>
+              <DownloadOutlined aria-hidden /> 下载订单模板
+            </DownloadLink>
+          </div>
+          <input
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            hidden
+            ref={orderFileRef}
+            disabled={busy}
+            onChange={(event) => void importOrderFile(event.target.files)}
+          />
+          <div
+            className={'prep-drop' + (dragging ? ' over' : '')}
+            onDragOver={(event) => {
+              event.preventDefault();
+              if (!busy) setDragging(true);
+            }}
+            onDragLeave={(event) => {
+              if (!(
+                event.relatedTarget instanceof Node &&
+                event.currentTarget.contains(event.relatedTarget)
+              ))
+                setDragging(false);
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              setDragging(false);
+              if (!busy) void importOrderFile(event.dataTransfer.files);
+            }}
+          >
+            <button type="button" disabled={busy} className="prep-upload" onClick={chooseFile}>
+              <OrderSheet loaded={!!orders.row_count} />
+              {orders.row_count ? (
+                <>
+                  <b>
+                    {orders.filename || (datasets.sample_mode ? '示例发运订单.xlsx' : '已载入订单')}
+                  </b>
+                  <span>
+                    已载入 {orders.row_count} 行 / {orders.ticket_count} 票订单
+                  </span>
+                  <span className="prep-replace">
+                    <SwapOutlined aria-hidden /> 更换文件
+                  </span>
+                </>
+              ) : (
+                <>
+                  <b>{dragging ? '松开以导入订单' : '拖放订单文件至此'}</b>
+                  <span>支持 .xlsx、.xls 和 .csv 格式</span>
+                  <strong className="dispatch-next">选择文件并导入</strong>
+                </>
+              )}
+            </button>
+            {orders.row_count > 0 && (
+              <button
+                className="dispatch-next"
+                disabled={busy}
+                onClick={() => navigate('/order-verification')}
+              >
+                核对订单明细 →
+              </button>
+            )}
+            {busy && <LoadingState label={activity} />}
+          </div>
           <div className="dispatch-actions">
-            <b>
-              已载入 {orders.row_count} 行 / {orders.ticket_count} 票订单
-            </b>
-            <button
-              className="dispatch-next"
-              disabled={busy}
-              onClick={() => navigate('/order-verification')}
-            >
-              核对订单明细 →
+            <span>{datasets.sample_mode ? '示例数据 · 退出后恢复原数据' : '没有订单文件？'}</span>
+            <button disabled={busy} onClick={() => void loadSample()}>
+              <ExperimentOutlined aria-hidden />{' '}
+              {datasets.sample_mode ? '重新载入示例' : '载入示例'}
             </button>
+            {datasets.sample_mode && (
+              <button disabled={busy} onClick={() => void loadSample(true)}>
+                退出示例
+              </button>
+            )}
           </div>
-        )}
-        <div className="dispatch-actions">
-          <span>{datasets.sample_mode ? '示例数据 · 退出后恢复原数据' : '没有订单文件？'}</span>
-          <button disabled={busy} onClick={() => void loadSample()}>
-            载入示例
-          </button>
-          {datasets.sample_mode && (
-            <button disabled={busy} onClick={() => void loadSample(true)}>
-              退出示例
-            </button>
-          )}
-        </div>
-      </section>
-      <DispatchSummary
-        key={datasets.workspace_id}
-        data={datasets}
-        supplierCount={suppliers.length}
-      />
+        </section>
+        <DispatchSummary key={datasets.workspace_id} data={datasets} />
+      </div>
     </div>
   );
 }

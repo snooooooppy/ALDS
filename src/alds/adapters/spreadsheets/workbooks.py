@@ -154,7 +154,7 @@ def _summary_rows(cost: dict[str, Any]) -> list[list[Any]]:
         ["指标", "金额（元）", "票数", "计算口径"],
         ["发运范围", "", cost["total"], "本次勾选发运的订单"],
         [
-            "最优方案运输总费用",
+            "当前方案运输总费用",
             _money(cost["current"]),
             cost["covered"],
             "汇总实际执行方案，含人工调整。以下两项差额使用不同参照，不可相加。",

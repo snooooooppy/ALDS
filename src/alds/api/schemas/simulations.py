@@ -10,6 +10,7 @@ from pydantic import Field, PlainSerializer, WithJsonSchema
 
 from alds.api.schemas.common import ApiModel, Identifier, Money
 from alds.api.schemas.orders import DimensionInput
+from alds.domain.packing3d.layers import DEFAULT_ROTATIONS, RotationCode
 
 
 def _unit_price(value: Decimal) -> str:
@@ -51,9 +52,7 @@ class OrderStatus(ApiModel):
 
 
 class ProductRule(ApiModel):
-    rotations: list[Literal["XYZ", "YXZ", "XZY", "YZX", "ZXY", "ZYX"]] = Field(
-        default=["XYZ", "YXZ"], min_length=1
-    )
+    rotations: list[RotationCode] = Field(default=list(DEFAULT_ROTATIONS), min_length=1)
     weight_g: int | None = Field(default=None, gt=0)
     max_above_g: int | None = Field(default=None, ge=0)
     max_layers: int | None = Field(default=None, gt=0)
@@ -106,6 +105,7 @@ class PackingFailure(ApiModel):
 
 
 class SegmentResult(ApiModel):
+    minimum_cost_confirmed: bool | None = None
     packing_failure: PackingFailure | None = None
     max_box_count: int = Field(ge=1)
     termination: str | None = None
@@ -152,6 +152,8 @@ class SupplierProposal(ApiModel):
 
 
 class OrderResult(ApiModel):
+    minimum_cost_confirmed: bool | None = None
+    cost_review_reason: str | None = None
     manual_changes: dict[str, str] = Field(
         default_factory=dict, description="本票人工修改的字段及首次推荐值"
     )

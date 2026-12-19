@@ -178,6 +178,16 @@ def _order_payload(comparison: dict[str, Any], session: SimulationSession) -> di
     oid = str(comparison.get("order_id") or "")
     raw_rows = session.rows_by_order[oid]
     first = raw_rows[0] if raw_rows else {}
+    automatic = comparison.get("selection_source") in ("recommended_auto", "single_scope")
+    confirmed = comparison.get("minimum_cost_confirmed") if automatic else None
+    reasons = []
+    if confirmed is False:
+        for item in comparison.get("cost_review", []):
+            supplier = item["supplier"]
+            label = session.names.get(supplier) or supplier
+            boxes = "、".join(item["boxes"]) or "其他装箱组合"
+            reasons.append(f"{label} 的 {boxes} 仍可能降低运费")
+
     return {
         "order_id": oid,
         "manual_changes": _annotate_changes(session, oid, selected_id, proposals),
@@ -193,6 +203,8 @@ def _order_payload(comparison: dict[str, Any], session: SimulationSession) -> di
         "rows": _order_rows_payload(session, oid),
         "status": _status(comparison, selected),
         "selected_supplier_id": selected_id,
+        "minimum_cost_confirmed": confirmed,
+        "cost_review_reason": "；".join(reasons) or None,
         "selection_source": comparison.get("selection_source") or SELECTABLE_SOURCE,
         "proposals": proposals,
         "current_amount": _money((selected or {}).get("total_amount")),
@@ -281,6 +293,7 @@ def _segment_payload(
     return {
         "packing_failure": line.get("packing_failure"),
         "max_box_count": session.box_limits[line["unit_id"]],
+        "minimum_cost_confirmed": line.get("minimum_cost_confirmed"),
         "termination": line.get("termination"),
         "volume_utilization": str(cargo / usable) if usable and cargo is not None else None,
         "manual_changes": {},

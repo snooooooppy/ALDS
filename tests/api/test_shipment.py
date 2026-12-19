@@ -16,10 +16,10 @@ def test_confirmed_subset_and_archive(client: TestClient) -> None:
         sid = result["simulation_id"]
         ids.append(sid)
         url = "/api/v1/simulations/" + sid
-        assert result["cost_summary"]["current"] == "20048.94"
-        assert result["cost_summary"]["benchmark_mean"] == "21065.10"
-        assert result["cost_summary"]["benchmark_saving"] == "1016.16"
-        assert result["cost_summary"]["pool_difference"] == "1509.06"
+        assert result["cost_summary"]["current"] == "19782.96"
+        assert result["cost_summary"]["benchmark_mean"] == "20784.04"
+        assert result["cost_summary"]["benchmark_saving"] == "1001.08"
+        assert result["cost_summary"]["pool_difference"] == "1489.04"
         order = next(o for o in result["orders"] if o["plan_no"] == "P101")
         oid = order["order_id"]
         recalc = client.post(url + "/orders/" + oid + "/recalculate?revision=0")

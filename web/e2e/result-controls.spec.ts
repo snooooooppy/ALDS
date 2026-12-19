@@ -2,12 +2,41 @@ import { expect, test, type Page } from '@playwright/test';
 import { runSample } from './runSample';
 
 async function sampleResults(page: Page) {
-  await page.goto('/');
+  await page.goto('/data-preparation');
   await page.getByRole('button', { name: '载入示例' }).click();
   await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
   await runSample(page);
   return page.locator('#order-block-0');
 }
+
+test('显示待维护提示时，末票展开后明细对齐且不被底栏遮挡', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.route('**/api/v1/simulations', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), pending_orders: { P151: ['线路待维护'] } },
+    });
+  });
+  await sampleResults(page);
+  await expect(page.getByText(/1 票待维护/)).toBeVisible();
+  await page.locator('.decision-scroll').evaluate((el) => (el.scrollTop = el.scrollHeight));
+  const last = page.locator('#order-block-49');
+  await last.getByRole('button', { name: /展开明细/ }).click();
+  const line = last.locator('.box-detail tbody tr').last();
+  await expect(line).toBeInViewport({ ratio: 1 });
+  const footer = await page.locator('.portal-footer').boundingBox();
+  const bounds = await line.boundingBox();
+  expect(bounds!.y + bounds!.height).toBeLessThan(footer!.y);
+  const centers = await line.locator('td.num b, select, input').evaluateAll((fields) =>
+    fields.map((field) => {
+      const rect = field.getBoundingClientRect();
+      return rect.top + rect.height / 2;
+    }),
+  );
+  expect(centers).toHaveLength(4);
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(2);
+});
 
 test('结果表按整票筛选排序，明细按可见行合并，发运范围保持不变', async ({ page }) => {
   const first = await sampleResults(page);
@@ -375,7 +404,7 @@ test('混合箱型温区保留原组合，另一温区可同时调整箱型与�
 test('两家竞价、市场基准取全库均价，订单明细省去同箱型报价，发运复核与顶栏一致', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto('/data-preparation');
   await page.getByRole('button', { name: '载入示例' }).click();
   const choose = page.getByLabel('选择参选供应商');
   await expect(choose).toContainText('3/3');
@@ -386,9 +415,9 @@ test('两家竞价、市场基准取全库均价，订单明细省去同箱型�
   await runSample(page);
   const costs = page.getByLabel('已勾选订单费用');
   await expect(costs.locator(':scope > div')).toHaveText([
-    '最优方案运输总费用：¥20,048.94',
-    '本轮竞价节省：¥1,509.06',
-    '较市场基准节省：¥1,016.16',
+    '当前方案费用：¥19,782.96',
+    '本轮竞价节省：¥1,489.04',
+    '较市场基准节省：¥1,001.08',
   ]);
   await page.getByLabel('搜索测算结果').fill('P122');
   const row = page.locator('#order-block-0');
@@ -398,10 +427,10 @@ test('两家竞价、市场基准取全库均价，订单明细省去同箱型�
   await expect(row.locator('.order-cost small')).toHaveText('省 ¥17.33');
   await page.getByRole('button', { name: '确认方案并导出报表' }).click();
   const review = page.getByRole('dialog', { name: '确认发运范围' });
-  await expect(review).toContainText('全库有效报价均价合计 ¥21,065.10');
-  await expect(review).toContainText('最低备选价合计 ¥21,558.00');
-  await expect(review).toContainText('¥1,016.16');
-  await expect(review).toContainText('¥1,509.06');
+  await expect(review).toContainText('全库有效报价均价合计 ¥20,784.04');
+  await expect(review).toContainText('最低备选价合计 ¥21,272.00');
+  await expect(review).toContainText('¥1,001.08');
+  await expect(review).toContainText('¥1,489.04');
 });
 
 test('十件货物自动使用十箱，可手动改成五箱并重新指定十箱', async ({ page, request }) => {

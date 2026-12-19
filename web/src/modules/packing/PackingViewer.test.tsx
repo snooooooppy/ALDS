@@ -8,7 +8,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function inspect(weighted: boolean) {
+function inspect(weighted: boolean, placements?: Item[]) {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   const flat = [0, 20, 40].map<Item>((x, i) => ({
     instance_id: String(i + 1),
@@ -60,7 +60,13 @@ function inspect(weighted: boolean) {
       },
     },
   };
-  render(<Inspection rows={[]} originals={[bin]} box={0} setBox={() => {}} />);
+  if (placements) {
+    bin.placements = placements;
+    delete bin.layouts;
+    bin.inner_size_mm = [297, 297, 280];
+    bin.metrics.packed_count = placements.length;
+  }
+  render(<Inspection rows={[]} original={bin} box={0} total={1} />);
 }
 
 it('旧箱体数据不再将同款同向列为硬性校验，仍显示允许方向校验', () => {
@@ -89,4 +95,60 @@ it.each([
   expect(within(chosen).getAllByRole('cell')[1]).toHaveTextContent('2');
   expect(within(chosen).getByText('10')).toBeVisible();
   expect(within(chosen).getByText('8.3')).toBeVisible();
+});
+
+it('薄片和瓶装商品分别显示冻结的原始和摆放尺寸，筛选无结果时不显示其他商品', () => {
+  inspect(false, [
+    {
+      instance_id: '1',
+      sap_code: 'IM03-IBI128001',
+      rotation: 'YXZ',
+      oriented_size_mm: [135, 173, 10],
+      position_mm: [0, 0, 0],
+      supported_by: ['FLOOR'],
+      step: 1,
+    },
+    {
+      instance_id: '19-20',
+      sap_code: 'CN04-IBI128004',
+      rotation: 'ZXY',
+      oriented_size_mm: [66, 35, 35],
+      position_mm: [210, 198, 0],
+      supported_by: ['FLOOR'],
+      step: 2,
+    },
+    {
+      instance_id: '19-21',
+      sap_code: 'CN04-IBI128004',
+      rotation: 'ZXY',
+      oriented_size_mm: [66, 35, 35],
+      position_mm: [210, 198, 35],
+      supported_by: ['19-20'],
+      step: 3,
+    },
+  ]);
+  const title = screen.getByText('货物与逐件清单');
+  fireEvent.click(title);
+  const panel = title.closest('details')!;
+  expect(panel).toHaveTextContent('原始尺寸 35 × 35 × 66 mm');
+  expect(panel).toHaveTextContent('摆放尺寸 66 × 35 × 35 mm');
+  fireEvent.change(screen.getByLabelText('高亮 SAP'), { target: { value: 'IM03-IBI128001' } });
+  expect(panel.querySelector('strong')).toHaveTextContent('IM03-IBI128001');
+  expect(panel).toHaveTextContent('原始尺寸 173 × 135 × 10 mm');
+  fireEvent.click(screen.getByLabelText('仅显示选中 SAP'));
+  fireEvent.click(screen.getByText('逐件清单'));
+  expect(within(panel).getAllByRole('button')).toHaveLength(1);
+  const rects = document.querySelectorAll('.pv-flat svg rect');
+  expect(rects).toHaveLength(2);
+  fireEvent.click(rects[1]);
+  expect(panel).toHaveTextContent('选中货物 · 1');
+  expect(within(panel).getByRole('button', { pressed: true })).toHaveTextContent('IM03-IBI128001');
+  fireEvent.change(screen.getByLabelText('分层'), { target: { value: '35' } });
+  expect(panel).toHaveTextContent('没有符合筛选条件的货物');
+  expect(panel.querySelector('strong')).toBeNull();
+  fireEvent.change(screen.getByLabelText('分层'), { target: { value: '' } });
+  fireEvent.click(screen.getByLabelText('空箱'));
+  expect(within(panel).queryByRole('button')).toBeNull();
+  fireEvent.click(screen.getByLabelText('下一步'));
+  expect(panel.querySelector('strong')).toHaveTextContent('IM03-IBI128001');
 });

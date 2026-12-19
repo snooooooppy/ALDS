@@ -1,6 +1,6 @@
 import type { BoxOption } from '@/modules/datasets/center';
 import { Form, Button, Checkbox, AutoComplete, InputNumber, Select } from 'antd';
-import { rotations } from './packingRules';
+import { defaultRotations, rotations } from './packingRules';
 const options = (items: string[]) => items.map((value) => ({ value, label: value }));
 function numeric(i: number, key: string, label: string, min = 0) {
   return (
@@ -38,7 +38,7 @@ export function PackingRulesForm({
   return (
     <div className="body">
       <p>保存后对所有新测算生效。最大层位按产品设置，留空时不额外限制层数。</p>
-      <p>XYZ 和 YXZ 保持直立。仅在包装允许侧放时勾选其他方向。</p>
+      <p>默认允许水平摆放（XYZ、YXZ）和侧放（XZY、ZXY）。仅在允许竖放时勾选 YZX、ZYX。</p>
       <Form.List name="products">
         {(fields, { add, remove }) => (
           <>
@@ -73,7 +73,7 @@ export function PackingRulesForm({
               onClick={() =>
                 add({
                   sap: undefined,
-                  directions: ['XYZ', 'YXZ'],
+                  directions: [...defaultRotations],
                   weight: '',
                   above: '',
                   layers: '',

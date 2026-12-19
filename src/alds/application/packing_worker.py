@@ -8,6 +8,7 @@ import zlib
 from collections import Counter, OrderedDict, deque
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from itertools import batched
 from multiprocessing.connection import Connection
 from threading import Event, Lock
@@ -15,7 +16,7 @@ from time import monotonic
 from typing import Any
 
 from alds.adapters.solvers.packvium_adapter import pack_variants
-from alds.application.packing_service import failure, solve
+from alds.application.packing_service import failure, minimum_cost_confirmed, solve
 from alds.config.constants import PACKING_CACHE_ENTRIES, PACKING_CACHE_PLACEMENTS
 from alds.domain.packing3d.geometry import Row
 from alds.domain.packing3d.layouts import preview_layouts
@@ -39,11 +40,11 @@ def _loop(pipe: Connection) -> None:
                     req["supplier"],
                     req["rules"],
                     seconds,
-                    pack_variants,
+                    partial(pack_variants, stage=req.get("stage", 0)),
                 )
                 # Compatibility names may point at the same in-memory layout.
                 layouts = {id(layout): layout for layout in detail["layouts"].values()}
-                result = dict(status="FEASIBLE", bins=list(layouts.values()), detail=detail)
+                result: Row = dict(status="FEASIBLE", bins=list(layouts.values()), detail=detail)
             else:
                 if summary_only:
                     # The process owns this request. Use portable row indices for cached layouts.
@@ -51,6 +52,8 @@ def _loop(pipe: Connection) -> None:
                         item["line"] = str(index)
                 result = solve(req, seconds)
                 if summary_only and result["status"] == "FEASIBLE":
+                    if req.get("max_containers") and all("cost_minor" in b for b in req["bins"]):
+                        result["minimum_cost_confirmed"] = minimum_cost_confirmed(req, result)
                     bins = result.pop("bins")
                     counts = Counter(b["box_type"] for b in bins)
                     result["counts"] = tuple(sorted(counts.items()))
@@ -125,7 +128,15 @@ class Worker:
             if summary_only
             else hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest()
         )
-        with self.lock:
+        deadline = req.get("search_deadline")
+        wait = -1.0 if deadline is None else max(0.0, deadline - monotonic())
+        if not self.lock.acquire(timeout=wait):
+            return failure("UNKNOWN", "追加测算时间已用完")
+        try:
+            if deadline is not None:
+                seconds = min(seconds, deadline - monotonic())
+                if seconds <= 0:
+                    return failure("UNKNOWN", "追加测算时间已用完")
             if self.closed.is_set() or (cancel and cancel.is_set()):
                 return failure("UNKNOWN", "任务已取消")
             if key in self.cache:
@@ -136,10 +147,12 @@ class Worker:
                     self._start()
                 except (OSError, RuntimeError):
                     return failure("ENGINE_ERROR", "无法启动计算进程")
-            end = monotonic() + seconds + 1
+            end = min(monotonic() + seconds + 1, deadline or float("inf"))
             try:
                 self.pipe.send((req, seconds, summary_only))
-                while not self.pipe.poll(0.05):
+                while not self.pipe.poll(
+                    0.05 if deadline is None else min(0.05, max(0.0, end - monotonic()))
+                ):
                     if self.closed.is_set() or (cancel and cancel.is_set()):
                         self._stop()
                         return failure("UNKNOWN", "任务已取消")
@@ -153,6 +166,8 @@ class Worker:
             if not summary_only and result["status"] == "FEASIBLE":
                 self._remember(key, result)
             return result
+        finally:
+            self.lock.release()
 
 
 def _selection_key(req: Row) -> str:

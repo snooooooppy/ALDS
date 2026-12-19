@@ -1,4 +1,5 @@
 import type { CostSummary } from '@/services/api';
+import { PackingLoader } from '@/shared/components/AsyncState';
 import { comparisons, money } from './selectors';
 
 export function CostStrip({
@@ -13,7 +14,8 @@ export function CostStrip({
   return (
     <div className="cost-strip" aria-busy={loading} aria-label="已勾选订单费用">
       <div title="按已勾选订单的当前方案汇总，包含人工调整。">
-        当前最优方案：<b>{total}</b>
+        当前方案费用：
+        <b>{loading ? <PackingLoader className="cost-progress" label="正在汇总" /> : total}</b>
       </div>
       {comparisons(cost).map((m) => (
         <div

@@ -1,8 +1,10 @@
-import { useRef, useEffect } from 'react';
+import { useRef, useEffect, useState } from 'react';
 import { reportUrl, type Shipment, type OrderResult } from '@/services/api';
 import { ReferenceTotals } from '@/modules/simulation-results/QuoteComparison';
 import { money } from '@/modules/simulation-results/selectors';
 import { warehouse } from '@/config/warehouse';
+import { PackingLoader } from '@/shared/components/AsyncState';
+import { DownloadLink } from '@/shared/components/DownloadLink';
 
 type Review = {
   excluded: OrderResult[];
@@ -24,6 +26,7 @@ export function ExportDialog({
   review?: Review;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const [downloadError, setDownloadError] = useState('');
   useEffect(() => {
     const node = ref.current!;
     node.showModal();
@@ -115,10 +118,15 @@ export function ExportDialog({
           </button>
           <button
             disabled={review.disabled || review.busy}
+            aria-busy={review.busy}
             className="portal-btn primary"
             onClick={review.confirm}
           >
-            {review.busy ? '正在锁定…' : '锁定 ' + batch.order_ids.length + ' 票并生成报表'}
+            {review.busy ? (
+              <PackingLoader label="正在锁定方案…" />
+            ) : (
+              '锁定 ' + batch.order_ids.length + ' 票并生成报表'
+            )}
           </button>
         </div>
       ) : (
@@ -126,27 +134,32 @@ export function ExportDialog({
           <article>
             <b>1. 模拟与比价结果.xlsx</b>
             <p>包含全批待维护记录，以及确认发运范围内的比价明细和成本汇总。</p>
-            <a
+            <DownloadLink
               download
               href={reportUrl(batch.simulation_id, 'simulation')}
+              onClick={() => setDownloadError('')}
+              onDownloadError={setDownloadError}
               className="portal-btn dark"
             >
               下载模拟结果 Excel
-            </a>
+            </DownloadLink>
           </article>
           <article>
             <b>2. 供应商发运预约单.xlsx</b>
             <p>按订单列出药品明细、各温区箱型、箱数、单箱金额和整票金额。</p>
-            <a
+            <DownloadLink
               download
               href={reportUrl(batch.simulation_id, 'appointment')}
+              onClick={() => setDownloadError('')}
+              onDownloadError={setDownloadError}
               className="portal-btn primary"
             >
               下载预约单 Excel
-            </a>
+            </DownloadLink>
           </article>
         </div>
       )}
+      {downloadError && <p role="alert">{downloadError}</p>}
     </dialog>
   );
 }

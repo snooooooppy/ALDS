@@ -13,6 +13,18 @@ from alds.shared.errors import AppError
 Row = dict[str, Any]
 
 
+class _PreviewCancel(Event):
+    """The preview stops on either request disconnect or whole-job cancellation."""
+
+    def __init__(self, job: Event, disconnected: Event) -> None:
+        super().__init__()
+        self.job = job
+        self.disconnected = disconnected
+
+    def is_set(self) -> bool:
+        return self.job.is_set() or self.disconnected.is_set()
+
+
 class PackingJobs:
     def __init__(self) -> None:
         self.queue = ThreadPoolExecutor(max_workers=1)
@@ -41,7 +53,7 @@ class PackingJobs:
                 key = next((k for k, j in self.jobs.items() if j["status"] != "RUNNING"), None)
                 if not key:
                     raise AppError("BUSY", "预览任务已满", 429)
-                del self.jobs[key]
+                self.jobs.pop(key)["cancel"].set()
             jid = uuid4().hex
             job: Row = dict(
                 job_id=jid,
@@ -153,7 +165,20 @@ class PackingJobs:
             for plan in self.get(jid)["plans"]
         ]
 
-    def bin_detail(self, jid: str, plan_id: str, bin_id: str) -> Row:
+    def original_bins(self, jid: str, plan_id: str) -> list[Row]:
+        """Read the verified bill without waiting for any solver or alternatives."""
+        job = self.get(jid)
+        for plan in job["plans"]:
+            if plan["plan_id"] == plan_id:
+                return [
+                    dict(box, revision=job["revision"], schema_version="1.1")
+                    for box in plan["bins"]
+                ]
+        raise AppError("PLAN_NOT_FOUND", "方案不存在", 404)
+
+    def bin_detail(
+        self, jid: str, plan_id: str, bin_id: str, stage: int = 0, disconnected: Event | None = None
+    ) -> Row:
         job = self.get(jid)
         for plan in job["plans"]:
             if plan["plan_id"] != plan_id:
@@ -163,13 +188,16 @@ class PackingJobs:
                     ctx = job["session"].context
                     request = dict(
                         preview_bin=box,
+                        stage=stage,
                         supplier=plan["supplier"],
                         rules=ctx["rules"],
                         revision=job["revision"],
                         deep=job["deep"],
                         order_id=job["oid"],
                     )
-                    result = ctx["worker"].run(request, 30 if job["deep"] else 2, job["cancel"])
+                    seconds = 30 if job["deep"] else (2, 6, 22)[stage]
+                    cancel = _PreviewCancel(job["cancel"], disconnected or Event())
+                    result = ctx["worker"].run(request, seconds, cancel)
                     self.get(jid)
                     return {
                         **box,

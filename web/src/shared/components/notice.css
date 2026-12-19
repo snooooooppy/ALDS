@@ -1,0 +1,37 @@
+.review-notice.warn .review-summary {
+  padding-right: 32px;
+}
+.notice.pending-notice {
+  position: relative;
+  margin-bottom: 0;
+}
+.pending-notice > strong {
+  display: block;
+  padding-right: 32px;
+}
+.notice-close {
+  position: absolute;
+  right: -4px;
+  top: -1px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font:
+    20px/26px system-ui,
+    sans-serif;
+}
+.pending-notice > .notice-close {
+  top: 6px;
+  right: 10px;
+}
+.notice-close:hover {
+  background: #91451412;
+}
+.portal-page .plain.notice-reopen {
+  color: #914514;
+  white-space: nowrap;
+}

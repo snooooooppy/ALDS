@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
-import { boxProps, show, type Props } from './sceneModel';
+import { LoadingState } from '@/shared/components/AsyncState';
+import { belowCut, show, type Props } from './sceneModel';
 export type { Bin, Item } from './sceneModel';
 let webGL: boolean | undefined;
 function hasWebGL() {
@@ -16,53 +17,37 @@ const WebGLScene = lazy(() => import('./WebGLScene').catch(() => ({ default: Fla
 export default function Scene(p: Props) {
   if (!hasWebGL()) return <FlatScene {...p} />;
   return (
-    <Suspense fallback={<p className="pv-message">加载三维视图…</p>}>
+    <Suspense fallback={<LoadingState label="正在加载三维视图…" />}>
       <WebGLScene {...p} />
     </Suspense>
   );
 }
 function FlatScene(p: Props) {
-  const gap = Math.max(...p.bins.flatMap((b) => b.inner_size_mm)) * 0.18;
-  const width = p.bins.reduce((sum, b) => sum + b.inner_size_mm[0] + gap, 0) - gap;
-  const depth = Math.max(...p.bins.map((b) => b.inner_size_mm[1]));
-  let left = 0;
+  const { bin } = p;
+  const [l, w] = bin.inner_size_mm;
+  const gap = Math.max(l, w) * 0.1;
   return (
     <div className="pv-flat">
       <p>三维渲染不可用 · 分层俯视图</p>
-      <svg viewBox={[-gap / 2, -gap, width + gap, depth + gap * 1.5].join(' ')}>
-        {p.bins.map((bin, index) => {
-          const [l, w, h] = bin.inner_size_mm;
-          const b = boxProps(p, index, bin);
-          const x = left;
-          left += l + gap;
-          return (
-            <g key={bin.bin_id} transform={`translate(${x} ${(depth - w) / 2})`}>
-              <text x={l / 2} y={-gap / 4} fontSize={gap / 4} textAnchor="middle">
-                第 {index + 1} 箱 · {bin.box_type}
-              </text>
-              <rect width={l} height={w} stroke="#74d5ff" fill={p.walls ? '#e5edf4' : 'none'} />
-              {bin.placements
-                .slice(0, b.step)
-                .filter((i) => show(i, b) && i.position_mm[2] < (h * p.cut) / 100)
-                .map((i) => (
-                  <rect
-                    key={i.instance_id}
-                    onClick={() => b.pick(i.instance_id)}
-                    x={i.position_mm[0]}
-                    y={w - i.position_mm[1] - i.oriented_size_mm[1]}
-                    width={i.oriented_size_mm[0]}
-                    height={i.oriented_size_mm[1]}
-                    fill={
-                      i.instance_id === b.selected
-                        ? 'orange'
-                        : (p.colors.get(i.sap_code) ?? '#15bee8')
-                    }
-                    stroke="white"
-                  />
-                ))}
-            </g>
-          );
-        })}
+      <svg viewBox={[-gap, -gap, l + 2 * gap, w + 2 * gap].join(' ')}>
+        <rect width={l} height={w} stroke="#74d5ff" fill={p.walls ? '#e5edf4' : 'none'} />
+        {bin.placements
+          .slice(0, p.step)
+          .filter((i) => show(i, p) && belowCut(i, bin, p.cut))
+          .map((i) => (
+            <rect
+              key={i.instance_id}
+              onClick={() => p.pick(i.instance_id)}
+              x={i.position_mm[0]}
+              y={w - i.position_mm[1] - i.oriented_size_mm[1]}
+              width={i.oriented_size_mm[0]}
+              height={i.oriented_size_mm[1]}
+              fill={
+                i.instance_id === p.selected ? 'orange' : (p.colors.get(i.sap_code) ?? '#15bee8')
+              }
+              stroke="white"
+            />
+          ))}
       </svg>
     </div>
   );

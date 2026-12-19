@@ -1,6 +1,7 @@
 """Verified, preview-only alternatives for the contents of a fixed billable bin."""
 
 from collections import Counter, defaultdict
+from itertools import pairwise
 from math import hypot, prod
 from time import monotonic
 from typing import Protocol
@@ -10,11 +11,13 @@ from alds.domain.packing3d.geometry import (
     Size,
     load_ok,
     mass_center,
+    oriented,
     placement_profile,
     validate,
     within_offset,
 )
-from alds.domain.packing3d.layers import UPRIGHT, groups, regions
+from alds.domain.packing3d.layers import DEFAULT_ROTATIONS, groups, regions
+from alds.domain.packing3d.stability import lateral_metrics, search_depth, stability_rank
 
 MAX_LAYOUTS = 10
 LayoutSignature = tuple[tuple[str, Size, int, int, int], ...]
@@ -89,6 +92,9 @@ def _measure(
         )
     return dict(
         **profile.metrics_mm(),
+        **lateral_metrics(box, rows),
+        layer_inset=sum(max(0, a["coverage"] - b["coverage"]) for a, b in pairwise(layers)),
+        rotation_changes=sum(a["rotation"] != b["rotation"] for a, b in pairwise(rows)),
         floor_count=layers[0]["count"],
         floor_ratio=layers[0]["coverage"],
         offset_mm=hypot(center[0] - box[0] / 2, center[1] - box[1] / 2) / 100,
@@ -132,7 +138,7 @@ def preview_layouts(
                 size=tuple(dims[rot.index(axis)] for axis in "XYZ"),
                 qty=1,
                 sap_code=item["sap_code"],
-                **{"rotations": UPRIGHT, **spec},
+                **{"rotations": DEFAULT_ROTATIONS, **spec},
             )
         )
         original.append(dict(type=i, pos=_grid(item["position_mm"]), rotation=rot, size=dims))
@@ -158,6 +164,19 @@ def preview_layouts(
     # Keep Packvium's seeded starts independent of the original loading order.
     grouped = sorted(groups(specs), key=lambda group: specs[group[0]]["sap_code"])
     types = [dict(specs[g[0]], qty=len(g)) for g in grouped]
+    volume = sum(prod(i["size"]) * i["qty"] for i in types)
+    utilization = volume / prod(box)
+    turns = [{oriented(i["size"], r) for r in i["rotations"]} for i in types]
+    lower = max(volume / prod(box[:2]), max(min(d[2] for d in choices) for choices in turns)) / 100
+    complex_load = len(types) > 1 or any(len(choices) > 1 for choices in turns)
+
+    def describe(metrics: Row) -> None:
+        detail["preview_rank"] = stability_rank(metrics, utilization)
+        detail["search_depth"] = (
+            search_depth(metrics, utilization, lower, complex_load) if len(items) > 1 else 0
+        )
+
+    describe(billed)
     remaining = deadline - monotonic()
     if search is None or remaining <= 0:
         return detail
@@ -181,8 +200,7 @@ def preview_layouts(
     def allowed(rows: list[Row]) -> bool:
         return limit is None or within_offset(box, rows, masses, limit)
 
-    # Preserve the verified bill, then the order in which Packvium supplied
-    # alternatives. Stack metrics are descriptive, never placement objectives.
+    # Keep stable variant IDs for older clients. Rank independently of the bill.
     layouts: dict[str, Row] = {}
     seen: set[LayoutSignature] = set()
     if valid(original) and allowed(original):
@@ -220,11 +238,21 @@ def preview_layouts(
             metrics=_measure(box, rows, specs, masses, weighted),
             layout_source="packvium",
         )
-        if len(layouts) >= MAX_LAYOUTS:
+        if monotonic() >= deadline:
             break
     if verified:
         # Older 1.1 clients still read these aliases. They add no extra choices.
+        alternatives = sorted(
+            list(layouts)[1:], key=lambda k: stability_rank(layouts[k]["metrics"], utilization)
+        )
+        keep = {"variant_1", *alternatives[: MAX_LAYOUTS - 1]}
+        layouts = {
+            f"variant_{i}": layout
+            for i, layout in enumerate((v for k, v in layouts.items() if k in keep), 1)
+        }
+        recommended = min(layouts, key=lambda k: stability_rank(layouts[k]["metrics"], utilization))
+        describe(layouts[recommended]["metrics"])
         first = layouts["variant_1"]
         layouts.update(compact=first, balanced=first, layered=first, floor=first)
-        detail.update(layouts=layouts, recommended_mode="variant_1")
+        detail.update(layouts=layouts, recommended_mode=recommended)
     return detail

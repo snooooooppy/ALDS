@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from io import BytesIO
+from threading import Event
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response, StreamingResponse
 
 from alds.api.dependencies import get_simulation_service
@@ -171,14 +174,40 @@ def job_plans(
     return service.jobs.plans(job_id)
 
 
+@router.get(
+    "/packing-jobs/{job_id}/plans/{plan_id}/original", response_model=list[PackingBinDetail]
+)
+def job_original(
+    job_id: str, plan_id: str, service: SimulationService = Depends(get_simulation_service)
+) -> list[dict[str, Any]]:
+    return service.jobs.original_bins(job_id, plan_id)
+
+
 @router.get("/packing-jobs/{job_id}/plans/{plan_id}/bins/{bin_id}", response_model=PackingBinDetail)
-def job_bin(
+async def job_bin(
+    request: Request,
     job_id: str,
     plan_id: str,
     bin_id: str,
+    stage: int = Query(0, ge=0, le=2),
     service: SimulationService = Depends(get_simulation_service),
 ) -> dict[str, Any]:
-    return service.jobs.bin_detail(job_id, plan_id, bin_id)
+    disconnected = Event()
+
+    async def watch_connection() -> None:
+        while not await request.is_disconnected():
+            await asyncio.sleep(0.1)
+        disconnected.set()
+
+    watcher = asyncio.create_task(watch_connection())
+    try:
+        return await run_in_threadpool(
+            service.jobs.bin_detail, job_id, plan_id, bin_id, stage, disconnected
+        )
+    finally:
+        disconnected.set()
+        watcher.cancel()
+        await asyncio.gather(watcher, return_exceptions=True)
 
 
 @router.post("/simulations/{simulation_id}/shipment")

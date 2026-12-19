@@ -1284,6 +1284,10 @@
       },
       "LayoutMetrics": {
         "properties": {
+          "adjacent_step_mm": {
+            "title": "Adjacent Step Mm",
+            "type": "number"
+          },
           "center_height_mm": {
             "title": "Center Height Mm",
             "type": "number"
@@ -1325,9 +1329,21 @@
             "title": "Height Mm",
             "type": "number"
           },
+          "isolated_upper_count": {
+            "title": "Isolated Upper Count",
+            "type": "integer"
+          },
+          "lateral_clearance_mm": {
+            "title": "Lateral Clearance Mm",
+            "type": "number"
+          },
           "layer_count": {
             "title": "Layer Count",
             "type": "integer"
+          },
+          "layer_inset": {
+            "title": "Layer Inset",
+            "type": "number"
           },
           "layers": {
             "items": {
@@ -1342,6 +1358,14 @@
           },
           "offset_mm": {
             "title": "Offset Mm",
+            "type": "number"
+          },
+          "rotation_changes": {
+            "title": "Rotation Changes",
+            "type": "integer"
+          },
+          "side_contact_ratio": {
+            "title": "Side Contact Ratio",
             "type": "number"
           },
           "uneven_heights": {
@@ -1697,6 +1721,18 @@
             "title": "Center Id",
             "type": "string"
           },
+          "cost_review_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cost Review Reason"
+          },
           "current_amount": {
             "anyOf": [
               {
@@ -1741,6 +1777,18 @@
             "description": "本票人工修改的字段及首次推荐值",
             "title": "Manual Changes",
             "type": "object"
+          },
+          "minimum_cost_confirmed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Minimum Cost Confirmed"
           },
           "order_id": {
             "maxLength": 128,
@@ -2171,6 +2219,13 @@
             "title": "Placements",
             "type": "array"
           },
+          "preview_rank": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Preview Rank",
+            "type": "array"
+          },
           "recommended_mode": {
             "title": "Recommended Mode",
             "type": "string"
@@ -2182,6 +2237,10 @@
           "schema_version": {
             "title": "Schema Version",
             "type": "string"
+          },
+          "search_depth": {
+            "title": "Search Depth",
+            "type": "integer"
           },
           "sequence_mode": {
             "title": "Sequence Mode",
@@ -2424,6 +2483,10 @@
       },
       "PackingMetrics": {
         "properties": {
+          "adjacent_step_mm": {
+            "title": "Adjacent Step Mm",
+            "type": "number"
+          },
           "center_height_mm": {
             "title": "Center Height Mm",
             "type": "number"
@@ -2473,9 +2536,21 @@
             "title": "Height Mm",
             "type": "number"
           },
+          "isolated_upper_count": {
+            "title": "Isolated Upper Count",
+            "type": "integer"
+          },
+          "lateral_clearance_mm": {
+            "title": "Lateral Clearance Mm",
+            "type": "number"
+          },
           "layer_count": {
             "title": "Layer Count",
             "type": "integer"
+          },
+          "layer_inset": {
+            "title": "Layer Inset",
+            "type": "number"
           },
           "layers": {
             "items": {
@@ -2503,6 +2578,14 @@
           "packed_weight_g": {
             "title": "Packed Weight G",
             "type": "integer"
+          },
+          "rotation_changes": {
+            "title": "Rotation Changes",
+            "type": "integer"
+          },
+          "side_contact_ratio": {
+            "title": "Side Contact Ratio",
+            "type": "number"
           },
           "uneven_heights": {
             "title": "Uneven Heights",
@@ -2728,15 +2811,17 @@
           "rotations": {
             "default": [
               "XYZ",
-              "YXZ"
+              "YXZ",
+              "XZY",
+              "ZXY"
             ],
             "items": {
               "enum": [
                 "XYZ",
                 "YXZ",
                 "XZY",
-                "YZX",
                 "ZXY",
+                "YZX",
                 "ZYX"
               ],
               "type": "string"
@@ -2981,6 +3066,18 @@
             "minimum": 1,
             "title": "Max Box Count",
             "type": "integer"
+          },
+          "minimum_cost_confirmed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Minimum Cost Confirmed"
           },
           "note": {
             "anyOf": [
@@ -4814,6 +4911,18 @@
               "title": "Bin Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "stage",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2,
+              "minimum": 0,
+              "title": "Stage",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -4839,6 +4948,61 @@
           }
         },
         "summary": "Job Bin",
+        "tags": [
+          "simulations"
+        ]
+      }
+    },
+    "/api/v1/packing-jobs/{job_id}/plans/{plan_id}/original": {
+      "get": {
+        "operationId": "job_original_api_v1_packing_jobs__job_id__plans__plan_id__original_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PackingBinDetail"
+                  },
+                  "title": "Response Job Original Api V1 Packing Jobs  Job Id  Plans  Plan Id  Original Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Job Original",
         "tags": [
           "simulations"
         ]

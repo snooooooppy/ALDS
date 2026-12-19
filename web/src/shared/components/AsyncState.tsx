@@ -1,4 +1,19 @@
-import { Button, Spin, Empty } from 'antd';
+import { Button, Empty } from 'antd';
+
+export function PackingLoader({ label, className = '' }: { label?: string; className?: string }) {
+  return (
+    <span
+      className={`packing-loader ${className}`}
+      role="status"
+      aria-label={label ? undefined : '加载中'}
+    >
+      <svg aria-hidden="true" width="22" height="22">
+        <use href="#packing-box" />
+      </svg>
+      {label}
+    </span>
+  );
+}
 type EmptyStateProps = {
   title?: string;
   description?: string;
@@ -15,10 +30,8 @@ export function EmptyState({ title = '暂无数据', description }: EmptyStatePr
 
 export function LoadingState({ label = '加载中…' }: { label?: string }) {
   return (
-    <div className="async-state async-state--loading" aria-busy="true">
-      <div className="async-state__title">
-        <Spin size="small" /> {label}
-      </div>
+    <div className="packing-loading" aria-busy="true">
+      <PackingLoader label={label} />
     </div>
   );
 }

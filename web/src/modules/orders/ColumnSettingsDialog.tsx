@@ -2,14 +2,21 @@ import { useState } from 'react';
 import { ORDER_COLUMNS } from '@/config/orderColumns';
 import { defaultHidden, labels } from './review';
 import { Modal } from '@/shared/components/Modal';
+import { PackingLoader } from '@/shared/components/AsyncState';
 
 type ColumnSettingsDialogProps = {
   hidden: string[];
+  saving: boolean;
   onClose: () => void;
   onSave: (hidden: string[]) => void;
 };
 
-export function ColumnSettingsDialog({ hidden, onClose, onSave }: ColumnSettingsDialogProps) {
+export function ColumnSettingsDialog({
+  hidden,
+  saving,
+  onClose,
+  onSave,
+}: ColumnSettingsDialogProps) {
   const [search, find] = useState('');
   function preset(extra: string[]) {
     setCurrent(new Set(defaultHidden.filter((k) => !extra.includes(k))));
@@ -36,20 +43,23 @@ export function ColumnSettingsDialog({ hidden, onClose, onSave }: ColumnSettings
   return (
     <Modal
       title="列显隐设置"
-      onClose={onClose}
+      onClose={() => {
+        if (!saving) onClose();
+      }}
       footer={
         <button
           type="button"
-          className="btn primary"
-          disabled={current.size >= ORDER_COLUMNS.length}
+          className="btn primary order-action"
+          disabled={saving || current.size >= ORDER_COLUMNS.length}
+          aria-busy={saving}
           onClick={() => onSave(Array.from(current))}
         >
-          应用并记住
+          {saving ? <PackingLoader label="正在保存…" /> : '应用并记住'}
         </button>
       }
     >
       <p className="hint">应用后将列设置保存在本机。隐藏只影响网页展示，导出仍包含全部 35 列。</p>
-      <div className="field-presets">
+      <div className="field-presets" inert={saving}>
         <input
           type="search"
           className="compact-search"
@@ -103,7 +113,7 @@ export function ColumnSettingsDialog({ hidden, onClose, onSave }: ColumnSettings
           已选 {ORDER_COLUMNS.length - current.size} / {ORDER_COLUMNS.length} 列
         </span>
       </div>
-      <div className="colvis">
+      <div className="colvis" inert={saving}>
         {!matches.length && <p>未找到匹配字段</p>}
         {matches.map((column) => (
           <label key={column.key}>

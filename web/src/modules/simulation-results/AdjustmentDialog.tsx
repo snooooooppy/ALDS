@@ -9,6 +9,7 @@ import {
 import { useHeaderFilters } from '@/shared/components/TableFilters';
 import { boxLabel, canRecheck, changeMarker, failureMessage, validBoxCount } from './selectors';
 import { Modal } from '@/shared/components/Modal';
+import { PackingLoader } from '@/shared/components/AsyncState';
 
 type Row = {
   unitId: string;
@@ -55,7 +56,8 @@ export function AdjustmentDialog({
   const [rows, setRows] = useState<Row[]>(() => rowsFor(order, supplier));
   const [editing, setEditing] = useState<Row | null>(null);
   const [preview, setPreview] = useState<AdjustmentResult | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [activity, setActivity] = useState('');
+  const busy = !!activity;
   const [error, setError] = useState('');
 
   const currentOrder = preview?.order ?? order;
@@ -121,7 +123,7 @@ export function AdjustmentDialog({
         return;
       }
     }
-    setBusy(true);
+    setActivity(saved ? '正在保存调整' : '正在测算调整方案');
     setError('');
     try {
       const body = {
@@ -143,7 +145,7 @@ export function AdjustmentDialog({
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
-      setBusy(false);
+      setActivity('');
     }
   };
 
@@ -152,7 +154,8 @@ export function AdjustmentDialog({
       title={`调整订单 ${order.order_id}`}
       onClose={onClose}
       footer={
-        <>
+        <div className="adjustment-actions">
+          {busy && <PackingLoader className="adjustment-progress" label={activity} />}
           <button
             type="button"
             className="btn sm"
@@ -169,7 +172,7 @@ export function AdjustmentDialog({
           >
             保存
           </button>
-        </>
+        </div>
       }
     >
       {reviewing && available.length > 0 && (

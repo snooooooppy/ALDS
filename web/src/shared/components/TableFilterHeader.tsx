@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Dropdown } from 'antd';
+import { CaretDownFilled, CaretUpFilled, FilterFilled } from '@ant-design/icons';
 import './tableFilters.css';
 
 type Props = {
@@ -51,10 +52,10 @@ export function TableFilterHeader({
         onClick={onSort}
       >
         <span>{label}</span>
-        <svg aria-hidden="true" width="12" height="15" viewBox="0 0 12 15">
-          <path d="M1 6.4L6 1l5 5.4Z" className={direction === 'ascend' ? 'tf-on' : ''} />
-          <path d="M1 8.6L6 14l5-5.4Z" className={direction === 'descend' ? 'tf-on' : ''} />
-        </svg>
+        <span className="tf-carets" aria-hidden="true">
+          <CaretUpFilled className={direction === 'ascend' ? 'tf-on' : ''} />
+          <CaretDownFilled className={direction === 'descend' ? 'tf-on' : ''} />
+        </span>
       </button>
       <Dropdown
         trigger={['click']}
@@ -147,9 +148,7 @@ export function TableFilterHeader({
           className="tf-filter ant-table-filter-trigger"
           title={selected.length ? '已选 ' + selected.length + ' 项' : '筛选'}
         >
-          <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16">
-            <path d="M1 2H15L10 8V14L6 12V8Z" />
-          </svg>
+          <FilterFilled aria-hidden />
         </button>
       </Dropdown>
     </span>

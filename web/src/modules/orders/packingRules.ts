@@ -1,5 +1,6 @@
 import type { CalculationSettings, SimulationParameters } from '@/services/api';
-export const rotations = ['XYZ', 'YXZ', 'XZY', 'YZX', 'ZXY', 'ZYX'] as const;
+export const defaultRotations = ['XYZ', 'YXZ', 'XZY', 'ZXY'] as const;
+export const rotations = [...defaultRotations, 'YZX', 'ZYX'] as const;
 type Orientation = (typeof rotations)[number];
 type Product = {
   sap: string;

@@ -66,6 +66,7 @@ def test_manual_edit_reanchors_quotes_but_keeps_rates_and_undo(client: TestClien
         "segments": [{"unit_id": oid, "box_id": "L", "box_count": 1, "unit_price": "130.00"}],
     }
     draft = client.post(path + "/preview", json=edit).raise_for_status().json()
+    assert draft["order"]["minimum_cost_confirmed"] is None
     cost = draft["cost_summary"]
     assert (cost["current"], cost["benchmark_mean"], cost["benchmark_saving"]) == (
         "130.00",
@@ -115,7 +116,11 @@ def test_ten_carriers_one_vote_each_and_only_invited_can_be_promoted(client: Tes
                 answers[key] = dict(status="UNKNOWN", termination="time_limit", message="超时")
         return answers
 
-    with patch.object(service.worker, "select", side_effect=interrupted):
+    # Exercise manual / fixed-bill recovery after even the retry budget is exhausted.
+    with (
+        patch.object(service.worker, "select", side_effect=interrupted),
+        patch("alds.application.cost_search.BATCH_SECONDS", 0),
+    ):
         run = (
             client.post("/api/v1/simulations", json={"parameters": {"suppliers": ["A", "B", "C"]}})
             .raise_for_status()

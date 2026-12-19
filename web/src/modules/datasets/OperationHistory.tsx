@@ -1,5 +1,6 @@
 import { Pagination } from 'antd';
 import { useEffect, useRef, useState } from 'react';
+import { PackingLoader } from '@/shared/components/AsyncState';
 import { useHeaderFilters } from '@/shared/components/TableFilters';
 import { request } from '@/services/httpClient';
 import { columns, keys, tabs, url, type Row, type Tab } from './center';
@@ -115,7 +116,9 @@ export function OperationHistory({ onClose }: { onClose: () => void }) {
       {error ? (
         <div role="alert">{error}</div>
       ) : !result?.items.length ? (
-        <div className="mc-empty">{result ? '暂无操作记录' : '正在加载…'}</div>
+        <div className="mc-empty">
+          {result ? '暂无操作记录' : <PackingLoader label="正在加载操作日志…" />}
+        </div>
       ) : (
         <>
           <div className="mc-scroll">

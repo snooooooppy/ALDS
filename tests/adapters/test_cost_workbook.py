@@ -100,7 +100,7 @@ def test_export_distinguishes_actual_bill_from_proposal_and_same_box_contracts()
     assert sum(row[9] for row in benchmark if row[9] is not None) == -3.33
     summary = book["成本汇总"]
     assert [summary[f"A{i}"].value for i in range(3, 8)] == [
-        "最优方案运输总费用",
+        "当前方案运输总费用",
         "全库有效报价均价合计",
         "较市场基准节省",
         "池内最低备选价合计",

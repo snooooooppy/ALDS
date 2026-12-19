@@ -664,6 +664,7 @@ def reprice_order_segments(
             ln = item["line"]
             # The automatic proof applies only to the original priced request.
             ln.pop("optimality", None)
+            ln.pop("minimum_cost_confirmed", None)
             ln.pop("termination", None)
             ln.pop("_verified_bins", None)
             ln["boxes"] = [{"box_id": v["box_id"], "n": v["n"]}]

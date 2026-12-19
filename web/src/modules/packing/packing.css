@@ -202,12 +202,25 @@
   padding: 3px 0;
 }
 .pv-message {
-  padding: 50px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  padding: 24px;
   text-align: center;
   background: var(--bg);
   margin: 0;
   grid-row: 2 / 4;
   grid-column: 1;
+}
+.pv-scene > .packing-loading {
+  --brand: #7dd3fc;
+  color: #b5e7ff;
+}
+.pv-scene:has(> .packing-loading) .pv-preview-status {
+  display: none;
+}
+.pv-preview-status {
+  text-wrap: balance;
 }
 .pv-flat svg {
   width: 100%;
@@ -305,22 +318,6 @@
   color: #cbd5e1;
   font-size: 12px;
   text-align: right;
-}
-.pv button.pv-label {
-  position: absolute;
-  top: 0;
-  left: 0;
-  white-space: nowrap;
-  background: #ffffffeb;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 4px 8px;
-  color: var(--ink);
-  font-size: 12px;
-}
-.pv button.pv-label.current {
-  border-color: var(--brand);
-  color: var(--brand);
 }
 .pv-modes button span {
   font-size: 16px;
@@ -615,7 +612,7 @@
     gap: 3px;
     text-align: center;
   }
-  .pv-compare th .tf-column > button.tf-sort > span {
+  .pv-compare th .tf-column > button.tf-sort > span:first-child {
     min-width: 2em;
     text-wrap: balance;
   }
@@ -629,4 +626,8 @@
     width: 16px;
     min-height: 16px;
   }
+}
+.pv-modes .pv-improvement {
+  grid-column: 1 / -1;
+  justify-self: end;
 }

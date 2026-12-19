@@ -1,18 +1,29 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { WorkbenchLayout } from '@/app/layouts/WorkbenchLayout';
-import { DataPreparationPage } from '@/pages/DataPreparationPage';
+import { PortalPage } from '@/pages/portal/PortalPage';
+import { LoadingState } from '@/shared/components/AsyncState';
 
 export const router = createBrowserRouter([
   {
     path: '/',
     element: <WorkbenchLayout />,
+    hydrateFallbackElement: (
+      <div className="packing-boot">
+        <LoadingState label="正在打开工作台…" />
+      </div>
+    ),
     children: [
-      { index: true, element: <Navigate to="/data-preparation" replace /> },
+      { index: true, element: <PortalPage /> },
       {
         path: 'master-data',
         lazy: async () => ({ Component: (await import('@/pages/MasterDataPage')).MasterDataPage }),
       },
-      { path: 'data-preparation', element: <DataPreparationPage /> },
+      {
+        path: 'data-preparation',
+        lazy: async () => ({
+          Component: (await import('@/pages/DataPreparationPage')).DataPreparationPage,
+        }),
+      },
       {
         path: 'order-verification',
         lazy: async () => ({

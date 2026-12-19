@@ -36,6 +36,12 @@ class LayerSummary(TypedDict):
 
 class LayoutMetrics(TypedDict, total=False):
     layers: list[LayerSummary]
+    isolated_upper_count: int
+    side_contact_ratio: float
+    lateral_clearance_mm: float
+    adjacent_step_mm: float
+    layer_inset: float
+    rotation_changes: int
     layer_count: int
     max_stack_layers: int
     compactness: float
@@ -77,6 +83,8 @@ class PackingBinSummary(TypedDict):
 
 class PackingBinDetail(PackingBinSummary):
     recommended_mode: NotRequired[str]
+    search_depth: NotRequired[int]
+    preview_rank: NotRequired[list[float]]
     layout_source: NotRequired[str]
     layout_warning: NotRequired[str]
     placements: list[PackingPlacement]

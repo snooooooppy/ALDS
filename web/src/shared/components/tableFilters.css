@@ -27,7 +27,7 @@ th .tf-column > button:is(.tf-sort, .tf-filter) {
 th .tf-column > button.tf-sort {
   flex: 1 1 auto;
 }
-th .tf-column > button.tf-sort > span {
+th .tf-column > button.tf-sort > span:first-child {
   flex: 1;
   color: inherit;
   font: inherit;
@@ -39,14 +39,22 @@ th .tf-column > button.tf-filter {
   flex: 0 0 18px;
   justify-content: center;
 }
-.tf-column > button svg {
-  flex-shrink: 0;
-  fill: #95a0af;
+.tf-carets,
+.tf-filter .anticon {
+  font-size: 10px;
+  color: var(--table-icon, #95a0af);
+}
+.tf-carets {
+  display: inline-flex;
+  flex-direction: column;
+}
+.tf-carets .anticon + .anticon {
+  margin-top: -0.3em;
 }
 .tf-column .tf-on,
-.tf-column .tf-filter[aria-pressed='true'] svg,
-.tf-column .tf-filter[aria-expanded='true'] svg {
-  fill: #1a62ad;
+.tf-column .tf-filter[aria-pressed='true'] .anticon,
+.tf-column .tf-filter[aria-expanded='true'] .anticon {
+  color: var(--table-icon-active, #1a62ad);
 }
 th .tf-column > button.tf-filter:is(:hover, [aria-pressed='true'], [aria-expanded='true']) {
   background: #dcebf9;

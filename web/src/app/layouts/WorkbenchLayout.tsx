@@ -1,8 +1,11 @@
 import './landing.css';
 import './decision.css';
+import { ReleaseNotes } from './ReleaseNotes';
 import { useWorkbenchStore } from '@/stores/workbenchStore';
 import { useState, useRef, useEffect } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigation } from 'react-router-dom';
+import { PackingLoader } from '@/shared/components/AsyncState';
+import { AppstoreOutlined } from '@ant-design/icons';
 import { shutdownApplication } from '@/services/api';
 import { useToast } from '@/shared/hooks/useToast';
 
@@ -33,6 +36,9 @@ export function WorkbenchLayout() {
 
   const sample = useWorkbenchStore((s) => s.sample);
   const { pathname } = useLocation();
+  const navigation = useNavigation();
+  const changingPage = navigation.location && navigation.location.pathname !== pathname;
+  const portal = pathname === '/';
   const operator = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     function dismiss(event: PointerEvent) {
@@ -44,28 +50,47 @@ export function WorkbenchLayout() {
   }, []);
 
   return (
-    <div className="landing">
+    <div className={portal ? 'landing logistics-hub' : 'landing'}>
+      <title>{portal ? 'ALDS 智能物流门户' : 'ALDS 临床冷链箱型智能推荐工作台'}</title>
       <header className="dispatch-header">
         <div className="dispatch-bar">
-          <NavLink to="/data-preparation" className="dispatch-brand">
-            <strong>AL</strong>
-            <div>
-              <b>ALDS Clinical Logistics</b>
-              <small>临床冷链智能装箱与供应商比价平台</small>
+          {portal ? (
+            <div className="dispatch-brand">
+              <strong>AL</strong>
+              <b>ALDS</b>
+              <h1>智能物流门户</h1>
             </div>
-          </NavLink>
-          <nav aria-label="操作流程">
-            {steps.map((step) => (
-              <NavLink key={step.to} to={step.to}>
-                {step.index}. {step.label}
+          ) : (
+            <>
+              <NavLink to="/data-preparation" className="dispatch-brand">
+                <strong>AL</strong>
+                <div>
+                  <b>
+                    ALDS<span> Clinical Logistics</span>
+                  </b>
+                  <small>临床冷链智能装箱与供应商比价平台</small>
+                </div>
               </NavLink>
-            ))}
-          </nav>
-          {sample && (
-            <NavLink className="sample-flag" to="/data-preparation">
-              示例模式
-            </NavLink>
+              <nav aria-label="操作流程">
+                {steps.map((step) => (
+                  <NavLink key={step.to} to={step.to}>
+                    <span>{step.index}. </span>
+                    {step.label}
+                  </NavLink>
+                ))}
+              </nav>
+              {sample && (
+                <NavLink className="sample-flag" to="/data-preparation">
+                  示例模式
+                </NavLink>
+              )}
+              <NavLink className="hub-return" to="/" title="返回应用门户" aria-label="返回应用门户">
+                <AppstoreOutlined aria-hidden />
+                <span>应用门户</span>
+              </NavLink>
+            </>
           )}
+          <ReleaseNotes />
           <details
             className="operator"
             ref={operator}
@@ -76,7 +101,10 @@ export function WorkbenchLayout() {
               }
             }}
           >
-            <summary>调度员：{import.meta.env.VITE_OPERATOR || '测试001'}</summary>
+            <summary>
+              <span>调度员：</span>
+              {import.meta.env.VITE_OPERATOR || '测试001'}
+            </summary>
             <div className="operator-menu">
               <NavLink
                 to="/master-data"
@@ -99,14 +127,22 @@ export function WorkbenchLayout() {
           </details>
         </div>
       </header>
+      {(busy || changingPage) && (
+        <PackingLoader
+          className="packing-notice"
+          label={busy ? '正在退出应用…' : '正在打开页面…'}
+        />
+      )}
       <main
         className={
-          'dispatch-main' +
-          (pathname.startsWith('/order-verification') ||
-          pathname.startsWith('/simulation-results') ||
-          pathname.startsWith('/master-data')
-            ? ' wide'
-            : '')
+          portal
+            ? 'hub-main'
+            : 'dispatch-main' +
+              (pathname.startsWith('/order-verification') ||
+              pathname.startsWith('/simulation-results') ||
+              pathname.startsWith('/master-data')
+                ? ' wide'
+                : '')
         }
       >
         <Outlet />

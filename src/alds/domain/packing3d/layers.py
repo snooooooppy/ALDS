@@ -1,11 +1,14 @@
 """Group identical item specifications and summarize layers of a verified layout."""
 
 from collections import Counter, defaultdict
+from typing import Literal
 
 from alds.domain.packing3d.geometry import Row
 
-ROTATIONS = ("XYZ", "YXZ", "XZY", "ZXY", "YZX", "ZYX")
-UPRIGHT = ("XYZ", "YXZ")
+RotationCode = Literal["XYZ", "YXZ", "XZY", "ZXY", "YZX", "ZYX"]
+UPRIGHT: tuple[RotationCode, ...] = ("XYZ", "YXZ")
+DEFAULT_ROTATIONS: tuple[RotationCode, ...] = (*UPRIGHT, "XZY", "ZXY")
+ROTATIONS = (*DEFAULT_ROTATIONS, "YZX", "ZYX")
 
 
 def groups(specs: list[Row]) -> list[list[int]]:

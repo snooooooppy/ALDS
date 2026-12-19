@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   identity,
+  dimensionLossWarning,
   issues,
   pending,
   referenceWarning,
@@ -185,4 +186,14 @@ describe('增量导入草稿', () => {
     expect(result).toMatchObject({ added: 0, updated: 0, skipped: 1 });
     expect(result.merge()[0]).toBe(edited);
   });
+});
+
+it.each(['0', ''])('仅提示原本有效的商品尺寸被 %s 覆盖', (width_mm) => {
+  const incomplete = { ...pv, width_mm };
+  expect(dimensionLossWarning([pv], [{ ...incomplete, sap_code: ' 10001 ' }])).toContain(
+    '1 个 SAP 的有效尺寸将被零值或空值覆盖（10001）',
+  );
+  expect(dimensionLossWarning([incomplete], [incomplete])).toBe('');
+  expect(dimensionLossWarning([pv], [pv, { ...incomplete, sap_code: '20002' }])).toBe('');
+  expect(dimensionLossWarning([pv], [])).toBe('');
 });

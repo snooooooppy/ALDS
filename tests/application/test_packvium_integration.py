@@ -153,7 +153,7 @@ def test_compressed_grid_respects_single_support_and_stack_limits() -> None:
     assert _solve(size, [dict(item, qty=5001)])["status"] != "FEASIBLE"
 
 
-def test_no_layout_if_only_possible_stack_crosses_products() -> None:
+def test_no_layout_if_only_possible_stack_has_unequal_footprints() -> None:
     items = [
         dict(line="1", sap_code="A", size=(1000,) * 3, rotations=["XYZ"], qty=6, max_layers=2),
         dict(line="2", sap_code="B", size=(3000, 2000, 1000), rotations=["XYZ"], qty=2),
@@ -191,7 +191,7 @@ def test_misaligned_weight_never_moves_the_native_layout_to_pass_validation() ->
     assert result["bins"] == []
 
 
-def test_no_cross_product_stack_even_when_the_slab_could_go_on_top() -> None:
+def test_slab_cannot_bridge_multiple_supports() -> None:
     items = [
         dict(line="a", sap_code="A", size=(1000,) * 3, rotations=["XYZ"], qty=9, weight_g=10),
         dict(
@@ -275,7 +275,7 @@ def test_free_turns_cannot_discard_a_manually_billed_carton() -> None:
     # If the native candidates all use just one of the two billed boxes,
     # there is no matching proof. Never silently bill two for one.
     item = dict(line="1", sap_code="A", size=(2000, 1000, 1000), rotations=["XYZ", "YXZ"], qty=4)
-    boxes = [
+    boxes: list[Row] = [
         dict(box_type=name, size=(3000, 3000, 1000), rule={}, limits={}) for name in ("A", "B")
     ]
     req = dict(bins=boxes, items=[item], alpha="1", temperature="T")
@@ -318,11 +318,8 @@ def test_native_cost_search_receives_the_entire_priced_catalog_once() -> None:
     assert [item.quantity for item in products] == [2, 1, 1]
     assert all(item.allowed_rotations == (Rotation.LWH,) for item in products)
     assert all(item.keep_upright and item.ground_contact_rule == "single" for item in products)
-    assert all(
-        item.stacking_group == spec["sap_code"]
-        and item.accepts_stacking_groups == {spec["sap_code"]}
-        for item, spec in zip(products, items, strict=True)
-    )
+    assert len({item.stacking_group for item in products}) == 3
+    assert all(item.accepts_stacking_groups == {item.stacking_group} for item in products)
     assert [(b.id, b.quantity, b.cost_minor) for b in catalog] == [
         ("small", 5, 101),
         ("large", 5, 555),
@@ -348,7 +345,13 @@ def test_partial_native_result_never_becomes_a_local_solution() -> None:
     item = dict(line="1", sap_code="A", size=(1000,) * 3, qty=1, rotations=["XYZ"])
     partial = SimpleNamespace(
         status=PackingStatus.TIME_LIMIT,
-        unpacked=[item],
+        unpacked=[
+            SimpleNamespace(
+                instance=SimpleNamespace(item=SimpleNamespace(id="0")),
+                reason="time_limit",
+                proof=SimpleNamespace(level="unknown_due_to_limit"),
+            )
+        ],
         containers=[],
         alternatives=(),
         termination=SimpleNamespace(code="time_limit"),
@@ -357,6 +360,9 @@ def test_partial_native_result_never_becomes_a_local_solution() -> None:
     with patch.object(Packer, "pack", return_value=partial) as native:
         result = _solve((10000,) * 3, [item])
     native.assert_called_once()
+    assert result["refusals"] == [
+        dict(item="0", reason="time_limit", level="unknown_due_to_limit", count=1)
+    ]
     assert result["status"] == "UNKNOWN"
     assert not result["bins"]
 
@@ -492,3 +498,100 @@ def test_only_the_weight_constrained_carton_requires_weighed_items(rule: Row) ->
         assert set(by_box) == {"strict", "plain"}
         assert by_box["strict"]["metrics"]["packed_weight_g"] == 100
         assert "packed_weight_g" not in by_box["plain"]["metrics"]
+
+
+def test_cross_sap_stack_matches_rotated_footprint_and_respects_payload_rules() -> None:
+    base = dict(
+        line="1",
+        sap_code="A",
+        size=(2000, 1000, 1000),
+        rotations=["XYZ"],
+        qty=1,
+        max_layers=1,
+        weight_g=100,
+        max_above_g=20,
+    )
+    top = dict(
+        line="2", sap_code="B", size=(1000, 2000, 500), rotations=["XYZ", "YXZ"], qty=1, weight_g=20
+    )
+    size = (2000, 1000, 1500)
+    result = _solve(size, [base, top])
+    assert result["status"] == "FEASIBLE"
+    bottom, upper = result["bins"][0]["placements"]
+    assert (bottom["sap_code"], upper["sap_code"]) == ("A", "B")
+    assert upper["supported_by"] == [bottom["instance_id"]]
+    assert upper["rotation"] == "YXZ"
+    for restriction in (dict(weight_g=21), dict(max_layers=1), dict(rotations=["XYZ"])):
+        assert not _solve(size, [base, dict(top, **restriction)])["bins"]
+
+
+def test_cibi362h301_037_mixed_saps_share_aligned_columns_in_one_28l_carton() -> None:
+    from alds.adapters.solvers.packvium_adapter import pack_variants
+    from alds.domain.packing3d.layers import DEFAULT_ROTATIONS
+    from alds.domain.packing3d.layouts import preview_layouts
+
+    items: list[Row] = [
+        dict(
+            line=str(line),
+            sap_code="CN03-IBI362" + suffix,
+            qty=n,
+            size=(16500, 7000, 3000),
+            rotations=DEFAULT_ROTATIONS,
+        )
+        for line, (suffix, n) in enumerate([("028", 8), ("030", 2), ("031", 4)], 21)
+    ]
+    boxes = [
+        dict(box_type=bid, size=size, cost_minor=price, rule={}, limits={})
+        for bid, size, price in [
+            ("28L", (29700, 29700, 28000), 132800),
+            ("56L", (37500, 37500, 36500), 141100),
+        ]
+    ]
+    req = dict(items=items, bins=boxes, max_containers=14, temperature="2-8℃", alpha="0.8")
+    (box,) = solve(req)["bins"]
+    assert box["box_type"] == "28L"
+    assert box["metrics"]["max_stack_layers"] == 3
+    result = preview_layouts(box, "中集冷云", {}, search=pack_variants)
+    best = result["layouts"][result["recommended_mode"]]
+    assert best["metrics"]["isolated_upper_count"] == 0
+    assert best["metrics"]["height_mm"] == 90
+    turns = {row["rotation"] for row in best["placements"]}
+    assert turns <= set(DEFAULT_ROTATIONS) and turns & {"XZY", "ZXY"}
+    expected = {f"{i['line']}-{n}": i["sap_code"] for i in items for n in range(1, i["qty"] + 1)}
+    for layout in (box, best):
+        rows = layout["placements"]
+        assert {p["instance_id"]: p["sap_code"] for p in rows} == expected
+        assert any(
+            expected[parent] != p["sap_code"]
+            for p in rows
+            for parent in p["supported_by"]
+            if parent != "FLOOR"
+        )
+
+
+def test_cibi363a103_001_preview_shares_floor_across_all_four_products() -> None:
+    from alds.adapters.solvers.packvium_adapter import pack_variants
+    from alds.domain.packing3d.layers import DEFAULT_ROTATIONS
+    from alds.domain.packing3d.layouts import preview_layouts
+
+    items: list[Row] = [
+        dict(line=str(line), sap_code=sap, size=size, qty=qty, rotations=DEFAULT_ROTATIONS)
+        for line, (sap, size, qty) in enumerate(
+            [
+                ("CN04-011", (5300, 3800, 7600), 50),
+                ("CN04-IBI363009", (6500, 5200, 8500), 20),
+                ("CN05-IBI363002", (7400, 5800, 7600), 2),
+                ("CN05-IBI363012", (11800, 2300, 10900), 10),
+            ],
+            1,
+        )
+    ]
+    (box,) = _solve((49000, 36000, 36000), items)["bins"]
+    expected = {p["instance_id"]: p["sap_code"] for p in box["placements"]}
+    result = preview_layouts(box, "中集冷云", {}, search=pack_variants)
+    best = result["layouts"][result["recommended_mode"]]
+    assert len(best["placements"]) == len(expected) == 82
+    assert {p["instance_id"]: p["sap_code"] for p in best["placements"]} == expected
+    assert best["metrics"]["isolated_upper_count"] == 0
+    assert best["metrics"]["height_mm"] <= 152
+    assert {p["rotation"] for p in best["placements"]} <= set(DEFAULT_ROTATIONS)

@@ -202,6 +202,7 @@ def test_create_simulation_and_adjust_one_order(client: TestClient) -> None:
         adjusted = proposal["segments"][0]
         assert "optimality" not in adjusted
         assert adjusted["termination"] is None
+        assert adjusted["minimum_cost_confirmed"] is None
 
     saved = client.patch(
         f"/api/v1/simulations/{simulation['simulation_id']}/orders/{_path_order_id(target['order_id'])}",

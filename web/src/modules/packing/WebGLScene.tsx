@@ -4,7 +4,7 @@ import type { OrbitControls as Controls } from 'three-stdlib';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { BoxGeometry, Color, InstancedMesh, Mesh, Object3D, Plane, Vector3 } from 'three';
 
-import { boxProps, show, type Props, type Bin, type Item } from './sceneModel';
+import { belowCut, show, type Props, type Bin, type Item } from './sceneModel';
 type Vec = Item['position_mm'];
 const views: Record<string, Vec> = {
   等轴: [1.2, 1, 1.45],
@@ -12,50 +12,29 @@ const views: Record<string, Vec> = {
   侧视: [1, 0, 0],
   俯视: [0, 1, 0.0001],
 };
-// Place cartons along the screen-right direction of each preset. They share
-// one scale and floor, even when their actual dimensions differ.
-function arrange(bins: Bin[], view: string) {
+function arrange(size: Vec, view: string) {
   const axis = new Vector3(...views[view.split(':')[0]]).normalize();
   const right = new Vector3(axis.z, 0, -axis.x).normalize();
   const up = new Vector3().crossVectors(axis, right);
-  const unit = Math.max(...bins.flatMap((b) => b.inner_size_mm));
-  const height = Math.max(...bins.map((b) => b.inner_size_mm[2])) / unit;
-  const gap = unit * 0.24;
-  const widths = bins.map(
-    ({ inner_size_mm: [x, y] }) => Math.abs(right.x) * x + Math.abs(right.z) * y,
-  );
-  const total = widths.reduce((a, b) => a + b, 0) + gap * (bins.length - 1);
-  let left = -total / 2;
-  const boxes = bins.map((bin, i) => {
-    const h = bin.inner_size_mm[2];
-    const center = (left + widths[i] / 2) / unit;
-    left += widths[i] + gap;
-    const position: Vec = [right.x * center, (h / unit - height) / 2, right.z * center];
-    return { position, scale: 1000 / unit, bin };
-  });
-  return { boxes, axis, up, right, unit };
+  return { axis, up, right, unit: Math.max(...size), dimensions: size };
 }
 function Camera({ layout, count }: { layout: ReturnType<typeof arrange>; count: number }) {
   const controls = useRef<Controls>(null);
   const { camera, invalidate, size, setDpr } = useThree();
   useLayoutEffect(() => {
-    const { axis, up, right, boxes, unit } = layout;
+    const { axis, up, right, dimensions, unit } = layout;
     const tan = Math.tan((39 * Math.PI) / 360);
     const aspect = size.width / Math.max(1, size.height);
     let distance = 0;
-    for (const { bin, position } of boxes) {
-      const [w, d, h] = bin.inner_size_mm;
-      for (const x of [-w, w])
-        for (const y of [-h, h])
-          for (const z of [-d, d]) {
-            const point = new Vector3(x, y, z)
-              .multiplyScalar(0.5 / unit)
-              .add(new Vector3(...position));
-            const fit = Math.max(Math.abs(point.dot(up)), Math.abs(point.dot(right)) / aspect);
-            distance = Math.max(distance, point.dot(axis) + fit / tan);
-          }
-    }
-    distance *= boxes.length > 1 ? 1.32 : 1.52;
+    const [w, d, h] = dimensions;
+    for (const x of [-w, w])
+      for (const y of [-h, h])
+        for (const z of [-d, d]) {
+          const point = new Vector3(x, y, z).multiplyScalar(0.5 / unit);
+          const fit = Math.max(Math.abs(point.dot(up)), Math.abs(point.dot(right)) / aspect);
+          distance = Math.max(distance, point.dot(axis) + fit / tan);
+        }
+    distance *= 1.52;
     if (controls.current) {
       controls.current.target.set(0, 0, 0);
       controls.current.maxDistance = Math.max(9, distance * 3);
@@ -108,7 +87,7 @@ function Loading({ item, bin, duration }: { item: Item; bin: Bin; duration: numb
     </mesh>
   );
 }
-type BoxProps = Props & { bin: Bin; position: Vec; factor: number };
+type BoxProps = Props & { factor: number };
 function Contents(p: BoxProps) {
   const { bin, step, playing, pick } = p;
   const { placements: items, inner_size_mm: size } = bin;
@@ -116,13 +95,8 @@ function Contents(p: BoxProps) {
   const current = items[step - 1];
   const invalidate = useThree((s) => s.invalidate);
   const plane = useMemo(
-    () => [
-      new Plane(
-        new Vector3(0, -1, 0),
-        p.position[1] + ((p.cut / 100 - 0.5) * size[2] * p.factor) / 1000,
-      ),
-    ],
-    [p.cut, size, p.factor, p.position],
+    () => [new Plane(new Vector3(0, -1, 0), ((p.cut / 100 - 0.5) * size[2] * p.factor) / 1000)],
+    [p.cut, size, p.factor],
   );
   useLayoutEffect(() => {
     const mesh = ref.current!;
@@ -153,7 +127,7 @@ function Contents(p: BoxProps) {
   const geom = useMemo(() => new BoxGeometry(...scale(size)), [size]);
   useLayoutEffect(() => () => geom.dispose(), [geom]);
   return (
-    <group position={p.position} scale={p.factor}>
+    <group scale={p.factor}>
       <lineSegments>
         <edgesGeometry args={[geom]} />
         <lineBasicMaterial color="#74d5ff" />
@@ -171,6 +145,8 @@ function Contents(p: BoxProps) {
           if (
             e.instanceId === undefined ||
             e.delta > 4 ||
+            !show(items[e.instanceId], p) ||
+            !belowCut(items[e.instanceId], bin, p.cut) ||
             (p.cut < 100 && e.point.y > plane[0].constant)
           )
             return;
@@ -193,78 +169,26 @@ function Contents(p: BoxProps) {
     </group>
   );
 }
-function Labels({
-  layout,
-  labels,
-}: {
-  layout: ReturnType<typeof arrange>;
-  labels: { current: (HTMLButtonElement | null)[] };
-}) {
-  const point = useMemo(() => new Vector3(), []);
-  useFrame(({ camera, size }) => {
-    layout.boxes.forEach(({ position, bin }, i) => {
-      const el = labels.current[i];
-      if (!el) return;
-      point.set(...position);
-      point.y += bin.inner_size_mm[2] / (2 * layout.unit);
-      point.project(camera);
-      el.hidden = Math.abs(point.z) > 1;
-      el.style.transform = `translate3d(${((1 + point.x) * size.width) / 2}px,${((1 - point.y) * size.height) / 2}px,0) translate(-50%, -125%)`;
-    });
-  });
-  return null;
-}
-
 export default function WebGLScene(p: Props) {
-  const labels = useRef<(HTMLButtonElement | null)[]>([]);
-
-  // Camera framing depends on carton sizes, not the selected placement mode.
-  const layout = useMemo(() => arrange(p.originals, p.view), [p.originals, p.view]);
-  const count = p.bins.reduce((sum, b) => sum + b.placements.length, 0);
+  const dimensions = p.bin.inner_size_mm;
+  const layout = useMemo(() => arrange(dimensions, p.view), [dimensions, p.view]);
+  const count = p.bin.placements.length;
   return (
-    <>
-      <Canvas
-        frameloop="demand"
-        dpr={[1, 1.6]}
-        camera={{ fov: 39, near: 0.01, far: 40 }}
-        gl={{ antialias: count < 1000, localClippingEnabled: true }}
-        onPointerMissed={() => p.pick('')}
-      >
-        {p.bins.length > 1 && <Labels layout={layout} labels={labels} />}
-        <Camera layout={layout} count={count} />
-        <gridHelper
-          args={[6, 30, '#334155', '#202d42']}
-          position={[
-            0,
-            -Math.max(...p.bins.map((b) => b.inner_size_mm[2])) / (2 * layout.unit) - 0.004,
-            0,
-          ]}
-        />
-        <hemisphereLight intensity={1.3} groundColor="#7ca4d2" />
-        <directionalLight position={[0, 8, 2]} intensity={3.6} />
-        {layout.boxes.map(({ position, scale }, i) => (
-          <Contents
-            key={p.bins[i].bin_id}
-            {...boxProps(p, i, p.bins[i])}
-            position={position}
-            factor={scale}
-          />
-        ))}
-      </Canvas>
-      {p.bins.length > 1 &&
-        p.bins.map((b, i) => (
-          <button
-            key={b.bin_id}
-            ref={(el) => {
-              labels.current[i] = el;
-            }}
-            className={'pv-label' + (p.box === i ? ' current' : '')}
-            aria-label={`查看箱号 ${i + 1} 明细`}
-            onClick={() => p.setBox(i)}
-          >
-            第 {i + 1} 箱 · {b.box_type}
-          </button>
-        ))}
-    </>
+    <Canvas
+      frameloop="demand"
+      dpr={[1, 1.6]}
+      camera={{ fov: 39, near: 0.01, far: 40 }}
+      gl={{ antialias: count < 1000, localClippingEnabled: true }}
+      onPointerMissed={() => p.pick('')}
+    >
+      <Camera layout={layout} count={count} />
+      <gridHelper
+        args={[6, 30, '#334155', '#202d42']}
+        position={[0, -dimensions[2] / (2 * layout.unit) - 0.004, 0]}
+      />
+      <hemisphereLight intensity={1.3} groundColor="#7ca4d2" />
+      <directionalLight position={[0, 8, 2]} intensity={3.6} />
+      <Contents {...p} factor={1000 / layout.unit} />
+    </Canvas>
   );
 }

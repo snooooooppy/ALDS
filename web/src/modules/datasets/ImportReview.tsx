@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CenterGrid, Icon } from './CenterGrid';
-import { pending, tabs, type Row, type Tab, type Tables } from './center';
+import { dimensionLossWarning, pending, tabs, type Row, type Tab, type Tables } from './center';
 import { reviewImport } from './importDraft';
 
 export function ImportReview({
@@ -32,6 +32,10 @@ export function ImportReview({
   const { added, updated, skipped, changes, errors, merge } = useMemo(
     () => reviewImport(tab, batch, data, saved),
     [tab, batch, data, saved],
+  );
+  const warning = useMemo(
+    () => (tab === 'pv' ? dimensionLossWarning(data.pv, batch) : ''),
+    [tab, data.pv, batch],
   );
   const blocked = useMemo(() => pending(tab, batch, data), [tab, batch, data]);
   const visible = batch.filter(
@@ -69,6 +73,11 @@ export function ImportReview({
       <div className="mc-head">
         <div>
           <h1>批量导入预览 · {tabs[tab]}</h1>
+          {warning && (
+            <p role="alert" className="mc-dimension-warning">
+              {warning}
+            </p>
+          )}
           <p>
             {filename} · 共 {batch.length} 条，新增 {added} 条，更新 {updated} 条，跳过 {skipped}{' '}
             条，{errors.size} 行待修正

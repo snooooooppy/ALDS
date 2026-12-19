@@ -50,13 +50,13 @@ def test_tall_columns_only_visit_their_current_support() -> None:
     ("sap", "rotation", "pos", "error"),
     [
         ("A", "XYZ", (0, 0, 10), None),
-        ("B", "XYZ", (0, 0, 10), "禁止不同产品叠放"),
+        ("B", "XYZ", (0, 0, 10), None),
         ("A", "YXZ", (0, 0, 10), None),
         ("A", "YXZ", (20, 0, 0), None),
         ("A", "XYZ", (5, 0, 10), "禁止跨盒支撑"),
     ],
 )
-def test_verify_same_sku_across_order_lines(
+def test_verify_aligned_support_across_order_lines(
     sap: str, rotation: str, pos: tuple[int, ...], error: str | None
 ) -> None:
     item = dict(size=(10, 10, 10), rotations=["XYZ", "YXZ"])
@@ -143,7 +143,8 @@ def test_preview_aliases_preserve_original(preview_bin: Row) -> None:
     assert all(v["layout_source"] == "packvium" for v in result["layouts"].values())
     centered = result["layouts"]["balanced"]
     assert centered["placements"] == before["placements"]
-    assert result["recommended_mode"] == "variant_1"
+    best = result["layouts"][result["recommended_mode"]]
+    assert best["metrics"]["height_mm"] < centered["metrics"]["height_mm"]
     count = sum(p["position_mm"][2] == 0 for p in centered["placements"])
     assert centered["metrics"]["floor_count"] == count
     assert centered["metrics"]["floor_ratio"] == pytest.approx(count * 110 * 85 / 304**2)

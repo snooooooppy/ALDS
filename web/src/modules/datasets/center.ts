@@ -152,6 +152,23 @@ function missingDimensions(tab: 'pv' | 'geo', row: Row) {
   return dimensions[tab].some((k) => !(+row[k] > 0));
 }
 
+// Compare by SAP, since imported rows and recreated rows get new local IDs.
+export function dimensionLossWarning(before: Row[], after: Row[]) {
+  const complete = new Set(
+    before
+      .filter((r) => r.sap_code?.trim() && !missingDimensions('pv', r))
+      .map((r) => r.sap_code.trim()),
+  );
+  const lost = new Set(
+    after
+      .filter((r) => missingDimensions('pv', r) && complete.has(r.sap_code?.trim()))
+      .map((r) => r.sap_code.trim()),
+  );
+  if (!lost.size) return '';
+  const examples = [...lost].slice(0, 5).join('、');
+  return `${lost.size} 个 SAP 的有效尺寸将被零值或空值覆盖（${examples}${lost.size > 5 ? ' 等' : ''}）。相关商品需补齐尺寸后才能测算。`;
+}
+
 // A draft can be saved with missing business data. Only fully eligible rows can be used for packing.
 export function pending(tab: Tab, rows: Row[], data: Tables) {
   const blocked = new Map<string, string>();

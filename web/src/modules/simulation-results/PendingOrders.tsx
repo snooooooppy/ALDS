@@ -2,27 +2,49 @@ import { memo, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useHeaderFilters } from '@/shared/components/TableFilters';
 import type { SimulationResponse } from '@/services/api';
+import '@/shared/components/notice.css';
 
 type Props = {
   pending: SimulationResponse['pending_orders'];
   count: number;
   included: number;
+  hidden?: boolean;
+  onClose?: () => void;
 };
 
-export const PendingOrders = memo(function PendingOrders({ pending, count, included }: Props) {
+export const PendingOrders = memo(function PendingOrders({
+  pending,
+  count,
+  included,
+  hidden,
+  onClose,
+}: Props) {
   const [open, setOpen] = useState(false);
   const rows = useMemo(() => (open && pending ? Object.entries(pending) : []), [pending, open]);
   const table = useHeaderFilters(rows, {
     order: ([id]) => id,
     issue: ([, issues]) => issues,
   });
-  if (!count) return null;
+  if (!count || hidden) return null;
 
   return (
-    <div className="notice notice--warn">
+    <div className="notice notice--warn pending-notice">
       <strong>
         共 {included + count} 票，本次模拟纳入 {included} 票，{count} 票待维护
       </strong>
+      {onClose && (
+        <button
+          type="button"
+          className="notice-close"
+          aria-label="关闭待维护提示"
+          onClick={() => {
+            setOpen(false);
+            onClose();
+          }}
+        >
+          ×
+        </button>
+      )}
       <p>
         待维护订单整票暂缓，不计入运费和预约单。确认发运后，模拟结果的“异常内容”仍保留本批待维护记录。
       </p>

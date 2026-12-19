@@ -3,11 +3,36 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/shared/components/packing-loader.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ALDS 临床冷链箱型智能推荐工作台</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Shared by the first paint and the workbench's inline loading states. -->
+    <svg width="0" height="0" aria-hidden="true" style="position: absolute">
+      <symbol id="packing-box" viewBox="0 0 40 40">
+        <g
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.3"
+          stroke-linejoin="round"
+          stroke-linecap="round"
+        >
+          <g class="packing-cargo">
+            <rect x="14" y="3" width="12" height="11" rx="1.5" />
+            <path d="M20 3v3" />
+          </g>
+          <path d="M7 19v15q0 2 2 2h22q2 0 2-2V19M12 31h5" />
+          <path class="packing-flap-left" d="M7 19h13" />
+          <path class="packing-flap-right" d="M33 19H20" />
+        </g>
+      </symbol>
+    </svg>
+    <div id="root">
+      <div class="packing-boot" role="status">
+        <svg aria-hidden="true" width="48" height="48"><use href="#packing-box" /></svg>
+        正在打开工作台…
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

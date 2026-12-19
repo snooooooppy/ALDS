@@ -3,7 +3,8 @@ import { Form } from 'antd';
 import { CalculationForm } from '@/modules/datasets/CalculationForm';
 import { buildRules, settingsDraft, type SettingsDraft } from '@/modules/orders/packingRules';
 import { Link, useLocation, useBlocker } from 'react-router-dom';
-import { ErrorState, LoadingState } from '@/shared/components/AsyncState';
+import { ErrorState, LoadingState, PackingLoader } from '@/shared/components/AsyncState';
+import { DownloadLink } from '@/shared/components/DownloadLink';
 import { useToast } from '@/shared/hooks/useToast';
 import { OperationHistory } from '@/modules/datasets/OperationHistory';
 import { ImportReview } from '@/modules/datasets/ImportReview';
@@ -11,6 +12,7 @@ import { CenterGrid, Icon } from '@/modules/datasets/CenterGrid';
 import {
   active,
   blank,
+  dimensionLossWarning,
   issues,
   kinds,
   preview,
@@ -40,7 +42,11 @@ export function MasterDataPage() {
     void load();
   }, []);
   if (error) return <ErrorState message={error} onRetry={() => void load()} />;
-  return base ? <Editor key={base.revision} base={base} saved={setBase} /> : <LoadingState />;
+  return base ? (
+    <Editor key={base.revision} base={base} saved={setBase} />
+  ) : (
+    <LoadingState label="正在加载主数据…" />
+  );
 }
 function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void }) {
   const hash = useLocation().hash.slice(1),
@@ -63,8 +69,9 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
     setFailure('');
   }
   const [data, setData] = useState(base.data),
-    [busy, setBusy] = useState(false),
+    [operation, setOperation] = useState<'save' | 'preview' | null>(null),
     [failure, setFailure] = useState('');
+  const busy = operation !== null;
   const [search, find] = useState(''),
     [supplier, choose] = useState(''),
     [zone, filter] = useState(''),
@@ -190,7 +197,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
           return;
         }
       }
-    setBusy(true);
+    setOperation('save');
     try {
       let settings;
       if (settingsDirty) {
@@ -209,6 +216,10 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
           rules: buildRules(values),
         };
       }
+      if (tableCount) {
+        const warning = dimensionLossWarning(base.data.pv, data.pv);
+        if (warning && !window.confirm(warning + '确定覆盖并保存吗？')) return;
+      }
       const result = await snapshot(
         base,
         tableCount ? data : undefined,
@@ -223,11 +234,11 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
     } catch (e) {
       setFailure(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(false);
+      setOperation(null);
     }
   }
   async function read(file: File) {
-    setBusy(true);
+    setOperation('preview');
     setFailure('');
     try {
       const rows = await preview(tab, file);
@@ -236,7 +247,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
     } catch (e) {
       setFailure(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(false);
+      setOperation(null);
     }
   }
   return (
@@ -267,10 +278,10 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
           </button>
           {!calculation && tab !== 'zones' && (
             <>
-              <a className="portal-btn" href={url + '/' + tab + '/template'} download>
+              <DownloadLink className="portal-btn" href={url + '/' + tab + '/template'} download>
                 <Icon name="download" />
                 下载标准模板
-              </a>
+              </DownloadLink>
               <input
                 hidden
                 ref={upload}
@@ -282,9 +293,15 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
                   e.target.value = '';
                 }}
               />
-              <button className="portal-btn" onClick={() => upload.current?.click()}>
-                <Icon name="upload" />
-                批量导入 Excel
+              <button
+                className="portal-btn"
+                aria-busy={operation === 'preview'}
+                onClick={() => upload.current?.click()}
+              >
+                {operation === 'preview' ? <PackingLoader /> : <Icon name="upload" />}
+                <span className="mc-upload-label">
+                  {operation === 'preview' ? '正在读取文件' : '批量导入 Excel'}
+                </span>
               </button>
             </>
           )}
@@ -310,9 +327,14 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
               撤销全部
             </button>
           )}
-          <button className="portal-btn primary" disabled={!count} onClick={() => void save()}>
-            <Icon name="save" />
-            {busy ? '处理中…' : '保存全部更改'}
+          <button
+            className="portal-btn primary"
+            disabled={!count}
+            aria-busy={operation === 'save'}
+            onClick={() => void save()}
+          >
+            {operation === 'save' ? <PackingLoader /> : <Icon name="save" />}
+            {operation === 'save' ? '正在保存更改' : '保存全部更改'}
             {count > 0 && '（' + count + '）'}
           </button>
         </div>

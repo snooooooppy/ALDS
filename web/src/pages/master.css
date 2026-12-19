@@ -58,6 +58,19 @@
   color: #748498;
   opacity: 1;
 }
+.mc button.portal-btn:disabled[aria-busy='true'] {
+  background: #eef7ff;
+  border-color: #bcdaef;
+  color: #075e96;
+  cursor: progress;
+  opacity: 1;
+}
+.mc button.portal-btn > .packing-loader {
+  width: 16px;
+}
+.mc-upload-label {
+  min-inline-size: 7em;
+}
 .mc-card,
 .mc dialog {
   background: white;

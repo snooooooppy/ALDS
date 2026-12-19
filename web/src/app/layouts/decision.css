@@ -8,22 +8,6 @@
   padding: 3px 9px;
   white-space: nowrap;
 }
-.dispatch-upload.has-file {
-  flex-direction: row;
-  justify-content: space-between;
-  padding: 13px 16px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-.dispatch-upload.has-file b {
-  font-size: 13px;
-  overflow-wrap: anywhere;
-  text-align: left;
-}
-.dispatch-upload.has-file span {
-  color: #006596;
-  white-space: nowrap;
-}
 .order-finder,
 .review-actions,
 .offer-strip,
@@ -119,25 +103,44 @@
   background: #f0faf6;
   color: #10634c;
   font-size: 13px;
-  max-height: 168px;
-  overflow: auto;
   border-bottom: 1px solid var(--line);
 }
 .review-notice.warn {
   background: #fff7ed;
   color: #914514;
 }
-.review-notice > div {
+.review-notice.checking {
+  background: #f2f8fd;
+  color: #235886;
+}
+.order-action[aria-busy='true']:disabled {
+  opacity: 1;
+  cursor: progress;
+  text-decoration: none;
+}
+.order-action > .packing-loader {
+  display: flex;
+}
+.order-action > .packing-loader > svg {
+  width: 1.5em;
+  height: 1.5em;
+}
+.review-summary,
+.review-issues > div {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
   gap: 4px 14px;
   overflow-wrap: anywhere;
 }
-.review-notice > div:first-child {
-  position: sticky;
-  top: -7px;
-  background: inherit;
+.review-summary {
+  position: relative;
+  align-items: center;
+  min-height: 22px;
+}
+.review-issues {
+  max-height: calc(5 * (1.55em + 4px));
+  overflow: auto;
 }
 .review-notice .issue-target {
   font-weight: 600;
@@ -146,12 +149,20 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.review-grid .ant-table-thead > tr > th.ant-table-cell {
+.review-grid .ant-table-thead > tr > th.ant-table-cell,
+.decision :is(.result-table, .pending-orders) th {
   height: 40px;
-  padding: 0 7px;
+  padding: 6px 8px;
   background: #f5f8fc;
+  color: #52657e;
   white-space: nowrap;
-  font-size: 13px;
+  font:
+    600 13px/1.55 'Microsoft YaHei',
+    'PingFang SC',
+    sans-serif;
+  border-bottom: 1px solid #f0f0f0;
+  --table-icon: rgb(0 0 0 / 29.4%);
+  --table-icon-active: #2f5597;
 }
 .review-grid .ant-table-filter-trigger {
   margin-inline-end: 0;
@@ -175,7 +186,10 @@
 .review-notice.warn ~ .review-grid {
   height: clamp(270px, calc(100dvh - 430px), 900px);
 }
-.review-notice.warn:has(> div:nth-child(3)) ~ .review-grid {
+.review-issues:has(> div:nth-child(2)) {
+  margin-top: 4px;
+}
+.review-notice:has(.review-issues > div:nth-child(2)) ~ .review-grid {
   height: clamp(270px, calc(100dvh - 530px), 900px);
 }
 

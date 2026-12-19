@@ -245,11 +245,16 @@ export const packingApi = {
   cancel: (id: string) => request<void>(jobs + id, { method: 'DELETE' }),
   status: (id: string) => request<Schemas['PackingJobStatus']>(jobs + id),
   plans: (id: string) => request<PackingPlan[]>(jobs + id + '/plans'),
-  bin: (id: string, plan: string, bin: string, signal?: AbortSignal) =>
-    request<PackingBin>(jobs + id + '/plans/' + plan + '/bins/' + bin, {
-      signal,
-      timeoutMs: 40000,
-    }),
+  original: (id: string, plan: string, signal: AbortSignal) =>
+    request<PackingBin[]>(jobs + id + '/plans/' + plan + '/original', { signal }),
+  bin: (id: string, plan: string, bin: string, signal?: AbortSignal, stage = 0) =>
+    request<PackingBin>(
+      jobs + id + '/plans/' + plan + '/bins/' + bin + (stage ? '?stage=' + stage : ''),
+      {
+        signal,
+        timeoutMs: 40000,
+      },
+    ),
 };
 
 export type Shipment = Schemas['ShipmentSummary'];

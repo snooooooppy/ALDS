@@ -23,7 +23,7 @@ import {
   type OrderListResponse,
   type DatasetStatusResponse,
 } from '@/services/api';
-import { LoadingState, ErrorState } from '@/shared/components/AsyncState';
+import { LoadingState, ErrorState, PackingLoader } from '@/shared/components/AsyncState';
 import { useToast } from '@/shared/hooks/useToast';
 
 const ReviewGrid = lazy(async () => ({
@@ -51,7 +51,8 @@ export function SimulationSettingsPage() {
   const grid = useRef<ReviewHandle>(null);
   const [columns, setColumns] = useState(false);
   const [sizes, setSizes] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [action, setAction] = useState<'refresh' | 'save' | 'download' | 'simulate' | 'columns'>();
+  const busy = !!action;
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
   const draft = useDraft();
@@ -66,8 +67,16 @@ export function SimulationSettingsPage() {
     !!data && !data.missing.length && !!suppliers.length && !!rows.length,
     !!phase,
   );
+  // A new draft or validation result provides a fresh list, even when the issue count is unchanged.
+  const [dismissedIssues, setDismissedIssues] = useState<typeof review.issues>();
+  const reviewHidden = dismissedIssues === review.issues;
+  function reload() {
+    setError('');
+    setAction('refresh');
+    retry((n) => n + 1);
+  }
   async function downloadReview() {
-    setBusy(true);
+    setAction('download');
     try {
       const file = await exportReview(review.lines, store.origin, suppliers);
       const link = document.createElement('a');
@@ -78,7 +87,7 @@ export function SimulationSettingsPage() {
     } catch (e) {
       showToast(e instanceof Error ? e.message : String(e), 'error');
     } finally {
-      setBusy(false);
+      setAction(undefined);
     }
   }
   function jump(index: number, key: Key) {
@@ -111,6 +120,9 @@ export function SimulationSettingsPage() {
       })
       .catch((e) => {
         if (active) setError(String(e));
+      })
+      .finally(() => {
+        if (active) setAction(undefined);
       });
     return () => {
       active = false;
@@ -118,9 +130,9 @@ export function SimulationSettingsPage() {
   }, [attempt]);
   if (!source || !data)
     return error ? (
-      <ErrorState message={error} onRetry={() => retry(attempt + 1)} />
+      <ErrorState message={error} onRetry={reload} />
     ) : (
-      <LoadingState />
+      <LoadingState label="正在读取订单和发运配置…" />
     );
   if (!rows.length)
     return (
@@ -151,8 +163,7 @@ export function SimulationSettingsPage() {
     // Reapplying identical temporary dimensions keeps the previous run valid.
     if (saved.revision !== source.revision) useWorkbenchStore.setState({ simulationId: null });
     // Publishing the first product can unblock both draft review and simulation.
-    if (data.missing.includes('pv') && saved.product_version !== source.product_version)
-      retry((n) => n + 1);
+    if (data.missing.includes('pv') && saved.product_version !== source.product_version) reload();
     return projection.lines;
   };
   const save = async (run: boolean, openSizes = false, checkLines = lines) => {
@@ -162,7 +173,7 @@ export function SimulationSettingsPage() {
       jump(problem.index, problem.key);
       return;
     }
-    setBusy(true);
+    setAction(run ? 'simulate' : 'save');
     setError('');
     try {
       if (dirty) {
@@ -195,17 +206,18 @@ export function SimulationSettingsPage() {
         return;
       }
       setPhase('正在装箱与比价 · ' + ticketCount + ' 票');
+      const notice = window.setTimeout(() => setPhase('深度分析…'), 3000);
       const result = await createSimulation({
         default_origin_city: store.origin,
         suppliers,
-      });
+      }).finally(() => window.clearTimeout(notice));
       client.setQueryData(['new-simulation', result.simulation_id], result);
       store.setSimulation(result.simulation_id, suppliers, store.origin);
       navigate('/simulation-results');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(false);
+      setAction((current) => (current === 'refresh' ? current : undefined));
       setPhase('');
     }
   };
@@ -234,66 +246,90 @@ export function SimulationSettingsPage() {
       <section className="dispatch-panel portal-sheet">
         <div className="portal-line sheet-title">
           <b>当次发运订单明细</b>
-          <small>按方案编号、中心编号及收货中心 SAP 编号分为 {ticketCount} 票</small>
+          <small>
+            {action === 'refresh' ? (
+              <PackingLoader label="正在更新订单和主数据…" />
+            ) : (
+              <>按方案编号、中心编号及收货中心 SAP 编号分为 {ticketCount} 票</>
+            )}
+          </small>
+          {reviewHidden && (
+            <button
+              type="button"
+              className="plain notice-reopen"
+              autoFocus
+              onClick={() => setDismissedIssues(undefined)}
+            >
+              查看核对提示
+            </button>
+          )}
           {Object.keys(filters).length > 0 && (
             <button className="plain" onClick={() => setFilters({})}>
               清除列筛选
             </button>
           )}
-          <button className="plain" onClick={() => setColumns(true)}>
+          <button className="plain" disabled={busy} onClick={() => setColumns(true)}>
             列设置
           </button>
-          <button className="plain" disabled={busy} onClick={() => void save(false)}>
-            保存订单{dirty ? ' *' : ''}
+          <button
+            className="plain order-action"
+            disabled={busy}
+            aria-busy={action === 'save'}
+            onClick={() => void save(false)}
+          >
+            {action === 'save' ? <PackingLoader label={phase} /> : '保存订单' + (dirty ? ' *' : '')}
           </button>
         </div>
-        <ReviewNotice
-          {...review}
-          dimensionLabel={
-            needsSizes || temporaryCount || items.length
-              ? (needsSizes ? '补录尺寸' : '临时尺寸') +
-                (temporaryCount ? ' · 已补 ' + temporaryCount + ' 个物料' : '')
-              : undefined
-          }
-          onDimensions={() => {
-            if (dirty) {
-              if (
-                window.confirm(
-                  '需先保存当前订单修改，再按最新物料编码和包装单位补录尺寸。保存并继续？',
+        <Suspense fallback={<LoadingState label="正在加载订单表格…" />}>
+          <ReviewNotice
+            {...review}
+            hidden={reviewHidden}
+            onClose={() => setDismissedIssues(review.issues)}
+            dimensionLabel={
+              needsSizes || temporaryCount || items.length
+                ? (needsSizes ? '补录尺寸' : '临时尺寸') +
+                  (temporaryCount ? ' · 已补 ' + temporaryCount + ' 个物料' : '')
+                : undefined
+            }
+            onDimensions={() => {
+              if (dirty) {
+                if (
+                  window.confirm(
+                    '需先保存当前订单修改，再按最新物料编码和包装单位补录尺寸。保存并继续？',
+                  )
                 )
-              )
-                void save(false, true);
-            } else if (items.length) setSizes(true);
-            else retry(attempt + 1);
-          }}
-          download={review.hasReviewIssues ? downloadReview : undefined}
-          rows={rows}
-          jump={jump}
-          busy={busy}
-          missing={[
-            ...data.missing.map(
-              (kind) => data.datasets.find((d) => d.kind === kind)?.label ?? kind,
-            ),
-            ...(!suppliers.length && !data.missing.includes('quotes') ? ['供应商报价'] : []),
-          ]}
-        />
-        <OrderFinder
-          errors={review.issues}
-          rows={rows}
-          original={source.rows}
-          busy={busy}
-          undo={
-            undo
-              ? () => {
-                  useDraft.setState(undo);
-                  setUndo(undefined);
-                  setError('');
-                }
-              : undefined
-          }
-          jump={jump}
-        />
-        <Suspense fallback={<LoadingState />}>
+                  void save(false, true);
+              } else if (items.length) setSizes(true);
+              else reload();
+            }}
+            download={review.hasReviewIssues ? downloadReview : undefined}
+            downloading={action === 'download'}
+            rows={rows}
+            jump={jump}
+            busy={busy || sizes || columns}
+            missing={[
+              ...data.missing.map(
+                (kind) => data.datasets.find((d) => d.kind === kind)?.label ?? kind,
+              ),
+              ...(!suppliers.length && !data.missing.includes('quotes') ? ['供应商报价'] : []),
+            ]}
+          />
+          <OrderFinder
+            errors={review.issues}
+            rows={rows}
+            original={source.rows}
+            busy={busy}
+            undo={
+              undo
+                ? () => {
+                    useDraft.setState(undo);
+                    setUndo(undefined);
+                    setError('');
+                  }
+                : undefined
+            }
+            jump={jump}
+          />
           <ReviewGrid
             ref={grid}
             filters={filters}
@@ -332,8 +368,10 @@ export function SimulationSettingsPage() {
       {columns && (
         <ColumnSettingsDialog
           hidden={hidden}
+          saving={action === 'columns'}
           onClose={() => setColumns(false)}
           onSave={(next) => {
+            setAction('columns');
             void savePreferences(next)
               .then(() => {
                 localStorage.setItem('alds-show-all', next.length ? '0' : '1');
@@ -341,7 +379,8 @@ export function SimulationSettingsPage() {
                 setHidden(next);
                 setColumns(false);
               })
-              .catch((e) => showToast(String(e), 'error'));
+              .catch((e) => showToast(String(e), 'error'))
+              .finally(() => setAction(undefined));
           }}
         />
       )}
@@ -355,11 +394,12 @@ export function SimulationSettingsPage() {
             <span>共 {ticketCount} 票 · 按已保存的全局设置测算</span>
           )}
           <button
-            className="portal-btn primary"
+            className="portal-btn primary order-action"
             disabled={busy || blocked}
+            aria-busy={action === 'simulate'}
             onClick={() => void save(true)}
           >
-            {busy ? phase || '处理中…' : '开始执行测算 →'}
+            {action === 'simulate' ? <PackingLoader label={phase} /> : '开始执行测算 →'}
           </button>
         </div>
       </footer>

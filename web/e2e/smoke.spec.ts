@@ -1,9 +1,35 @@
 import { expect, test } from '@playwright/test';
 
-test('workbench shell loads the first step', async ({ page }) => {
+test('从门户进入临床工作台并可返回，商业化入口暂不可用', async ({ page }) => {
   await page.goto('/');
+  const clinical = page.getByRole('link', { name: /临床冷链智能装箱/ });
+  await expect(page.getByText('商业化物流智能助手')).toBeVisible();
+  await expect(page.getByText('即将开放')).toBeVisible();
+  await expect(page.getByRole('link', { name: /商业化物流智能助手/ })).toHaveCount(0);
+  const lid = clinical.locator('.cooler-lid');
+  await clinical.hover();
+  await expect(lid).toHaveCSS('opacity', '1');
+  await page.getByRole('heading', { name: '智能物流门户' }).hover();
+  await expect(lid).toHaveCSS('opacity', '0');
+  await clinical.click();
+  await expect(page).toHaveURL(/\/data-preparation$/);
 
   await expect(page.getByRole('heading', { name: '新建发运装箱与比价决策' })).toBeVisible();
+  await page.getByRole('link', { name: '返回应用门户' }).click();
+  await expect(clinical).toBeVisible();
+});
+
+test('窄屏深色门户支持键盘进入和减少动态效果', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 700 });
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await page.goto('/');
+  const clinical = page.getByRole('link', { name: /临床冷链智能装箱/ });
+  await clinical.focus();
+  await expect(clinical.getByText('进入工作台')).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  expect(await clinical.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/data-preparation$/);
 });
 
 test('passes the dispatch city and selected carriers to simulation settings', async ({ page }) => {
@@ -39,7 +65,7 @@ test('passes the dispatch city and selected carriers to simulation settings', as
       },
     }),
   );
-  await page.goto('/');
+  await page.goto('/data-preparation');
   await page.getByLabel(/发货始发仓/).selectOption('上海');
   await page.getByLabel('选择参选供应商').click();
   await page.locator('label').filter({ hasText: '承运商乙' }).click();

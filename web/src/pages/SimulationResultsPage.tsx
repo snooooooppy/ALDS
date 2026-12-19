@@ -25,7 +25,7 @@ import {
   validBoxCount,
   utilizationText,
 } from '@/modules/simulation-results/selectors';
-import { useEffect, useMemo, useCallback, useState } from 'react';
+import { useEffect, useMemo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PackingViewer from '@/modules/packing/PackingViewer';
 import { PreviewBoundary } from '@/modules/packing/PreviewBoundary';
@@ -43,7 +43,12 @@ import {
   type SimulationResponse,
 } from '@/services/api';
 import { useWorkbenchStore } from '@/stores/workbenchStore';
-import { EmptyState, ErrorState, LoadingState } from '@/shared/components/AsyncState';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PackingLoader,
+} from '@/shared/components/AsyncState';
 import { ExportDialog } from './ValidationExportPage';
 import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
 import { warehouse } from '@/config/warehouse';
@@ -81,7 +86,8 @@ export function SimulationResultsPage() {
   );
   const [error, setError] = useState('');
   const [reviewError, setReviewError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [action, setAction] = useState<'restore' | 'commit' | { id: string; label: string }>();
+  const busy = !!action;
 
   const chosen =
     !simulation?.committed && store.shipmentDraft?.simulationId === simulationId
@@ -94,7 +100,9 @@ export function SimulationResultsPage() {
   const [alertsFirst, setAlertsFirst] = useState(false);
   const [analysis, showAnalysis] = useState(false);
   const [expanded, expand] = useState(() => new Set<string>());
+  const revealOrder = useRef<string | null>(null);
   function toggle(id: string) {
+    revealOrder.current = expanded.has(id) ? null : id;
     expand((previous) => {
       const next = new Set(previous);
       if (next.has(id)) next.delete(id);
@@ -127,9 +135,9 @@ export function SimulationResultsPage() {
     if (!simulationId) {
       return;
     }
+    setError('');
     try {
       setSimulation(await getSimulation(simulationId));
-      setError('');
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     }
@@ -142,6 +150,10 @@ export function SimulationResultsPage() {
   }, [client, fresh, simulationId, load]);
 
   const orders = useMemo(() => simulation?.orders ?? [], [simulation]);
+  const reviewCount = useMemo(
+    () => orders.filter((o) => o.minimum_cost_confirmed === false).length,
+    [orders],
+  );
   const shipping = useMemo(() => {
     const positions = chosen && new Set(chosen);
     return orders.filter((o) => canShip(o) && (!positions || positions.has(o.source_order)));
@@ -255,6 +267,17 @@ export function SimulationResultsPage() {
   );
   const table = useHeaderFilters(filtered, columns, resetScroll);
   const matches = table.rows;
+  // Reveal just the opened group, never newly mounted rows during virtual scrolling.
+  useLayoutEffect(() => {
+    const id = revealOrder.current;
+    if (id === null) return;
+    revealOrder.current = null;
+    const index = matches.findIndex((order) => order.order_id === id);
+    scroll?.querySelector('#order-block-' + index + ' .order-detail')?.scrollIntoView?.({
+      block: 'nearest',
+      inline: 'nearest',
+    });
+  }, [expanded, matches, scroll]);
   const selectable = useMemo(() => matches.filter(canShip), [matches]);
   const selectedMatches = useMemo(
     () => selectable.reduce((n, o) => n + Number(includedSet.has(o.order_id)), 0),
@@ -264,6 +287,9 @@ export function SimulationResultsPage() {
     () => Object.keys(simulation?.pending_orders ?? {}).length,
     [simulation?.pending_orders],
   );
+  const [dismissedRun, setDismissedRun] = useState<string | null>(null);
+  const pendingHidden = pendingCount > 0 && dismissedRun === simulationId;
+  const dismissPending = useCallback(() => setDismissedRun(simulationId), [simulationId]);
   const shippingProblem = useMemo(() => {
     if (shipping.some((o) => warnings[o.order_id])) return '调整未生效，请重算或保留原值';
     if (shipping.some((o) => o.draft_id)) return '请先保存或撤销订单调整';
@@ -325,7 +351,7 @@ export function SimulationResultsPage() {
             <h1>模拟结果</h1>
           </div>
         </header>
-        <LoadingState />
+        <LoadingState label="正在读取模拟结果…" />
       </section>
     );
   }
@@ -347,7 +373,7 @@ export function SimulationResultsPage() {
   };
 
   const previewOrder = async (order: OrderResult, segment: SegmentAdjustment) => {
-    setBusy(true);
+    setAction({ id: order.order_id, label: '正在重算' });
     try {
       const result = await previewAdjustment(simulationId, order.order_id, {
         segments: [segment],
@@ -373,7 +399,7 @@ export function SimulationResultsPage() {
 
       showToast(caught instanceof Error ? caught.message : String(caught), 'error');
     } finally {
-      setBusy(false);
+      setAction(undefined);
     }
   };
 
@@ -399,7 +425,7 @@ export function SimulationResultsPage() {
 
   const discardOrder = async (order: OrderResult) => {
     if (!order.draft_id) return;
-    setBusy(true);
+    setAction({ id: order.order_id, label: '正在撤销' });
     try {
       updateFromAdjustment(
         await discardAdjustment(simulationId, order.order_id, {
@@ -411,12 +437,12 @@ export function SimulationResultsPage() {
     } catch (caught) {
       showToast(caught instanceof Error ? caught.message : String(caught), 'error');
     } finally {
-      setBusy(false);
+      setAction(undefined);
     }
   };
 
   const saveOrder = async (order: OrderResult) => {
-    setBusy(true);
+    setAction({ id: order.order_id, label: '正在保存' });
     try {
       const result = await saveAdjustment(simulationId, order.order_id, {
         segments: [],
@@ -428,7 +454,7 @@ export function SimulationResultsPage() {
     } catch (caught) {
       showToast(caught instanceof Error ? caught.message : String(caught), 'error');
     } finally {
-      setBusy(false);
+      setAction(undefined);
     }
   };
 
@@ -436,7 +462,7 @@ export function SimulationResultsPage() {
     if (!supplierId || supplierId === order.selected_supplier_id) {
       return;
     }
-    setBusy(true);
+    setAction({ id: order.order_id, label: '正在切换' });
     try {
       const result = await saveAdjustment(simulationId, order.order_id, {
         segments: [],
@@ -449,7 +475,7 @@ export function SimulationResultsPage() {
     } catch (caught) {
       showToast(caught instanceof Error ? caught.message : String(caught), 'error');
     } finally {
-      setBusy(false);
+      setAction(undefined);
     }
   };
 
@@ -487,7 +513,7 @@ export function SimulationResultsPage() {
       setExporting(true);
       return;
     }
-    setBusy(true);
+    setAction('commit');
     try {
       setReviewError('');
       const batch = await shipment(simulationId, shipping, true);
@@ -499,19 +525,19 @@ export function SimulationResultsPage() {
     } catch (e) {
       setReviewError(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(false);
+      setAction(undefined);
     }
   };
   const restore = async () => {
     if (!resetTarget || readOnly) return;
-    setBusy(true);
+    setAction('restore');
     try {
       updateFromAdjustment(await restoreRecommendation(simulationId, resetTarget));
       showToast('本票已恢复系统推荐', 'success');
     } catch (e) {
       showToast(String(e), 'error');
     } finally {
-      setBusy(false);
+      setAction(undefined);
       setResetTarget(null);
     }
   };
@@ -573,6 +599,8 @@ export function SimulationResultsPage() {
         pending={simulation.pending_orders}
         count={pendingCount}
         included={orders.length}
+        hidden={pendingHidden}
+        onClose={dismissPending}
       />
       <section className="dispatch-panel portal-sheet">
         <div className="packing-filters" role="group" aria-label="装箱筛选与排序">
@@ -642,8 +670,24 @@ export function SimulationResultsPage() {
               人工修改
             </span>
           )}
+          {pendingHidden && (
+            <button
+              type="button"
+              className="plain notice-reopen"
+              autoFocus
+              onClick={() => setDismissedRun(null)}
+            >
+              查看待维护订单 ({pendingCount})
+            </button>
+          )}
           <output>
             显示 {matches.length} / {orders.length} 票
+            {reviewCount > 0 && (
+              <span title="展开整票比价可查看仍可能降价的箱型">
+                {' '}
+                · 全批 {reviewCount} 票可能降价
+              </span>
+            )}
           </output>
           <button className="plain" disabled={!hasFilters} onClick={clearFilters}>
             清空筛选
@@ -658,7 +702,7 @@ export function SimulationResultsPage() {
           onCancel={() => showAnalysis(false)}
         >
           {analysis && summary && (
-            <Suspense fallback={<LoadingState />}>
+            <Suspense fallback={<LoadingState label="正在加载费用图表…" />}>
               <CostAnalysis batch={summary} orders={orders} />
             </Suspense>
           )}
@@ -721,6 +765,8 @@ export function SimulationResultsPage() {
                 const quantity = order.rows.reduce((n, row) => n + Number(row.qty), 0);
                 const zones = new Set(order.rows.map((r) => r.unit_id)).size;
                 const rejection = warnings[id];
+                const progress =
+                  typeof action === 'object' && action.id === id ? action.label : null;
                 const warning = rejection?.message || overloads.get(id);
                 const changedBox = proposal?.segments.some(
                   (s) =>
@@ -832,26 +878,32 @@ export function SimulationResultsPage() {
                           </small>
                         )}
                       </td>
-                      <td className="align-center">
-                        <span
-                          title={warning || proposal?.reasons?.join('；')}
-                          className={'order-state' + (alerts.has(id) ? ' warning' : '')}
-                        >
-                          {statusText(order)}
-                        </span>
-                        {warnings[id] && (
-                          <button
-                            className="plain"
-                            onClick={() => setWarnings((w) => ({ ...w, [id]: undefined }))}
-                          >
-                            保留原值
-                          </button>
+                      <td className="align-center" aria-busy={!!progress}>
+                        {progress ? (
+                          <PackingLoader className="order-progress" label={progress} />
+                        ) : (
+                          <>
+                            <span
+                              title={warning || proposal?.reasons?.join('；')}
+                              className={'order-state' + (alerts.has(id) ? ' warning' : '')}
+                            >
+                              {statusText(order)}
+                            </span>
+                            {warnings[id] && (
+                              <button
+                                className="plain"
+                                onClick={() => setWarnings((w) => ({ ...w, [id]: undefined }))}
+                              >
+                                保留原值
+                              </button>
+                            )}
+                            {pending ? (
+                              <small>已修改未保存</small>
+                            ) : modified(order) ? (
+                              <small>已保存</small>
+                            ) : null}
+                          </>
                         )}
-                        {pending ? (
-                          <small>已修改未保存</small>
-                        ) : modified(order) ? (
-                          <small>已保存</small>
-                        ) : null}
                       </td>
                       <td className="order-tools">
                         <button
@@ -1010,8 +1062,16 @@ export function SimulationResultsPage() {
         open={!!resetTarget}
         okText="确认恢复"
         cancelText="保留当前方案"
-        confirmLoading={busy}
+        cancelButtonProps={{ disabled: busy }}
         okButtonProps={{ danger: true, disabled: readOnly }}
+        footer={(buttons) => (
+          <div className="adjustment-actions">
+            {action === 'restore' && (
+              <PackingLoader className="adjustment-progress" label="正在恢复" />
+            )}
+            {buttons}
+          </div>
+        )}
         onOk={() => void restore()}
         onCancel={() => !busy && setResetTarget(null)}
       >
@@ -1036,7 +1096,7 @@ export function SimulationResultsPage() {
             pending: pendingCount,
             manual: shipping.filter(modified).length,
             scalar: simulation.parameters.mode !== 'enforce_3d',
-            busy,
+            busy: action === 'commit',
             disabled: !!problem || isLoading,
             confirm: () => void confirm(),
           }}

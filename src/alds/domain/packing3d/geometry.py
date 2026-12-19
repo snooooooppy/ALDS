@@ -67,7 +67,6 @@ def validate(size: Size, items: list[Row], placed: list[Row]) -> str | None:
         spec = items[r["type"]]
         if r["rotation"] not in spec["rotations"]:
             return "方向不允许"
-        sap = spec["sap_code"]
         x, y, z = r["pos"]
         length, w, h = r["size"] = oriented(spec["size"], r["rotation"])
         if min(x, y, z) < 0 or not fits((x + length, y + w, z + h), size):
@@ -109,8 +108,6 @@ def validate(size: Size, items: list[Row], placed: list[Row]) -> str | None:
             if len(supports) != 1:
                 return "禁止跨盒支撑"
             below = placed[supports[0]]
-            if items[below["type"]]["sap_code"] != sap:
-                return "禁止不同产品叠放"
             if below["pos"][:2] != r["pos"][:2] or below["size"][:2] != r["size"][:2]:
                 return "上下包装未对齐"
         if spec.get("max_layers") and layers > spec["max_layers"]:

@@ -169,7 +169,11 @@ def test_manual_request_can_recover_a_priced_zone_only_after_real_validation(
                 results[uid, sid] = dict(status="UNKNOWN", termination="time_limit", message="超时")
         return results
 
-    with patch.object(worker, "select", side_effect=timed_out):
+    # Exercise manual / fixed-bill recovery after even the retry budget is exhausted.
+    with (
+        patch.object(worker, "select", side_effect=timed_out),
+        patch("alds.application.cost_search.BATCH_SECONDS", 0),
+    ):
         base, path, order = _simulate(client, ["A", "B", "C"])
     assert order["selected_supplier_id"] is None
     oid = order["order_id"]

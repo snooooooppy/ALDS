@@ -16,14 +16,16 @@ from alds.domain.packing3d.geometry import (
     Row,
     Size,
     box_requires_weight,
+    fits,
     load_ok,
     mass_center,
     metrics,
+    oriented,
     placement_profile,
     validate,
     within_offset,
 )
-from alds.domain.packing3d.layers import UPRIGHT
+from alds.domain.packing3d.layers import DEFAULT_ROTATIONS, UPRIGHT
 
 
 def _ordered_lines(unit: Row) -> list[Row]:
@@ -57,7 +59,7 @@ def problem(
                 line=line["line_no"],
                 size=size,
                 qty=int(line["qty"]),
-                **{"rotations": UPRIGHT, **spec},
+                **{"rotations": DEFAULT_ROTATIONS, **spec},
             )
         )
     bins: list[Row] = []
@@ -128,13 +130,210 @@ def failure_details(result: Row) -> Row:
     return dict(code=code, message=message, termination=termination)
 
 
+def _parallel_limit(item: Row, size: Size) -> int | None:
+    """Upper bound for identical long packages whose columns cannot cross.
+
+    Each column has a fixed footprint. If even the narrowest edge plus the
+    shortest long edge exceeds both floor dimensions, perpendicular columns
+    must intersect. Parallel columns share one strip across the box.
+    """
+    turns = [oriented(item["size"], r) for r in item["rotations"]]
+    options = [(max(x, y), min(x, y), z) for x, y, z in turns if fits((x, y, z), size)]
+    if not options:
+        return 0
+    span = max(size[:2])
+    if min(t[0] for t in options) + min(t[1] for t in options) <= span:
+        return None
+    # Relax direction and ignore any stack limits. Every column of width w
+    # holds at most floor(H/z) copies, so this density bound is conservative.
+    return max(span * (size[2] // z) // w for _, w, z in options)
+
+
+def _can_try_single(req: Row, box: Row) -> bool:
+    size, rule = box["size"], box["rule"]
+    counts: Counter[str] = Counter()
+    volume = weight = 0
+    for item in req["items"]:
+        limit = _parallel_limit(item, size)
+        if limit is not None and item["qty"] > limit:
+            return False
+        counts[item["sap_code"]] += item["qty"]
+        volume += prod(item["size"]) * item["qty"]
+        weight += (item.get("weight_g") or 0) * item["qty"]
+    if volume > Decimal(req["alpha"]) * prod(size):
+        return False
+    if rule.get("max_payload_g") is not None and weight > rule["max_payload_g"]:
+        return False
+    return not any(
+        limit is not None and counts[sap] > limit for sap, limit in box["limits"].items()
+    )
+
+
+def cost_bound(req: Row, result: Row) -> int:
+    """Lower bound in thousandths of a yuan, on the unrestricted catalog only."""
+    boxes = req["bins"]
+    cheapest = min(b["cost_minor"] for b in boxes)
+    if cheapest <= 0:
+        return 0
+    # In any multi-carton solution the largest carton must be able to
+    # accommodate at least the average volume. Price the rest at the minimum.
+    volume = sum(prod(i["size"]) * i["qty"] for i in req["items"])
+    bounds = []
+    # Count equal-volume goods exactly. Otherwise round capacities UP to a grid. Even
+    # the cheapest unbounded mix in this relaxation must be paid for.
+    unit_volumes = {prod(i["size"]) for i in req["items"]}
+    exact = len(unit_volumes) == 1 and sum(i["qty"] for i in req["items"]) <= 2048
+    step = next(iter(unit_volumes)) if exact else max(1, (volume + 255) // 256)
+    needed = (volume + step - 1) // step
+    options = []
+    for box in boxes:
+        price = box["cost_minor"]
+        if box["box_type"] not in result.get("excluded_singles", ()) and _can_try_single(req, box):
+            bounds.append(price)
+        capacity = int(Decimal(req["alpha"]) * prod(box["size"]))
+        if capacity and req.get("max_containers", 1) > 1:
+            units = capacity // step if exact else (capacity + step - 1) // step
+            if units:
+                options.append((units, price))
+            n = max(2, (volume + capacity - 1) // capacity)
+            bounds.append(price + (n - 1) * cheapest)
+    if options and volume > max(int(Decimal(req["alpha"]) * prod(b["size"])) for b in boxes):
+        dp = [0]
+        for units in range(1, needed + 1):
+            dp.append(min(price + dp[max(0, units - cap)] for cap, price in options))
+        cheapest = max(cheapest, dp[-1])
+    # lowest_cost starts with unpacked count, then total price. Later
+    # components (box count, unused volume, height) cannot improve that price.
+    native = (result.get("optimality") or {}).get("lower_bound") or []
+    floor = native[1] if len(native) >= 2 and native[0] == 0 else 0
+    return max(cheapest, min(bounds, default=cheapest), floor, result.get("catalog_floor", 0))
+
+
+def minimum_cost_confirmed(req: Row, result: Row) -> bool:
+    if result["status"] != "FEASIBLE" or not result["bins"]:
+        return False
+    prices = {b["box_type"]: b["cost_minor"] for b in req["bins"]}
+    total = sum(prices[b["box_type"]] for b in result["bins"])
+    return total > 0 and (
+        total == cost_bound(req, result)
+        or (result.get("optimality") or {}).get("code") == "proven_optimal"
+    )
+
+
 def solve(req: Row, seconds: float = 2) -> Row:
     if not req or not req["bins"] or not req["items"]:
         return failure("INVALID_INPUT", "箱型、尺寸或货物缺失")
     if sum(i["qty"] for i in req["items"]) > PACKING_ITEM_LIMIT:
         return failure("UNKNOWN", f"单温区超过 {PACKING_ITEM_LIMIT} 件")
-    # Packvium receives the complete priced stock once, including cartons that
-    # cannot hold the entire order on their own. Manual stock must be used exactly.
+    if req.get("search_stage"):
+        return _solve_stock(req, seconds)
+    # A larger search space can displace a cheaper upright solution within
+    # Packvium's effort budget. Keep that solution as an incumbent.
+    if not any(tuple(i["rotations"]) == DEFAULT_ROTATIONS for i in req["items"]):
+        return _search(req, seconds)
+    upright = [
+        dict(i, rotations=UPRIGHT) if tuple(i["rotations"]) == DEFAULT_ROTATIONS else i
+        for i in req["items"]
+    ]
+    start = monotonic()
+    baseline = _search(dict(req, items=upright), seconds)
+    if baseline["status"] != "FEASIBLE":
+        remaining = seconds - (monotonic() - start)
+        if remaining <= 0:
+            return failure("UNKNOWN", "计算超时，尚未验证侧放")
+        return _search(req, remaining)
+
+    # Recheck the price bound with every permitted rotation.
+    # Fixed inventory only needs a verified layout. Preview still tries all turns.
+    baseline.pop("optimality", None)
+    if "max_containers" not in req:
+        return baseline
+    prices = {b["box_type"]: b["cost_minor"] for b in req["bins"]}
+
+    volumes = {b["box_type"]: prod(b["size"]) for b in req["bins"]}
+
+    def cost(result: Row) -> tuple[int, int, int]:
+        ids = [b["box_type"] for b in result["bins"]]
+        return sum(prices[k] for k in ids), len(ids), sum(volumes[k] for k in ids)
+
+    bound = cost(baseline)
+    if bound[1] == 1 and minimum_cost_confirmed(req, baseline):
+        return baseline
+    remaining = seconds - (monotonic() - start)
+    if remaining <= 0:
+        return baseline
+    expanded = _search(req, remaining)
+    if expanded["status"] == "FEASIBLE" and cost(expanded) < bound:
+        return expanded
+    if expanded.get("single_attempts"):
+        baseline["expanded_attempts"] = expanded["single_attempts"]
+    if expanded.get("optimality") and cost_bound(req, expanded) == bound[0]:
+        # The expanded request, not the restricted incumbent, supplied this bound.
+        baseline["catalog_floor"] = bound[0]
+    return baseline
+
+
+def _search(req: Row, seconds: float) -> Row:
+    boxes = req["bins"]
+    if len(boxes) < 2 or not req.get("max_containers") or seconds <= 0:
+        return _solve_stock(req, seconds)
+
+    prices = {b["box_type"]: b.get("cost_minor", 0) for b in boxes}
+    low, high = min(prices.values()), max(prices.values())
+    if low <= 0 or low == high:
+        return _solve_stock(req, seconds)
+
+    # Give cheaper singles a chance in price order before expensive stock consumes
+    # the search budget. A timeout is not evidence that a cheaper carton fails.
+    start = monotonic()
+    incumbent = None
+    attempts: list[Row] = []
+    candidates = sorted(
+        (b for b in boxes if b["cost_minor"] < high and _can_try_single(req, b)),
+        key=lambda b: (b["cost_minor"], prod(b["size"]), b["box_type"]),
+    )
+    for index, box in enumerate(candidates):
+        remaining = seconds / 2 - (monotonic() - start)
+        if remaining <= 0:
+            break
+        # Each remaining price candidate gets a share. Unused time rolls over.
+        probe = _solve_stock(
+            dict(req, bins=[box], max_containers=1), remaining / (len(candidates) - index)
+        )
+        if probe["status"] != "FEASIBLE":
+            attempts.append(
+                dict(
+                    box=box["box_type"],
+                    status=probe["status"],
+                    termination=probe.get("termination"),
+                    refusals=probe.get("refusals", []),
+                )
+            )
+            continue
+        probe.pop("optimality", None)
+        if attempts:
+            probe["single_attempts"] = attempts
+        if minimum_cost_confirmed(req, probe):
+            return probe
+        incumbent = probe
+        break
+
+    result = _solve_stock(req, max(0, seconds - (monotonic() - start)))
+    if attempts:
+        result["single_attempts"] = attempts
+    if incumbent is None:
+        return result
+    if result["status"] == "FEASIBLE":
+        cost = sum(prices[b["box_type"]] for b in result["bins"])
+        volumes = {b["box_type"]: prod(b["size"]) for b in boxes}
+        volume = sum(volumes[b["box_type"]] for b in result["bins"])
+        key = incumbent["bins"][0]["box_type"]
+        if (cost, len(result["bins"]), volume) <= (prices[key], 1, volumes[key]):
+            return result
+    return incumbent
+
+
+def _solve_stock(req: Row, seconds: float) -> Row:
     items = req["items"]
     alpha = Decimal(req["alpha"])
     fixed = "max_containers" not in req
@@ -165,6 +364,7 @@ def solve(req: Row, seconds: float = 2) -> Row:
         alpha=alpha,
         max_containers=maximum,
         fixed=fixed,
+        stage=req.get("search_stage", 0),
     )
     if status != "FEASIBLE":
         if status == "UNKNOWN" and fixed and len(boxes) == 1:
@@ -258,7 +458,7 @@ def solve(req: Row, seconds: float = 2) -> Row:
                     collision="PASS",
                     rotation="PASS",
                     support="PASS",
-                    same_sku_stack="PASS",
+                    aligned_stack="PASS",
                     single_support="PASS",
                     top_loading="PASS",
                     weight="PASS" if rule.get("max_payload_g") else "NOT_VERIFIED",

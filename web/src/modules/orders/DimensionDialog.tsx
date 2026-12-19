@@ -1,6 +1,7 @@
 import { Button, Modal, Select } from 'antd';
 import { useState } from 'react';
 import { saveDimensions, type DimensionItem, type OrderListResponse } from '@/services/api';
+import { PackingLoader } from '@/shared/components/AsyncState';
 import './dimensions.css';
 
 const fields = [
@@ -26,6 +27,7 @@ type Props = {
   onClose: () => void;
   onSaved: (orders: OrderListResponse, message: string, run: boolean) => void;
 };
+type Action = 'temporary' | 'clear' | 'publish' | 'simulate';
 
 export function DimensionDialog({
   source,
@@ -42,7 +44,8 @@ export function DimensionDialog({
   const [name, setName] = useState(selected.name);
   const [temperature, setTemperature] = useState(selected.temperature);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Action>();
+  const busy = !!pending;
   const [publishing, setPublishing] = useState(false);
   const changed = fields.some(([k]) => dims[k] !== form(selected)[k]);
   function select(item: DimensionItem) {
@@ -54,7 +57,8 @@ export function DimensionDialog({
     setName(item.name);
     setTemperature(item.temperature);
   }
-  async function submit(action: 'temporary' | 'clear' | 'publish', run = false) {
+  async function submit(choice: Action) {
+    const action = choice === 'simulate' ? 'temporary' : choice;
     if (
       action === 'temporary' &&
       fields.some(
@@ -74,7 +78,7 @@ export function DimensionDialog({
       !window.confirm('撤销后，该物料涉及的订单将重新标记为待补尺寸。继续？')
     )
       return;
-    setBusy(true);
+    setPending(choice);
     setError('');
     try {
       const saved = await saveDimensions(
@@ -95,13 +99,21 @@ export function DimensionDialog({
           : action === 'clear'
             ? '已撤销临时尺寸'
             : '已应用到本批次的 ' + selected.ticket_count + ' 票订单，未写入主数据';
-      onSaved(saved, message, run);
+      onSaved(saved, message, choice === 'simulate');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-      setBusy(false);
+      setPending(undefined);
     }
   }
-  const disabled = selected.conflict || busy;
+  function actionProps(choice: Action) {
+    const active = pending === choice;
+    return {
+      disabled: selected.conflict || (busy && !active),
+      'aria-busy': active,
+      loading: active && { icon: <PackingLoader /> },
+      onClick: () => void submit(choice),
+    };
+  }
   return (
     <Modal
       className="size-correction"
@@ -220,7 +232,7 @@ export function DimensionDialog({
             >
               返回
             </Button>
-            <Button type="primary" loading={busy} onClick={() => void submit('publish')}>
+            <Button type="primary" {...actionProps('publish')}>
               确认写入产品主数据
             </Button>
           </>
@@ -230,25 +242,18 @@ export function DimensionDialog({
           <>
             {selected.temporary && (
               <>
-                <Button disabled={disabled} type="link" danger onClick={() => void submit('clear')}>
+                <Button type="link" danger {...actionProps('clear')}>
                   撤销补录
                 </Button>
-                <Button disabled={disabled || changed} onClick={() => setPublishing(true)}>
+                <Button disabled={busy || changed} onClick={() => setPublishing(true)}>
                   写入产品主数据
                 </Button>
               </>
             )}
             {(!selected.temporary || changed) && (
-              <Button disabled={disabled} onClick={() => void submit('temporary')}>
-                保存临时尺寸
-              </Button>
+              <Button {...actionProps('temporary')}>保存临时尺寸</Button>
             )}
-            <Button
-              type="primary"
-              loading={busy}
-              disabled={selected.conflict}
-              onClick={() => void submit('temporary', true)}
-            >
+            <Button type="primary" {...actionProps('simulate')}>
               {selected.temporary && !changed ? '重新测算' : '保存并测算'}
             </Button>
           </>

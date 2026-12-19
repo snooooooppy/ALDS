@@ -430,6 +430,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/packing-jobs/{job_id}/plans/{plan_id}/original": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Job Original */
+        get: operations["job_original_api_v1_packing_jobs__job_id__plans__plan_id__original_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/preferences": {
         parameters: {
             query?: never;
@@ -1205,6 +1222,8 @@ export interface components {
         };
         /** LayoutMetrics */
         LayoutMetrics: {
+            /** Adjacent Step Mm */
+            adjacent_step_mm?: number;
             /** Center Height Mm */
             center_height_mm?: number;
             /** Center Of Gravity Mm */
@@ -1223,14 +1242,24 @@ export interface components {
             floor_ratio?: number;
             /** Height Mm */
             height_mm?: number;
+            /** Isolated Upper Count */
+            isolated_upper_count?: number;
+            /** Lateral Clearance Mm */
+            lateral_clearance_mm?: number;
             /** Layer Count */
             layer_count?: number;
+            /** Layer Inset */
+            layer_inset?: number;
             /** Layers */
             layers?: components["schemas"]["LayerSummary"][];
             /** Max Stack Layers */
             max_stack_layers?: number;
             /** Offset Mm */
             offset_mm?: number;
+            /** Rotation Changes */
+            rotation_changes?: number;
+            /** Side Contact Ratio */
+            side_contact_ratio?: number;
             /** Uneven Heights */
             uneven_heights?: number;
         };
@@ -1349,6 +1378,11 @@ export interface components {
              */
             center_id: string;
             /**
+             * Cost Review Reason
+             * @default null
+             */
+            cost_review_reason: string | null;
+            /**
              * Current Amount
              * @default null
              */
@@ -1375,6 +1409,11 @@ export interface components {
             manual_changes?: {
                 [key: string]: string;
             };
+            /**
+             * Minimum Cost Confirmed
+             * @default null
+             */
+            minimum_cost_confirmed: boolean | null;
             /** Order Id */
             order_id: string;
             /**
@@ -1622,12 +1661,16 @@ export interface components {
             metrics: components["schemas"]["PackingMetrics"];
             /** Placements */
             placements: components["schemas"]["PackingPlacement"][];
+            /** Preview Rank */
+            preview_rank?: number[];
             /** Recommended Mode */
             recommended_mode?: string;
             /** Revision */
             revision: number;
             /** Schema Version */
             schema_version: string;
+            /** Search Depth */
+            search_depth?: number;
             /** Sequence Mode */
             sequence_mode: string;
             /** Temperature */
@@ -1709,6 +1752,8 @@ export interface components {
         };
         /** PackingMetrics */
         PackingMetrics: {
+            /** Adjacent Step Mm */
+            adjacent_step_mm?: number;
             /** Center Height Mm */
             center_height_mm?: number;
             /** Center Of Gravity Mm */
@@ -1731,8 +1776,14 @@ export interface components {
             geometric_utilization: number;
             /** Height Mm */
             height_mm?: number;
+            /** Isolated Upper Count */
+            isolated_upper_count?: number;
+            /** Lateral Clearance Mm */
+            lateral_clearance_mm?: number;
             /** Layer Count */
             layer_count?: number;
+            /** Layer Inset */
+            layer_inset?: number;
             /** Layers */
             layers?: components["schemas"]["LayerSummary"][];
             /** Max Stack Layers */
@@ -1745,6 +1796,10 @@ export interface components {
             packed_volume_l: number;
             /** Packed Weight G */
             packed_weight_g?: number;
+            /** Rotation Changes */
+            rotation_changes?: number;
+            /** Side Contact Ratio */
+            side_contact_ratio?: number;
             /** Uneven Heights */
             uneven_heights?: number;
         };
@@ -1826,10 +1881,12 @@ export interface components {
              * Rotations
              * @default [
              *       "XYZ",
-             *       "YXZ"
+             *       "YXZ",
+             *       "XZY",
+             *       "ZXY"
              *     ]
              */
-            rotations: ("XYZ" | "YXZ" | "XZY" | "YZX" | "ZXY" | "ZYX")[];
+            rotations: ("XYZ" | "YXZ" | "XZY" | "ZXY" | "YZX" | "ZYX")[];
             /**
              * Weight G
              * @default null
@@ -1939,6 +1996,11 @@ export interface components {
             manual_price: boolean;
             /** Max Box Count */
             max_box_count: number;
+            /**
+             * Minimum Cost Confirmed
+             * @default null
+             */
+            minimum_cost_confirmed: boolean | null;
             /**
              * Note
              * @default null
@@ -3087,7 +3149,9 @@ export interface operations {
     };
     job_bin_api_v1_packing_jobs__job_id__plans__plan_id__bins__bin_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                stage?: number;
+            };
             header?: never;
             path: {
                 job_id: string;
@@ -3105,6 +3169,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PackingBinDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_original_api_v1_packing_jobs__job_id__plans__plan_id__original_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackingBinDetail"][];
                 };
             };
             /** @description Validation Error */

@@ -11,6 +11,7 @@ from alds.adapters.persistence.repositories import DatasetSnapshot
 from alds.application import master_data
 from alds.application import packing_service as packing
 from alds.application.contract_quotes import update_quotes
+from alds.application.cost_search import refine
 from alds.application.dimensions import AXES, Sizes, apply_sizes
 from alds.domain import capacity, master, pricing
 from alds.domain import packing as V
@@ -125,6 +126,38 @@ def build_context(
     return ctx, cfg
 
 
+def _confirm_order(
+    comparison: dict[str, Any],
+    units: list[dict[str, Any]],
+    selections: dict[tuple[str, str], dict[str, Any]],
+) -> None:
+    """Compare supplier totals only after same-bill promotions and segment rounding."""
+    sid = comparison["selected_supplier"]
+    if not sid:
+        return
+    selected = next(p for p in comparison["proposals"] if p["supplier_id"] == sid)
+    price = Decimal(selected["total_amount"])
+    unresolved = []
+    for proposal in comparison["proposals"]:
+        supplier = proposal["supplier_id"]
+        answers = [selections.get((unit["unit_id"], supplier)) for unit in units]
+        if any(a is None for a in answers):
+            # Missing a required route tariff makes this carrier ineligible.
+            continue
+        total = Decimal(0)
+        boxes = []
+        for answer in answers:
+            assert answer is not None
+            total += (Decimal(answer.get("catalog_floor", 0)) / 1000).quantize(
+                Q2, rounding=ROUND_HALF_UP
+            )
+            boxes.extend(answer.get("pending_boxes", ()))
+        if total < price:
+            unresolved.append(dict(supplier=supplier, boxes=list(dict.fromkeys(boxes))))
+    comparison["minimum_cost_confirmed"] = not unresolved
+    comparison["cost_review"] = unresolved
+
+
 def run_scope(
     ctx: dict[str, Any],
     scope: str,
@@ -215,6 +248,7 @@ def run_scope(
 
     cache = selection_cache if selection_cache is not None else {}
     selections = ctx["worker"].select(requests(), cache)
+    refine(ctx["worker"], requests(), selections, cache)
     layouts = ctx.setdefault("verified_layouts", {})
     comparisons: list[dict[str, Any]] = []
     for oid in sorted(by_order):
@@ -264,6 +298,7 @@ def run_scope(
                     unit, plan, supplier_id, ctx["volume_map"], rate_index, cfg, issues
                 )
                 line["optimality"] = solution.get("optimality")
+                line["minimum_cost_confirmed"] = solution.get("minimum_cost_confirmed")
                 line["termination"] = solution.get("termination")
                 line["box_options"] = options
                 line["total_volume_l"] = str(unit["total_volume_l"])
@@ -343,6 +378,7 @@ def run_scope(
             automatic=True,
             cache=cache,
         )
+        _confirm_order(comparison, by_order[comparison["order_id"]], selections)
         dispatch.extend(build_dispatch(comparison, cfg))
 
     inputs = {

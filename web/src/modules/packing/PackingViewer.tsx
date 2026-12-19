@@ -2,7 +2,10 @@ import { useMemo, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useHeaderFilters } from '@/shared/components/TableFilters';
+import { LoadingState, PackingLoader } from '@/shared/components/AsyncState';
 import { packingApi, type PackingPlan as Plan } from '@/services/api';
+import { usePreview } from './usePreview';
+import { belowCut, originalSize, show } from './sceneModel';
 import { previewLayouts, timeline } from './layouts';
 import type { OrderResult } from '@/services/api';
 import { materialColors } from './colors';
@@ -14,7 +17,7 @@ const labels: Record<string, string> = {
   bounds: '空间边界',
   collision: '货物碰撞',
   rotation: '允许方向',
-  same_sku_stack: '仅同款叠放',
+  aligned_stack: '上下底面对齐',
   single_support: '单盒完整承托',
   top_loading: '从箱顶逐件装入',
   support: '底面支撑',
@@ -46,7 +49,6 @@ export default function PackingViewer({
   const [error, setError] = useState('');
   const [full, maximize] = useState(false);
   const [choice, choose] = useState('');
-  const [group, setGroup] = useState(0);
   const [box, setBox] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -68,7 +70,6 @@ export default function PackingViewer({
     setError('');
     setJob('');
     choose('');
-    setGroup(0);
     setBox(0);
     const timer = setTimeout(
       () =>
@@ -98,8 +99,10 @@ export default function PackingViewer({
     refetchInterval: (q) => (q.state.data?.status === 'RUNNING' ? 500 : false),
   });
   const plans = useQuery({
-    queryKey: ['plans', job],
-    enabled: status.data?.status === 'DONE',
+    queryKey: ['plans', job, status.data?.status],
+    enabled: !!job && !!status.data && status.data.status !== 'ERROR',
+    placeholderData: (previous, query) => (query?.queryKey[1] === job ? previous : undefined),
+    refetchInterval: status.data?.status === 'RUNNING' ? 250 : false,
     queryFn: () => packingApi.plans(job),
     retry: false,
   });
@@ -109,39 +112,30 @@ export default function PackingViewer({
     list.find((p) => p.selected && (attempt > 0 || p.bins.length)) ||
     list.find((p) => p.bins.length) ||
     list[0];
-  const details = useQuery({
-    queryKey: ['bins', job, plan?.plan_id],
+  const billed = useQuery({
+    queryKey: ['original', job, plan?.plan_id],
     enabled: !!plan?.bins.length,
-    queryFn: async ({ signal }) => {
-      // The local solver uses a single worker. Queue requests here so that each
-      // bin has its own timeout and changing supplier cancels the rest.
-      const result: Bin[] = [];
-      for (const b of plan.bins) {
-        signal.throwIfAborted();
-        result.push(await packingApi.bin(job, plan.plan_id, b.bin_id, signal));
-      }
-      return result;
-    },
+    queryFn: ({ signal }) => packingApi.original(job, plan.plan_id, signal),
     retry: false,
     staleTime: Infinity,
     gcTime: 30000,
   });
-  const groups = useMemo(() => {
-    const result = new Map<string, Bin[]>();
-    for (const bin of details.data ?? []) {
-      const key = JSON.stringify([bin.box_type, bin.temperature]);
-      const members = result.get(key) ?? [];
-      members.push(bin);
-      result.set(key, members);
-    }
-    return [...result.values()];
-  }, [details.data]);
-  const originals = group === -1 ? details.data : groups[group];
+  const cartons = billed.data ?? [];
+  const active = cartons[box];
+  const details = usePreview(job, plan?.plan_id, active, attempt === 0);
+  const progress = details.isFetching
+    ? '正在优化摆放，当前为原方案'
+    : details.isSearching
+      ? '正在比较更多摆法…'
+      : status.data?.status === 'RUNNING'
+        ? '正在计算其他方案…'
+        : '';
   const center = order.center_id;
   const issue =
     error ||
     status.error?.message ||
     plans.error?.message ||
+    billed.error?.message ||
     details.error?.message ||
     status.data?.message;
   return createPortal(
@@ -175,32 +169,18 @@ export default function PackingViewer({
         </button>
       </header>
       <div className="pv-layout">
-        {groups.length > 1 && (
-          <nav aria-label="切换箱组">
-            {groups.map(([bin, ...others], i) => (
+        {cartons.length > 1 && (
+          <nav aria-label="切换箱体">
+            {cartons.map((bin, i) => (
               <button
                 key={bin.bin_id}
-                aria-pressed={group === i}
-                className={group === i ? 'active' : ''}
-                onClick={() => {
-                  setGroup(i);
-                  setBox(0);
-                }}
+                aria-pressed={box === i}
+                className={box === i ? 'active' : ''}
+                onClick={() => setBox(i)}
               >
-                箱组 {i + 1}：{bin.box_type} ({bin.temperature}) × {others.length + 1}箱
+                第 {i + 1} 箱 · {bin.box_type}（{bin.temperature}）
               </button>
             ))}
-            {groups.length > 1 && (
-              <button
-                className={group === -1 ? 'active' : ''}
-                onClick={() => {
-                  setGroup(-1);
-                  setBox(0);
-                }}
-              >
-                全部箱组
-              </button>
-            )}
           </nav>
         )}
         <aside className="pv-suppliers">
@@ -221,7 +201,6 @@ export default function PackingViewer({
               key={p.plan_id}
               onClick={() => {
                 choose(p.plan_id);
-                setGroup(0);
                 setBox(0);
                 dialog.current?.scrollTo(0, 0);
               }}
@@ -237,42 +216,42 @@ export default function PackingViewer({
               </span>
             </button>
           ))}
-          {originals && originals.length > 1 && <h4>切换箱体</h4>}
-          {originals &&
-            originals.length > 1 &&
-            originals.map((b, i) => (
-              <button
-                key={b.bin_id}
-                className={'pv-bin' + (i === box ? ' active' : '')}
-                aria-pressed={i === box}
-                title="查看本箱明细"
-                onClick={() => {
-                  setBox(i);
-                  dialog.current?.scrollTo(0, 0);
-                }}
-              >
-                第 {i + 1} 箱 · {b.box_type}
-              </button>
-            ))}
         </aside>
         {issue ? (
           <p className="pv-message">{issue}</p>
-        ) : originals?.length ? (
+        ) : active ? (
           <Inspection
-            key={job + ':' + plan.plan_id + ':' + group}
+            key={job + ':' + plan.plan_id + ':' + active.bin_id}
             rows={order.rows}
-            originals={originals}
+            original={details.initial ?? active}
+            improved={details.improved}
+            progress={progress}
             box={box}
-            setBox={setBox}
+            total={cartons.length}
           />
         ) : (
-          <p className="pv-message">
-            {details.isFetching
-              ? '正在加载全部 ' + plan.bins.length + ' 箱…'
-              : plan && !plan.bins.length
-                ? plan.status + ' · ' + plan.message
-                : '正在计算三维布局 ' + (status.data?.progress || 0) + '%'}
-          </p>
+          <div className="pv-message">
+            {plan && !plan.bins.length ? (
+              <>
+                <p>
+                  {plan.status} · {plan.message}
+                </p>
+                {progress && <PackingLoader label={progress} />}
+              </>
+            ) : status.data?.status === 'DONE' && !plans.isFetching && !billed.isFetching ? (
+              '暂无装箱方案'
+            ) : (
+              <LoadingState
+                label={
+                  billed.isFetching
+                    ? '正在加载全部 ' + plan.bins.length + ' 箱…'
+                    : status.data?.status === 'DONE'
+                      ? '正在加载装箱方案…'
+                      : '正在计算三维布局 ' + (status.data?.progress || 0) + '%'
+                }
+              />
+            )}
+          </div>
         )}
       </div>
     </dialog>,
@@ -281,32 +260,58 @@ export default function PackingViewer({
 }
 export function Inspection({
   rows,
-  originals,
+  original: initial,
+  improved,
+  progress,
   box,
-  setBox,
+  total,
 }: {
   rows: OrderResult['rows'];
-  originals: Bin[];
+  original: Bin;
+  improved?: Bin;
+  progress?: string;
   box: number;
-  setBox: (index: number) => void;
+  total: number;
 }) {
-  const { byBox, views, notice } = useMemo(() => previewLayouts(originals), [originals]);
+  // Once the user touches the viewer, even the first asynchronous response
+  // must wait for explicit acceptance before replacing the visible layout.
+  const [pinned, pin] = useState<Bin>();
+  const original = pinned ?? initial;
+  const update = improved ?? initial;
+  const offer = original !== update && !!update.layouts?.variant_2;
+  const hold = () => pin(original);
+  const interaction = { onPointerDownCapture: hold, onWheelCapture: hold, onKeyDownCapture: hold };
+  const options = useMemo(() => previewLayouts(original), [original]);
   const [mode, change] = useState(0);
-  const bins = views[mode];
-  const bin = bins[box];
-  const options = byBox[box];
+  const bin = options[mode] ?? options[0];
+  const notice = options.length === 1 ? '暂无其他可行摆法' : '';
   const m = bin.metrics;
-  const { items, starts, stops } = useMemo(() => timeline(bins), [bins]);
+  const stops = useMemo(() => timeline(bin), [bin]);
   const colors = useMemo(() => materialColors(rows.map((row) => row.sap_code)), [rows]);
-  const n = items.length;
+  const n = bin.placements.length;
   const [step, seek] = useState(n),
     [playing, play] = useState(false),
     [speed, rate] = useState(1);
-  const [selection, setSelection] = useState({ box, id: '' }),
+  const [selected, setSelection] = useState(''),
     [sku, highlight] = useState(''),
     [isolate, solo] = useState(false);
-  const selected = selection.box === box ? selection.id : '';
-  const pick = (id: string, index = box) => setSelection({ box: index, id });
+  const inspector = useRef<HTMLDetailsElement>(null);
+  function pick(id: string) {
+    if (id) {
+      play(false);
+      if (inspector.current) inspector.current.open = true;
+      const item = bin.placements.find((p) => p.instance_id === id);
+      if (sku && item && item.sap_code !== sku) highlight(item.sap_code);
+    }
+    setSelection(id);
+  }
+  function focusSku(code: string) {
+    highlight(code);
+    if (!code) solo(false);
+    pick('');
+    setPage(0);
+    if (code && inspector.current) inspector.current.open = true;
+  }
   const [layer, filter] = useState(''),
     [cut, slice] = useState(100),
     [walls, shell] = useState(true),
@@ -314,31 +319,22 @@ export function Inspection({
     [cog, mark] = useState(false);
   const [byLayer, setByLayer] = useState(false);
   const [page, setPage] = useState(0);
-  const [previous, setPrevious] = useState(bins);
-  const [previousBox, setPreviousBox] = useState(box);
-  if (previousBox !== box) {
-    setPreviousBox(box);
-    filter('');
-    if (selection.box !== box && selection.id) pick('');
-    setPage(0);
-  }
-  if (previous !== bins) {
-    setPrevious(bins);
+  const [previous, setPrevious] = useState(original);
+  const [previousMode, setPreviousMode] = useState(mode);
+  if (previous !== original || previousMode !== mode) {
+    if (previous !== original) change(0);
+    setPrevious(original);
+    setPreviousMode(mode);
     play(false);
     seek(n);
     pick('');
     filter('');
     slice(100);
-    solo(false);
-    highlight('');
     setPage(0);
   }
   const duration = 500 / speed;
   const layers = useMemo(() => [...new Set(bin.placements.map((i) => i.position_mm[2]))], [bin]);
-  const groupedHeights = bins.some(
-    ({ metrics }) =>
-      metrics.max_stack_layers != null && (metrics.layer_count ?? 0) > metrics.max_stack_layers,
-  );
+  const groupedHeights = m.max_stack_layers != null && (m.layer_count ?? 0) > m.max_stack_layers;
   const next = byLayer ? (stops.find((v) => v > step) ?? n) : Math.min(step + 1, n);
   const prev = byLayer
     ? (stops[stops.findIndex((v) => v >= step) - 1] ?? 0)
@@ -346,13 +342,12 @@ export function Inspection({
   // Keep the legend in the same order when the loading sequence changes.
   const quantities = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const carton of originals) {
-      for (const { sap_code } of carton.placements) {
-        counts.set(sap_code, (counts.get(sap_code) ?? 0) + 1);
-      }
+
+    for (const { sap_code } of original.placements) {
+      counts.set(sap_code, (counts.get(sap_code) ?? 0) + 1);
     }
     return counts;
-  }, [originals]);
+  }, [original]);
   const skus = [...quantities.keys()];
   const volumes = useMemo(() => {
     const sums = [0];
@@ -364,40 +359,46 @@ export function Inspection({
     if (!playing) return;
     const timer = setTimeout(() => {
       if (step === n) play(false);
-      else {
-        seek(next);
-        setBox(items[next - 1].box);
-      }
+      else seek(next);
     }, duration);
     return () => clearTimeout(timer);
-  }, [playing, step, n, duration, next, items, setBox]);
+  }, [playing, step, n, duration, next]);
   const go = (i: number) => {
     play(false);
     seek(i);
-    setBox(items[Math.max(0, i - 1)].box);
+
     pick('');
   };
-  const localStep = Math.max(0, Math.min(bin.placements.length, step - starts[box]));
-  const current =
-    bin.placements.find((i) => i.instance_id === selected) || bin.placements[localStep - 1];
-  const volume = volumes[localStep] / bin.inner_size_mm.reduce((a, b) => a * b, 1);
-  const offset = Math.min(page, Math.max(0, Math.ceil(localStep / 50) - 1)) * 50;
+  // Cache the visible prefix sizes so playback need not refilter the box at every step.
+  const { inspected, counts } = useMemo(() => {
+    if (!sku && !layer && cut === 100) return { inspected: bin.placements };
+    const counts = [0];
+    const inspected = bin.placements.filter((item) => {
+      const visible = show(item, { sku, isolate: !!sku, layer }) && belowCut(item, bin, cut);
+      counts.push(counts[counts.length - 1] + Number(visible));
+      return visible;
+    });
+    return { inspected, counts };
+  }, [bin, sku, layer, cut]);
+  const count = counts?.[step] ?? step;
+  const chosen = selected
+    ? inspected.find((item, index) => index < count && item.instance_id === selected)
+    : undefined;
+  const current = chosen ?? inspected[count - 1];
+  const volume = volumes[step] / bin.inner_size_mm.reduce((a, b) => a * b, 1);
+  const offset = Math.min(page, Math.max(0, Math.ceil(count / 50) - 1)) * 50;
   return (
     <>
-      <main aria-busy={false} aria-label={`共 ${bins.length} 箱`}>
+      <main {...interaction} aria-busy={false} aria-label={`第 ${box + 1} 箱，共 ${total} 箱`}>
         <div className="pv-scene">
           <Scene
             {...{
-              bins,
-              originals,
+              bin,
               colors,
-              box,
-              starts,
-              setBox,
               step,
               playing: playing && !byLayer,
               duration,
-              selected,
+              selected: chosen?.instance_id ?? '',
               pick,
               sku,
               isolate,
@@ -421,11 +422,11 @@ export function Inspection({
           <section className="pv-modes" role="group" aria-label="摆放方式">
             <button
               className="active"
-              disabled={views.length === 1}
-              title={views.length === 1 ? notice : '切换到下一种摆放方式'}
-              onClick={() => change((i) => (i + 1) % views.length)}
+              disabled={options.length === 1}
+              title={options.length === 1 ? notice : '切换到下一种摆放方式'}
+              onClick={() => change((i) => (i + 1) % options.length)}
             >
-              摆放方式 {mode + 1}/{views.length} <span aria-hidden="true">⇄</span>
+              摆放方式 {mode + 1}/{options.length} <span aria-hidden="true">⇄</span>
             </button>
             <button
               aria-label="还原摆放方式"
@@ -435,7 +436,20 @@ export function Inspection({
             >
               还原 <span aria-hidden="true">↺</span>
             </button>
-            {notice && <small role="status">{notice}</small>}
+            {offer && (
+              <button className="pv-improvement active" onClick={() => pin(update)}>
+                {improved || update.recommended_mode !== 'variant_1'
+                  ? '查看更优摆法'
+                  : '查看可选摆法'}
+              </button>
+            )}
+            {progress ? (
+              <small className="pv-preview-status">
+                <PackingLoader label={progress} />
+              </small>
+            ) : (
+              !offer && notice && <small role="status">{notice}</small>
+            )}
           </section>
           <small className="pv-tip">左键旋转 · 滚轮缩放</small>
         </div>
@@ -448,7 +462,6 @@ export function Inspection({
               go(0);
               filter('');
               slice(100);
-              solo(false);
             }}
           >
             <option value="items">逐件演示</option>
@@ -468,10 +481,8 @@ export function Inspection({
                 pick('');
                 slice(100);
                 filter('');
-                solo(false);
                 const first = step === n ? (byLayer ? stops[1] : 1) : next;
                 seek(first);
-                setBox(items[first - 1].box);
               }
               play(!playing);
             }}
@@ -514,10 +525,7 @@ export function Inspection({
             <button
               key={code}
               aria-pressed={sku === code}
-              onClick={() => {
-                highlight(sku === code ? '' : code);
-                pick('');
-              }}
+              onClick={() => focusSku(sku === code ? '' : code)}
             >
               <i style={{ background: colors.get(code) }} />
               <b>
@@ -528,7 +536,7 @@ export function Inspection({
           ))}
         </div>
       </main>
-      <aside className="pv-tools">
+      <aside {...interaction} className="pv-tools">
         <h4>查看角度</h4>
         <div className="pv-controls">
           {['等轴', '俯视', '正视', '侧视'].map((v) => (
@@ -552,6 +560,7 @@ export function Inspection({
               play(false);
               seek(n);
               pick('');
+              setPage(0);
               filter(e.target.value);
               slice(100);
               if (e.target.value) camera('俯视:' + Date.now());
@@ -566,7 +575,7 @@ export function Inspection({
             ))}
           </select>
         </div>
-        {bins.length > 1 && (
+        {total > 1 && (
           <strong className="pv-detail-title">
             第 {box + 1} 箱 · {bin.box_type}
           </strong>
@@ -581,16 +590,42 @@ export function Inspection({
                 min="0"
                 max="100"
                 value={cut}
-                onChange={(e) => slice(+e.target.value)}
+                onChange={(e) => {
+                  pick('');
+                  setPage(0);
+                  slice(+e.target.value);
+                }}
               />
             </label>
             {cut}%
           </div>
+          {bin.layout_warning && <p className="pv-caution">{bin.layout_warning}</p>}
           {m.floor_count !== undefined && (
             <>
               <h4>最终摆放 · 静态估算</h4>
               {options.length > 1 && (
                 <p className="pv-hint">切换摆法只影响预览，箱型、箱数和报价不变。</p>
+              )}
+              {m.side_contact_ratio !== undefined && (
+                <>
+                  <div className="pv-check">
+                    侧面接触率<strong>{pct(m.side_contact_ratio)}</strong>
+                  </div>
+                  <div className="pv-check">
+                    上层无相邻支撑<strong>{m.isolated_upper_count} 件</strong>
+                  </div>
+                  <div className="pv-check">
+                    相邻柱顶最大高差<strong>{m.adjacent_step_mm} mm</strong>
+                  </div>
+                  <div className="pv-check" title="整组货物沿箱长或箱宽方向的剩余空间，取较大值">
+                    水平余隙<strong>{m.lateral_clearance_mm} mm</strong>
+                  </div>
+                  {!!(m.lateral_clearance_mm || m.isolated_upper_count) && (
+                    <p className="pv-caution">
+                      存在水平余隙或孤立堆叠，运输时可能滑移。请复核固定条件。
+                    </p>
+                  )}
+                </>
               )}
               {m.layers && (
                 <>
@@ -612,9 +647,9 @@ export function Inspection({
                           play(false);
                           seek(n);
                           pick('');
+                          setPage(0);
                           filter(layer === String(l.z_mm) ? '' : String(l.z_mm));
                           slice(100);
-                          solo(false);
                           camera('俯视:' + Date.now());
                         }}
                       >
@@ -655,7 +690,7 @@ export function Inspection({
           {options.length > 1 && (
             <details className="pv-compare">
               <summary>同箱对比 · 毫米</summary>
-              {options.length < views.length && (
+              {options.length < options.length && (
                 <p className="pv-hint">
                   本箱共 {options.length} 种摆法，当前为方式 {(mode % options.length) + 1}。
                 </p>
@@ -687,16 +722,9 @@ export function Inspection({
             </label>
           )}
         </details>
-        <details className="pv-engineering">
+        <details className="pv-engineering" ref={inspector}>
           <summary>货物与逐件清单</summary>
-          <select
-            aria-label="高亮 SAP"
-            value={sku}
-            onChange={(e) => {
-              highlight(e.target.value);
-              pick('');
-            }}
-          >
+          <select aria-label="高亮 SAP" value={sku} onChange={(e) => focusSku(e.target.value)}>
             <option value="">全部产品</option>
             {skus.map((s) => (
               <option key={s}>{s}</option>
@@ -711,40 +739,47 @@ export function Inspection({
             />
             仅显示选中 SAP
           </label>
-          {current && (
+          {current ? (
             <>
               <h4>
-                {selected ? '选中货物' : '当前步骤'} · {current.step}
+                {chosen ? '选中货物' : sku || layer || cut < 100 ? '筛选结果' : '当前步骤'} ·{' '}
+                {current.step}
               </h4>
               <strong style={{ color: colors.get(current.sap_code) }}>{current.sap_code}</strong>
               <p>
                 编号 {current.instance_id}
                 <br />
-                尺寸 {current.oriented_size_mm.join(' × ')}
+                原始尺寸 {originalSize(current).join(' × ')} mm
                 <br />
-                坐标 {current.position_mm.join(', ')}
+                摆放尺寸 {current.oriented_size_mm.join(' × ')} mm
+                <br />
+                坐标 {current.position_mm.join(', ')} mm
                 <br />
                 方向 {current.rotation}
               </p>
             </>
+          ) : (
+            <p role="status">当前箱体和步骤下没有符合筛选条件的货物。</p>
           )}
           <details>
             <summary>逐件清单</summary>
-            {localStep > 50 && (
+            {count > 50 && (
               <>
                 <button disabled={!offset} onClick={() => setPage(offset / 50 - 1)}>
                   上一页
                 </button>
-                <button
-                  disabled={offset + 50 >= localStep}
-                  onClick={() => setPage(offset / 50 + 1)}
-                >
+                <button disabled={offset + 50 >= count} onClick={() => setPage(offset / 50 + 1)}>
                   下一页
                 </button>
               </>
             )}
-            {bin.placements.slice(offset, Math.min(localStep, offset + 50)).map((i) => (
-              <button className="pv-bin" key={i.instance_id} onClick={() => pick(i.instance_id)}>
+            {inspected.slice(offset, Math.min(count, offset + 50)).map((i) => (
+              <button
+                className={chosen?.instance_id === i.instance_id ? 'pv-bin active' : 'pv-bin'}
+                key={i.instance_id}
+                aria-pressed={chosen?.instance_id === i.instance_id}
+                onClick={() => pick(i.instance_id)}
+              >
                 {i.step} · {i.sap_code}
               </button>
             ))}

@@ -1,14 +1,38 @@
+/* Let the table share the available height with notices and the wrapping footer. */
+.landing:has(.portal-page.decision) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 0;
+}
 .dispatch-main.wide:has(.decision) {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  margin-block: 0;
   padding-block: 16px 0;
 }
 .portal-page.decision {
   --hair: #e4eaf2;
   --muted: #73849b;
   --cash: ui-monospace, 'SFMono-Regular', Consolas, monospace;
-  --amount: 130px;
+  --amount: 204px;
   --result-blue: #2563eb;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   gap: 12px;
-  padding-bottom: 76px;
+  padding-bottom: 0;
+  overflow: auto;
+  scroll-padding-bottom: 74px;
+}
+.decision > :is(.result-bar, .notice, .portal-sheet) {
+  width: min(1392px, 100% - 48px);
+  margin-inline: auto;
+}
+.decision > :is(.result-bar, .notice) {
+  flex-shrink: 0;
 }
 .result-bar,
 .cost-strip,
@@ -50,6 +74,36 @@
   font-weight: 700;
   font-size: 21px;
   color: #101b30;
+}
+.cost-strip .cost-progress,
+.order-progress,
+.adjustment-progress {
+  color: #2563eb;
+  font:
+    500 12px/1.5 'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+.cost-strip .cost-progress {
+  display: flex;
+  height: 25px;
+}
+.adjustment-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.export-dialog p[role='alert'] {
+  color: var(--bad);
+  margin-block: 10px 0;
+}
+.export-dialog .portal-btn[aria-busy='true'] {
+  opacity: 1;
+  cursor: progress;
 }
 .cost-strip .saving b {
   color: #087953;
@@ -115,6 +169,9 @@
   color: #006aa2;
 }
 .decision .portal-sheet {
+  display: flex;
+  flex-direction: column;
+  min-height: min(350px, 65dvh);
   border-radius: 12px;
   font-family:
     Inter,
@@ -209,29 +266,26 @@
   padding-right: 0;
 }
 .decision .decision-scroll {
-  max-height: max(320px, calc(100dvh - 315px));
-  overscroll-behavior: contain;
-  scroll-padding-top: 44px;
+  max-height: none;
+  scroll-padding-top: 40px;
 }
 .result-table {
   min-width: 1040px;
   color: #1e293b;
   line-height: 18px;
 }
-.result-table th,
 .result-table td {
   padding: 14px 12px;
   border: 0;
 }
-.result-table th {
-  padding-block: 10px;
-  color: #64748b;
-  background: #f8fafc;
-  font-weight: 600;
-  font-size: 12px;
-  letter-spacing: 0.025em;
-  white-space: nowrap;
-  border-bottom: 1px solid #e2e8f0;
+.decision :is(.result-table, .pending-orders) th:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  inset: 25% 0 25% auto;
+  border-right: 1px solid #f0f0f0;
+}
+.decision :is(.result-table, .pending-orders) th:has(.tf-column):is(:hover, :focus-within) {
+  background: #f0f0f0;
 }
 .result-table > thead th:first-child,
 .order-row > td:first-child {
@@ -261,6 +315,19 @@
 .box-detail .box-count {
   text-align: center;
 }
+/* Keep the numeric headings over their values. */
+.result-table .align-end .tf-column {
+  width: fit-content;
+  margin-left: auto;
+}
+.result-table .align-end :is(.tf-column, .tf-sort),
+.result-table .align-center .tf-column > button.tf-sort {
+  flex-direction: row-reverse;
+}
+.result-table .align-center .tf-carets {
+  width: 16px;
+  align-items: center;
+}
 .ship-header,
 .receiver-header,
 .drug-header {
@@ -270,58 +337,35 @@
 .ship-header {
   justify-content: center;
 }
-.result-table .ship-header .tf-column {
-  width: 18px;
+.ship-header .tf-column {
   position: absolute;
   right: 0;
+  width: 18px;
   flex-direction: column;
 }
+.ship-header .tf-column > button:is(.tf-sort, .tf-filter) {
+  min-height: 18px;
+  width: 100%;
+  justify-content: center;
+}
+.ship-header .tf-sort > span:empty {
+  display: none;
+}
 .receiver-header {
-  gap: 10px;
+  gap: 16px;
 }
-.result-table .tf-column {
-  width: fit-content;
-  max-width: 100%;
+.receiver-header .tf-column:last-child {
+  width: auto;
+  flex: none;
 }
-.result-table .align-end .tf-column {
-  margin-left: auto;
+.drug-header {
+  gap: 8px;
 }
-.result-table .align-end :is(.tf-column, .tf-sort) {
-  flex-direction: row-reverse;
+.drug-header .tf-column {
+  width: auto;
 }
-.result-table .align-center .tf-column {
-  margin-inline: auto;
-  position: relative;
-}
-.result-table .align-center .tf-sort svg,
-.result-table .align-center .tf-filter {
-  position: absolute;
-}
-.result-table .align-center .tf-sort svg {
-  right: calc(100% + 3px);
-}
-.result-table .align-center .tf-filter {
-  left: calc(100% + 3px);
-}
-@media (hover: hover) {
-  .result-table
-    th:not(:hover, :focus-within)
-    :is(.tf-sort svg:not(:has(.tf-on)), .tf-filter[aria-pressed='false'][aria-expanded='false']),
-  .receiver-header:not(:hover, :focus-within)
-    .tf-column:last-child:not(:has(.tf-on, [aria-pressed='true'], [aria-expanded='true'])) {
-    opacity: 0;
-  }
-}
-/* Keep the two labels side by side when their column controls appear. */
-.drug-header .tf-column:first-child {
-  position: relative;
-}
-.drug-header .tf-column:first-child :is(.tf-filter, .tf-sort svg) {
-  position: absolute;
-  right: 100%;
-}
-.drug-header .tf-column:first-child .tf-filter {
-  margin-right: 14px;
+.decision th .tf-column > button.tf-sort > span:first-child {
+  white-space: nowrap;
 }
 .result-table .order-row > td {
   height: 71px;
@@ -378,19 +422,27 @@
   text-overflow: ellipsis;
   cursor: pointer;
 }
-.carrier-select {
+.carrier-select,
+.box-select {
   position: relative;
+}
+.carrier-select {
   max-width: 128px;
 }
-.carrier-select select {
+.carrier-select select,
+.box-select select {
   appearance: none;
+  padding-right: 26px;
+}
+.carrier-select select {
   background: transparent;
   border-color: transparent;
   font-size: 13px;
   padding-right: 22px;
   color: #334155;
 }
-.carrier-select .anticon {
+.carrier-select .anticon,
+.box-select .anticon {
   position: absolute;
   right: 8px;
   top: 50%;
@@ -629,15 +681,13 @@
   background: white;
   overflow: hidden;
 }
-.box-detail th {
-  position: static;
-  padding: 5px 14px;
-  font-weight: 500;
-  border-color: #f1f5f9;
+.result-table .box-detail th {
+  position: relative;
+  z-index: auto;
 }
 .box-detail td {
   height: 48px;
-  padding: 8px 14px;
+  padding: 8px 7px;
 }
 .box-detail td .temporary-size {
   color: #00659a;
@@ -655,10 +705,31 @@
 .box-detail .drug-name b {
   font-weight: 500;
 }
+.box-detail .box-model {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.box-select {
+  flex: 0 1 110px;
+  min-width: 0;
+}
+.box-detail .box-model small {
+  margin: 0;
+  white-space: nowrap;
+  color: #64748b;
+}
+.box-detail td.num small {
+  display: inline-block;
+  margin: 0 8px 0 0;
+}
 .box-detail input[type='number'] {
   width: 68px;
   text-align: center;
   padding-inline: 3px;
+}
+.box-detail input[type='number']::-webkit-inner-spin-button {
+  margin: 0;
 }
 .temp-dot {
   border-radius: 4px;
@@ -668,6 +739,10 @@
   color: #0284c7;
   font-size: 10px;
   font-weight: 500;
+}
+.decision .portal-footer {
+  position: sticky;
+  margin-top: auto;
 }
 .decision .portal-footer > div {
   max-width: 1392px;
@@ -736,11 +811,19 @@
     justify-content: space-between;
     flex: 1 0 auto;
   }
-  .decision .decision-scroll {
-    max-height: max(300px, calc(100dvh - 357px));
+}
+@media (max-width: 970px) {
+  .decision > :is(.result-bar, .notice, .portal-sheet) {
+    width: calc(100% - 24px);
   }
 }
 @media (max-width: 780px) {
+  .portal-page.decision {
+    scroll-padding-bottom: 130px;
+  }
+  .decision .portal-sheet {
+    min-height: min(430px, 65dvh);
+  }
   .decision .portal-footer > div {
     flex-direction: row;
     flex-wrap: wrap;
@@ -758,12 +841,6 @@
   }
   .decision .portal-footer .num {
     font-size: 14px;
-  }
-  .portal-page.decision {
-    padding-bottom: 130px;
-  }
-  .decision .decision-scroll {
-    max-height: max(300px, calc(100dvh - 473px));
   }
 }
 .result-table > tbody[data-index] > tr:first-child > td[data-manual-change],

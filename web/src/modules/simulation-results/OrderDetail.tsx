@@ -1,5 +1,6 @@
 import { useHeaderFilters } from '@/shared/components/TableFilters';
 import { useEffect, useRef, type ReactNode } from 'react';
+import { DownOutlined } from '@ant-design/icons';
 import type { OrderResult, SegmentResult } from '@/services/api';
 import {
   available,
@@ -130,7 +131,11 @@ export function OrderDetail({
                   {priced && p.segments.some((s) => s.manual_price) && <span>含人工价</span>}
                   {priced &&
                     (price === lowest ? (
-                      <span className="lowest">所选范围最低</span>
+                      <span className="lowest">
+                        {selected && order.minimum_cost_confirmed
+                          ? '整票最低价已确认'
+                          : '已报价方案中最低'}
+                      </span>
                     ) : (
                       <span>+{money(String(price - lowest))}</span>
                     ))}
@@ -139,6 +144,9 @@ export function OrderDetail({
             })}
             <div className="detail-actions">{actions}</div>
           </div>
+          {order.cost_review_reason && (
+            <p role="note">已推荐可装入的方案。{order.cost_review_reason}。</p>
+          )}
           {offers.map(({ p }) => {
             const failed = p.segments.filter((segment) => segment.packing_failure);
             if (!failed.length) return null;
@@ -178,7 +186,7 @@ export function OrderDetail({
               <col style={{ width: 170 }} />
               <col />
               <col style={{ width: 88 }} />
-              <col style={{ width: 176 }} />
+              <col style={{ width: 228 }} />
               <col style={{ width: 88 }} />
               <col style={{ width: 'var(--amount)' }} />
             </colgroup>
@@ -200,6 +208,9 @@ export function OrderDetail({
               {groupedLines(table.rows).map(({ row, span }) => {
                 const s = row.segment;
                 const size = row.temporary_dimensions;
+                const unitPrice = s?.box_parts?.length
+                  ? s.box_parts.map((p) => money(p.unit_price)).join(' / ')
+                  : money(s?.unit_price);
                 return (
                   <tr key={row.unit_id + ':' + row.index}>
                     <td className="code">
@@ -224,30 +235,45 @@ export function OrderDetail({
                     {span > 0 &&
                       (s ? (
                         <>
-                          <td rowSpan={span} {...changeMarker(s, 'box_id')}>
-                            {s.editable && s.box_options?.length ? (
-                              <select
-                                aria-label="推荐箱型"
-                                disabled={readOnly}
-                                value={s.box_id ?? ''}
-                                onChange={(e) => changeBox(s, e.target.value)}
-                              >
-                                {s.box_options.map((o) => (
-                                  <option key={o.box_id} value={o.box_id}>
-                                    {o.label || o.box_id}
-                                  </option>
-                                ))}
-                              </select>
-                            ) : s.box_parts?.length ? (
-                              boxLabel(s)
-                            ) : (
-                              s.box_id || '待指定'
-                            )}
-                            {order.rows.length > 1 && (
-                              <small title="该温区货物总体积占箱组有效容积的比例">
-                                装载率 {utilizationText(utilization(s))}
-                              </small>
-                            )}
+                          <td
+                            rowSpan={span}
+                            title={
+                              s.minimum_cost_confirmed == null
+                                ? undefined
+                                : s.minimum_cost_confirmed
+                                  ? '本温区最低价已确认'
+                                  : '本温区最低价未确认'
+                            }
+                            {...changeMarker(s, 'box_id')}
+                          >
+                            <div className="box-model">
+                              {s.editable && s.box_options?.length ? (
+                                <div className="box-select">
+                                  <select
+                                    aria-label="推荐箱型"
+                                    disabled={readOnly}
+                                    value={s.box_id ?? ''}
+                                    onChange={(e) => changeBox(s, e.target.value)}
+                                  >
+                                    {s.box_options.map((o) => (
+                                      <option key={o.box_id} value={o.box_id}>
+                                        {o.label || o.box_id}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <DownOutlined aria-hidden />
+                                </div>
+                              ) : s.box_parts?.length ? (
+                                boxLabel(s)
+                              ) : (
+                                s.box_id || '待指定'
+                              )}
+                              {order.rows.length > 1 && (
+                                <small title="该温区货物总体积占箱组有效容积的比例">
+                                  装载率 {utilizationText(utilization(s))}
+                                </small>
+                              )}
+                            </div>
                           </td>
                           <td
                             className="box-count"
@@ -260,14 +286,11 @@ export function OrderDetail({
                               s.box_count
                             )}
                           </td>
-                          <td className="num" rowSpan={span}>
+                          <td className="num" rowSpan={span} title={'单价 ' + unitPrice}>
+                            {s.manual_price && (
+                              <small {...changeMarker(s, 'unit_price')}>单价 {unitPrice}</small>
+                            )}
                             <b>{money(s.amount)}</b>
-                            <small {...changeMarker(s, 'unit_price')}>
-                              单价{' '}
-                              {s.box_parts?.length
-                                ? s.box_parts.map((p) => money(p.unit_price)).join(' / ')
-                                : money(s.unit_price)}
-                            </small>
                           </td>
                         </>
                       ) : (

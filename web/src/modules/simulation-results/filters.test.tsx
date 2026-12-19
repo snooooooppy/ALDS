@@ -138,7 +138,7 @@ it('筛选排序不改变发运范围，顶部三项按顺序显示有符号金�
     const summary = screen.getByLabelText('已勾选订单费用');
     await vi.waitFor(() =>
       expect(Array.from(summary.children, (item) => item.textContent)).toEqual([
-        '最优方案运输总费用：¥200.00',
+        '当前方案费用：¥200.00',
         '本轮竞价节省：-¥10.00',
         '较市场基准节省：-¥5.00',
       ]),
@@ -289,6 +289,43 @@ function showRun(id: string, orders: object[], suppliers = ['S1']) {
   };
 }
 
+it('重算箱数只在操作票显示进度，失败后恢复可编辑状态和原箱数', async () => {
+  const ticket = order('A', 1, false);
+  const proposal = ticket.proposals[0];
+  const close = showRun('recalculating', [
+    {
+      ...ticket,
+      proposals: [{ ...proposal, segments: [{ ...proposal.segments[0], editable: true }] }],
+    },
+    order('B', 2, false),
+  ]);
+  try {
+    let fail!: (error: Error) => void;
+    vi.mocked(previewAdjustment).mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    );
+    fireEvent.click(screen.getByLabelText('展开明细 A'));
+    const count = screen.getByLabelText('箱数');
+    fireEvent.change(count, { target: { value: '1' } });
+    fireEvent.blur(count);
+    const row = screen.getByLabelText('发运 A').closest('tr')!;
+    expect(within(row).getByRole('status')).toHaveTextContent('正在重算');
+    expect(screen.getByText('正常可发')).toBeVisible();
+    expect(count).toHaveAttribute('readonly');
+    fail(new Error('重新测算失败'));
+    expect(await screen.findByText('重新测算失败')).toBeVisible();
+    expect(within(row).queryByRole('status')).toBeNull();
+    expect(count).not.toHaveAttribute('readonly');
+    expect(count).toHaveValue(2);
+  } finally {
+    close();
+    useWorkbenchStore.getState().reset();
+  }
+});
+
 it('同一批保留空选和部分勾选，排除不可发票，重新测算按新批次初始化', () => {
   const orders = [order('A', 1, false), order('B', 2, false)];
   const unavailable = { ...orders[1], selected_supplier_id: null, status: { complete: false } };
@@ -388,6 +425,28 @@ it('展示未找到布局的温区，人工复核只提交有效报价的箱型�
       }),
     );
     expect(await dialog.findByText('未找到符合指定箱数的布局')).toBeVisible();
+  } finally {
+    close();
+    useWorkbenchStore.getState().reset();
+  }
+});
+
+it('整票最低价与可降价提示分别展示，提示不阻断发运', () => {
+  const close = showRun('price-review', [
+    { ...order('A', 1, false), minimum_cost_confirmed: true },
+    {
+      ...order('B', 2, false),
+      minimum_cost_confirmed: false,
+      cost_review_reason: 'S1 的 28L 仍可能降低运费',
+    },
+  ]);
+  try {
+    expect(screen.getByText(/全批 1 票可能降价/)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('展开明细 A'));
+    expect(screen.getByText('整票最低价已确认')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('展开明细 B'));
+    expect(screen.getByText(/S1 的 28L 仍可能降低运费/)).toBeInTheDocument();
+    expect(screen.getByLabelText('发运 B')).toBeEnabled();
   } finally {
     close();
     useWorkbenchStore.getState().reset();
