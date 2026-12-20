@@ -1,0 +1,172 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "transport-optimizer"
+version = "2.2.1"
+description = "药品多渠道配送优化模型 - 智能运输规划系统"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [
+    {name = "Transport Optimizer Team", email = "omitted"},
+]
+keywords = ["transport", "optimization", "logistics", "supply-chain", "pharmaceutical"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+requires-python = ">=3.8"
+dependencies = [
+    "typer>=0.12.0,<1.0.0",
+    "rich>=13.7.0,<14.0.0",
+    "PyYAML>=6.0.0,<7.0.0",
+    "requests>=2.32.0,<3.0.0",
+    "openpyxl>=3.1.0,<4.0.0",
+    "chardet>=5.0.0,<6.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-cov>=4.0.0",
+    "black>=23.0.0",
+    "isort>=5.0.0",
+    "flake8>=6.0.0",
+    "mypy>=1.0.0",
+    "pre-commit>=3.0.0",
+]
+ortools = [
+    "ortools>=9.8.0,<10.0.0",
+]
+supplyseer = [
+    "supplyseer>=0.2.0,<1.0.0",
+]
+pydantic = [
+    "pydantic>=2.8.0,<3.0.0",
+    "pydantic-settings>=2.0.0,<3.0.0",
+]
+web = [
+    "streamlit>=1.28.0,<2.0.0",
+    "pandas>=1.5.0,<3.0.0",
+    "plotly>=5.11.0,<6.0.0",
+    "altair>=4.2.0,<6.0.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/transport-optimizer/transport-optimizer"
+Repository = "https://github.com/transport-optimizer/transport-optimizer.git"
+Documentation = "https://transport-optimizer.readthedocs.io/"
+"Bug Tracker" = "https://github.com/transport-optimizer/transport-optimizer/issues"
+
+[project.scripts]
+transport-optimizer = "transport_optimizer.cli:main"
+transport-planner = "transport_optimizer.cli:main"
+transport-web = "transport_optimizer.cli:web_main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+transport_optimizer = ["py.typed"]
+
+[tool.black]
+line-length = 88
+target-version = ['py38']
+include = '\.pyi?$'
+extend-exclude = '''
+/(
+  # directories
+  \.eggs
+  | \.git
+  | \.hg
+  | \.mypy_cache
+  | \.tox
+  | \.venv
+  | build
+  | dist
+)/
+'''
+
+[tool.isort]
+profile = "black"
+multi_line_output = 3
+line_length = 88
+known_first_party = ["transport_optimizer"]
+
+[tool.mypy]
+python_version = "3.8"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+disallow_untyped_decorators = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_no_return = true
+warn_unreachable = true
+strict_equality = true
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+disallow_untyped_defs = false
+
+[tool.pytest.ini_options]
+minversion = "7.0"
+addopts = "-ra -q --strict-markers --strict-config"
+testpaths = ["tests"]
+python_files = ["test_*.py", "*_test.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+
+[tool.coverage.run]
+source = ["src/transport_optimizer"]
+branch = true
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "if self.debug:",
+    "if settings.DEBUG",
+    "raise AssertionError",
+    "raise NotImplementedError",
+    "if 0:",
+    "if __name__ == .__main__.:",
+    "class .*\\bProtocol\\):",
+    "@(abc\\.)?abstractmethod",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py38"
+select = [
+    "E",  # pycodestyle errors
+    "W",  # pycodestyle warnings
+    "F",  # pyflakes
+    "I",  # isort
+    "B",  # flake8-bugbear
+    "C4", # flake8-comprehensions
+    "UP", # pyupgrade
+]
+ignore = [
+    "E501",  # line too long, handled by black
+    "B008",  # do not perform function calls in argument defaults
+    "C901",  # too complex
+]
+
+[tool.ruff.per-file-ignores]
+"__init__.py" = ["F401"]
+"tests/**/*" = ["B011"]
