@@ -701,6 +701,81 @@ test('opens and restores the 672px packing viewer', async ({ page }) => {
   await expect(dialog).toHaveCSS('width', '600px');
 });
 
+test('WebGL 实例化绘制混装货物，切换视角和外壳后仍可选取、剖切', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error' && /WebGL|THREE|shader/i.test(message.text()))
+      errors.push(message.text());
+  });
+
+  // An attached canvas alone doesn't prove that the cargo shader compiled and drew a batch.
+  await page.addInitScript(() => {
+    const gl = WebGL2RenderingContext.prototype;
+    const draw = gl.drawElementsInstanced;
+    gl.drawElementsInstanced = function (...args) {
+      draw.call(this, ...args);
+      if (
+        args[0] === this.TRIANGLES &&
+        args[1] === 36 && // The cargo cubes, excluding the instanced container edges.
+        this.canvas instanceof HTMLCanvasElement &&
+        !this.getParameter(this.DRAW_FRAMEBUFFER_BINDING)
+      ) {
+        this.canvas.dataset.instances = String(args[4]);
+      }
+    };
+  });
+
+  await page.goto('/data-preparation');
+  await page.getByRole('button', { name: '载入示例' }).click();
+  await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
+  await runSample(page);
+  await page.getByLabel('搜索测算结果').fill('P122');
+  await page
+    .locator('.result-table tbody')
+    .filter({ hasText: 'P122' })
+    .getByRole('button', { name: '3D 预览' })
+    .click();
+  const viewer = page.getByRole('dialog', { name: '3D 装箱预览' });
+  const canvas = viewer.locator('canvas');
+  await expect(canvas).toHaveAttribute('data-instances', '27');
+  const top = viewer.getByRole('button', { name: '俯视', exact: true });
+  await top.click();
+  await expect(top).toHaveAttribute('aria-pressed', 'true');
+  await viewer.getByLabel('外壳').uncheck();
+
+  // The solver may place a seam at the centre, so try adjacent points too.
+  const selected = viewer.getByRole('heading', { name: /选中货物/ });
+  const { width, height } = (await canvas.boundingBox())!;
+  for (const [x, y] of [
+    [0.5, 0.5],
+    [0.44, 0.56],
+    [0.56, 0.44],
+  ]) {
+    await canvas.click({ position: { x: width * x, y: height * y } });
+    if (await selected.isVisible()) break;
+  }
+  await expect(selected).toBeVisible();
+
+  const sku = viewer.getByLabel('高亮 SAP');
+  await sku.selectOption({ index: 1 });
+  await viewer.getByLabel('仅显示选中 SAP').check();
+  await expect(viewer.getByRole('heading', { name: /筛选结果/ })).toBeVisible();
+  await sku.selectOption('');
+
+  await viewer.getByText('摆放与空间参数', { exact: true }).click();
+  const cut = viewer.getByLabel('水平剖切');
+  await cut.press('Home');
+  await expect(viewer.getByText(/没有符合筛选条件的货物/)).toBeVisible();
+  await cut.press('End');
+  await viewer.getByRole('button', { name: '空箱' }).click();
+  await viewer.getByRole('button', { name: '下一步' }).click();
+  await expect(canvas).toHaveAttribute('data-instances', '1');
+  await viewer.getByRole('button', { name: '最终布局' }).click();
+  await expect(canvas).toHaveAttribute('data-instances', '27');
+  expect(errors).toEqual([]);
+});
+
 test('shows merged groups, switches whole offers and reprices box selections', async ({ page }) => {
   await page.goto('/data-preparation');
   await page.getByRole('button', { name: '载入示例' }).click();

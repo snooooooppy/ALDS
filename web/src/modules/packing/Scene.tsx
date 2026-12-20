@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { LoadingState } from '@/shared/components/AsyncState';
+import { containerEdgeColor, defaultCargoColor } from './colors';
 import { belowCut, show, type Props } from './sceneModel';
 export type { Bin, Item } from './sceneModel';
 let webGL: boolean | undefined;
@@ -30,7 +31,13 @@ function FlatScene(p: Props) {
     <div className="pv-flat">
       <p>三维渲染不可用 · 分层俯视图</p>
       <svg viewBox={[-gap, -gap, l + 2 * gap, w + 2 * gap].join(' ')}>
-        <rect width={l} height={w} stroke="#74d5ff" fill={p.walls ? '#e5edf4' : 'none'} />
+        <rect
+          width={l}
+          height={w}
+          stroke={containerEdgeColor}
+          vectorEffect="non-scaling-stroke"
+          fill={p.walls ? '#e9edf0' : 'none'}
+        />
         {bin.placements
           .slice(0, p.step)
           .filter((i) => show(i, p) && belowCut(i, bin, p.cut))
@@ -43,7 +50,9 @@ function FlatScene(p: Props) {
               width={i.oriented_size_mm[0]}
               height={i.oriented_size_mm[1]}
               fill={
-                i.instance_id === p.selected ? 'orange' : (p.colors.get(i.sap_code) ?? '#15bee8')
+                i.instance_id === p.selected
+                  ? 'orange'
+                  : (p.colors.get(i.sap_code) ?? defaultCargoColor)
               }
               stroke="white"
             />

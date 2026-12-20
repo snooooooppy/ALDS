@@ -1,7 +1,10 @@
+export const defaultCargoColor = '#2858a8';
+export const containerEdgeColor = '#0c6b64';
+
 const palette = [
-  '#15bee8',
-  '#d48239',
-  '#28a48f',
+  defaultCargoColor,
+  '#d96b27',
+  '#1f8a70',
   '#a78bfa',
   '#bf537a',
   '#a3cf4e',

@@ -1,16 +1,47 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls } from '@react-three/drei';
+import { Edges, OrbitControls } from '@react-three/drei';
 import type { OrbitControls as Controls } from 'three-stdlib';
 import { useLayoutEffect, useMemo, useRef } from 'react';
-import { BoxGeometry, Color, InstancedMesh, Mesh, Object3D, Plane, Vector3 } from 'three';
+import {
+  BackSide,
+  BoxGeometry,
+  Color,
+  InstancedMesh,
+  type Material,
+  Mesh,
+  Object3D,
+  PCFShadowMap,
+  Plane,
+  Vector3,
+} from 'three';
 
+import { CargoMaterial } from './CargoMaterial';
+import { containerEdgeColor, defaultCargoColor } from './colors';
 import { belowCut, show, type Props, type Bin, type Item } from './sceneModel';
 type Vec = Item['position_mm'];
+const fov = 45;
+const largeBatch = 1000;
+const maxShadowItems = 200;
+// Without MSAA, a 1 CSS px edge can fall between samples at 0.6 DPR.
+// Rasterize a wider strip and blend only the one-pixel stroke's coverage.
+const smoothThinEdges: Material['onBeforeCompile'] = (shader) => {
+  shader.vertexShader = shader.vertexShader.replace(
+    'offset *= linewidth;',
+    'offset *= 3.0 * linewidth;',
+  );
+  shader.fragmentShader = shader.fragmentShader.replace(
+    'float alpha = opacity;',
+    `float pixel = max(length(vec2(dFdx(vUv.x), dFdy(vUv.x))), 1e-6);
+    float dist = length(vec2(vUv.x, max(abs(vUv.y) - 1.0, 0.0)));
+    float radius = 1.0 / 3.0;
+    float alpha = opacity * clamp((radius - dist) / pixel + 0.5, 0.0, min(1.0, 2.0 * radius / pixel));`,
+  );
+};
 const views: Record<string, Vec> = {
-  等轴: [1.2, 1, 1.45],
-  正视: [0, 0, 1],
-  侧视: [1, 0, 0],
-  俯视: [0, 1, 0.0001],
+  等轴: [1, 0.85, 1.2],
+  正视: [0, 0.22, 1.4],
+  侧视: [1.4, 0.22, 0],
+  俯视: [0, 1.8, 0.14],
 };
 function arrange(size: Vec, view: string) {
   const axis = new Vector3(...views[view.split(':')[0]]).normalize();
@@ -21,20 +52,31 @@ function arrange(size: Vec, view: string) {
 function Camera({ layout, count }: { layout: ReturnType<typeof arrange>; count: number }) {
   const controls = useRef<Controls>(null);
   const { camera, invalidate, size, setDpr } = useThree();
+  const { width, height } = size;
   useLayoutEffect(() => {
     const { axis, up, right, dimensions, unit } = layout;
-    const tan = Math.tan((39 * Math.PI) / 360);
-    const aspect = size.width / Math.max(1, size.height);
+    const tan = Math.tan((fov * Math.PI) / 360);
+    if (!width || !height) return;
+    const aspect = width / height;
+    // Leave room for the overlay, including its wrapped text in the narrow drawer.
+    const top = Math.min(width < 540 ? 128 : 100, height / 3);
+    const bottom = Math.min(top, height * 0.1);
+    const usableHeight = (height - top - bottom) / height;
     let distance = 0;
     const [w, d, h] = dimensions;
     for (const x of [-w, w])
       for (const y of [-h, h])
         for (const z of [-d, d]) {
           const point = new Vector3(x, y, z).multiplyScalar(0.5 / unit);
-          const fit = Math.max(Math.abs(point.dot(up)), Math.abs(point.dot(right)) / aspect);
-          distance = Math.max(distance, point.dot(axis) + fit / tan);
+          const vertical = Math.abs(point.dot(up));
+          const fit = Math.max(vertical, Math.abs(point.dot(right)) / aspect);
+          const depth = point.dot(axis);
+          distance = Math.max(
+            distance,
+            (depth + fit / tan) * 1.32,
+            depth + vertical / (tan * usableHeight),
+          );
         }
-    distance *= 1.52;
     if (controls.current) {
       controls.current.target.set(0, 0, 0);
       controls.current.maxDistance = Math.max(9, distance * 3);
@@ -42,15 +84,15 @@ function Camera({ layout, count }: { layout: ReturnType<typeof arrange>; count: 
     camera.far = Math.max(40, distance * 5);
     camera.position.copy(axis).multiplyScalar(distance);
     camera.lookAt(0, 0, 0);
-    camera.updateProjectionMatrix();
+    camera.setViewOffset(width, height, 0, (bottom - top) / 2, width, height);
     controls.current?.update();
     invalidate();
-  }, [camera, layout, invalidate, size.height, size.width]);
+  }, [camera, layout, invalidate, height, width]);
   return (
     <OrbitControls
       ref={controls}
       onStart={() => {
-        setDpr(count >= 1000 ? 0.6 : 0.85);
+        setDpr(count >= largeBatch ? 0.6 : 0.85);
         invalidate();
       }}
       onEnd={() => {
@@ -58,7 +100,8 @@ function Camera({ layout, count }: { layout: ReturnType<typeof arrange>; count: 
         invalidate();
       }}
       makeDefault
-      enableDamping={false}
+      enableDamping={count < largeBatch}
+      dampingFactor={0.08}
       minDistance={0.3}
     />
   );
@@ -81,9 +124,15 @@ function Loading({ item, bin, duration }: { item: Item; bin: Bin; duration: numb
     if (t < 1) invalidate();
   });
   return (
-    <mesh ref={mesh} position={target} scale={scale(item.oriented_size_mm)}>
+    <mesh
+      ref={mesh}
+      position={target}
+      scale={scale(item.oriented_size_mm)}
+      castShadow
+      receiveShadow
+    >
       <boxGeometry />
-      <meshStandardMaterial color="#f7aa30" />
+      <CargoMaterial color="#f7aa30" />
     </mesh>
   );
 }
@@ -93,11 +142,22 @@ function Contents(p: BoxProps) {
   const { placements: items, inner_size_mm: size } = bin;
   const ref = useRef<InstancedMesh>(null);
   const current = items[step - 1];
+  const falling = playing && current && show(current, p) && p.cut === 100;
+  const settled = falling ? step - 1 : step;
   const invalidate = useThree((s) => s.invalidate);
-  const plane = useMemo(
-    () => [new Plane(new Vector3(0, -1, 0), ((p.cut / 100 - 0.5) * size[2] * p.factor) / 1000)],
+  const shadowMap = useThree((s) => s.gl.shadowMap);
+  const planes = useMemo(
+    () =>
+      p.cut === 100
+        ? []
+        : [new Plane(new Vector3(0, -1, 0), ((p.cut / 100 - 0.5) * size[2] * p.factor) / 1000)],
     [p.cut, size, p.factor],
   );
+  // The light is fixed. Orbiting, zooming and damping can reuse the last map.
+  useLayoutEffect(() => {
+    shadowMap.needsUpdate = true;
+    invalidate();
+  }, [shadowMap, items, settled, playing, planes, p.layer, p.isolate, p.sku, invalidate]);
   useLayoutEffect(() => {
     const mesh = ref.current!;
     const obj = new Object3D();
@@ -105,11 +165,11 @@ function Contents(p: BoxProps) {
       obj.position.set(...pos(i.position_mm, i.oriented_size_mm, size));
       obj.scale
         .set(...scale(i.oriented_size_mm))
-        .multiplyScalar(show(i, { layer: p.layer, sku: p.sku, isolate: p.isolate }) ? 0.986 : 0);
+        .multiplyScalar(show(i, { layer: p.layer, sku: p.sku, isolate: p.isolate }) ? 0.999 : 0);
       obj.updateMatrix();
       mesh.setMatrixAt(k, obj.matrix);
       const color = new Color(
-        i.instance_id === p.selected ? '#ffb12e' : (p.colors.get(i.sap_code) ?? '#15bee8'),
+        i.instance_id === p.selected ? '#ffb12e' : (p.colors.get(i.sap_code) ?? defaultCargoColor),
       );
       if (p.sku && p.sku !== i.sap_code) color.lerp(new Color('#bac6d1'), 0.85);
       mesh.setColorAt(k, color);
@@ -120,44 +180,71 @@ function Contents(p: BoxProps) {
     invalidate();
   }, [items, size, p.sku, p.isolate, p.selected, p.layer, p.colors, invalidate]);
   useLayoutEffect(() => {
-    ref.current!.count = playing ? Math.max(0, step - 1) : step;
+    ref.current!.count = settled;
     ref.current!.boundingSphere = null;
     invalidate();
-  }, [step, playing, invalidate]);
-  const geom = useMemo(() => new BoxGeometry(...scale(size)), [size]);
+  }, [settled, items, invalidate]);
+  const selected = p.selected && items.find((item) => item.instance_id === p.selected);
+  const geom = useMemo(() => new BoxGeometry(), []);
   useLayoutEffect(() => () => geom.dispose(), [geom]);
   return (
     <group scale={p.factor}>
-      <lineSegments>
-        <edgesGeometry args={[geom]} />
-        <lineBasicMaterial color="#74d5ff" />
-      </lineSegments>
+      {/* Screen-space width stays in CSS pixels when dragging lowers the canvas DPR. */}
+      <Edges
+        geometry={geom}
+        scale={scale(size)}
+        color={containerEdgeColor}
+        lineWidth={1}
+        {...(items.length >= largeBatch && {
+          transparent: true,
+          depthWrite: false,
+          onBeforeCompile: smoothThinEdges,
+        })}
+      />
       {p.walls && (
-        <mesh geometry={geom}>
-          <meshBasicMaterial color="#43cbed" transparent opacity={0.055} depthWrite={false} />
+        <mesh geometry={geom} scale={scale(size)}>
+          <meshStandardMaterial
+            color="#b9c5cf"
+            transparent
+            opacity={0.2}
+            roughness={0.15}
+            metalness={0.05}
+            side={BackSide}
+            depthWrite={false}
+          />
         </mesh>
       )}
       <instancedMesh
         ref={ref}
-        args={[undefined, undefined, items.length]}
+        args={[geom, undefined, items.length]}
         frustumCulled={false}
+        castShadow
+        receiveShadow
         onClick={(e) => {
           if (
             e.instanceId === undefined ||
             e.delta > 4 ||
             !show(items[e.instanceId], p) ||
             !belowCut(items[e.instanceId], bin, p.cut) ||
-            (p.cut < 100 && e.point.y > plane[0].constant)
+            (planes.length > 0 && e.point.y > planes[0].constant)
           )
             return;
           e.stopPropagation();
           pick(items[e.instanceId].instance_id);
         }}
       >
-        <boxGeometry />
-        <meshLambertMaterial clippingPlanes={p.cut === 100 ? [] : plane} />
+        <CargoMaterial planes={planes} lightweight={items.length >= largeBatch} />
       </instancedMesh>
-      {playing && current && show(current, p) && p.cut === 100 && (
+      {selected && (
+        <lineSegments
+          position={pos(selected.position_mm, selected.oriented_size_mm, size)}
+          scale={new Vector3(...scale(selected.oriented_size_mm)).multiplyScalar(1.02)}
+        >
+          <edgesGeometry args={[geom]} />
+          <lineBasicMaterial color="#0284a6" clippingPlanes={planes} />
+        </lineSegments>
+      )}
+      {falling && (
         <Loading key={current.instance_id} item={current} bin={bin} duration={p.duration} />
       )}
       {p.cog && bin.metrics.center_of_gravity_mm && (
@@ -173,21 +260,39 @@ export default function WebGLScene(p: Props) {
   const dimensions = p.bin.inner_size_mm;
   const layout = useMemo(() => arrange(dimensions, p.view), [dimensions, p.view]);
   const count = p.bin.placements.length;
+  // The longest side occupies one world unit, regardless of the carton dimensions.
+  const floor = -dimensions[2] / (2 * layout.unit);
+  const shadows = count <= maxShadowItems;
   return (
     <Canvas
       frameloop="demand"
+      flat
+      shadows={shadows ? { type: PCFShadowMap, autoUpdate: p.playing } : false}
       dpr={[1, 1.6]}
-      camera={{ fov: 39, near: 0.01, far: 40 }}
-      gl={{ antialias: count < 1000, localClippingEnabled: true }}
+      camera={{ fov, near: 0.01, far: 40 }}
+      gl={{ antialias: count < largeBatch, localClippingEnabled: true }}
       onPointerMissed={() => p.pick('')}
     >
-      <Camera layout={layout} count={count} />
-      <gridHelper
-        args={[6, 30, '#334155', '#202d42']}
-        position={[0, -dimensions[2] / (2 * layout.unit) - 0.004, 0]}
-      />
-      <hemisphereLight intensity={1.3} groundColor="#7ca4d2" />
-      <directionalLight position={[0, 8, 2]} intensity={3.6} />
+      <Camera key={p.view} layout={layout} count={count} />
+      <gridHelper args={[2, 40, '#8a99a8', '#d4dce2']} position={[0, floor - 0.001, 0]} />
+      {shadows && (
+        <mesh position={[0, floor - 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+          <planeGeometry args={[4, 4]} />
+          <shadowMaterial opacity={0.14} depthWrite={false} />
+        </mesh>
+      )}
+      <ambientLight intensity={0.76} />
+      <directionalLight
+        position={[1.4, 2.2, 1.1]}
+        intensity={3.24}
+        castShadow={shadows}
+        shadow-mapSize={[2048, 2048]}
+        shadow-bias={-0.0005}
+        shadow-radius={2}
+      >
+        <orthographicCamera attach="shadow-camera" args={[-1.4, 1.4, 1.4, -1.4, 0.01, 6]} />
+      </directionalLight>
+      <pointLight color="#6366f1" position={[-1, 0.9, -1]} intensity={2.3} distance={4} />
       <Contents {...p} factor={1000 / layout.unit} />
     </Canvas>
   );

@@ -1,5 +1,7 @@
 /* Product master grids also use .pv and can be mounted after the viewer closes. */
 :where(dialog).pv {
+  color-scheme: light;
+  background: #fff;
   border: 0;
   border-radius: 0;
   margin: 0 0 0 auto;
@@ -179,8 +181,9 @@
 .pv-scene {
   overflow: hidden;
   flex: 1;
-  background: #0f172a;
-  color: #fff;
+  background: #fff;
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
   position: relative;
   min-height: 0;
 }
@@ -211,10 +214,6 @@
   margin: 0;
   grid-row: 2 / 4;
   grid-column: 1;
-}
-.pv-scene > .packing-loading {
-  --brand: #7dd3fc;
-  color: #b5e7ff;
 }
 .pv-scene:has(> .packing-loading) .pv-preview-status {
   display: none;
@@ -251,9 +250,9 @@
   background: var(--brand);
 }
 .pv-modes button:disabled {
-  background: #25344a;
-  border-color: #3a4b62;
-  color: #b5c5d9;
+  background: #f1f5f9;
+  border-color: #dbe3ec;
+  color: #64748b;
   cursor: default;
 }
 .pv-caution {
@@ -314,8 +313,8 @@
   justify-self: end;
   padding: 2px 6px;
   border-radius: 4px;
-  background: #020617cf;
-  color: #cbd5e1;
+  background: #f1f5f9;
+  color: #475569;
   font-size: 12px;
   text-align: right;
 }
@@ -391,9 +390,10 @@
 .pv-tip {
   position: absolute;
   pointer-events: none;
-  background: #020617cf;
+  background: rgb(255 255 255 / 94%);
+  border: 1px solid var(--line);
   border-radius: 7px;
-  color: white;
+  color: var(--ink);
   font:
     12px/1.75 system-ui,
     sans-serif;
@@ -402,22 +402,22 @@
 .pv-hud {
   top: 12px;
   left: 12px;
-  border: 1px solid #334155;
+  box-shadow: 0 2px 8px #10284a0a;
   padding: 7px 14px;
   max-width: calc(100% - 260px);
   overflow-wrap: anywhere;
 }
 .pv-hud b {
-  color: #7dd3fc;
+  color: #075985;
 }
 .pv-hud strong {
-  color: #34d399;
+  color: #047857;
 }
 .pv-tip {
   bottom: 10px;
   right: 10px;
   padding: 1px 9px;
-  color: #cbd5e1;
+  color: #475569;
   font-size: 11px;
 }
 .pv-player button {
@@ -500,9 +500,6 @@
 .pv-flat {
   padding: 76px 12px 0;
   text-align: center;
-}
-.pv-flat text {
-  fill: white;
 }
 @media (max-width: 520px) {
   .pv > header {
