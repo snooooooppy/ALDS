@@ -4,6 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "exports": {
+    "./loading": "./PackingLoader.tsx",
+    "./download": "./DownloadLink.tsx",
+    "./illustrations": "./DispatchIllustrations.tsx",
     "./layout": "./WorkbenchFrame.tsx",
     "./preview": "./ImportPreview.tsx",
     "./filter-table": "./FilterTable.tsx",

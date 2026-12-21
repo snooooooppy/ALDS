@@ -1,4 +1,13 @@
 import { useState } from 'react';
+import {
+  CheckCircleFilled,
+  CloseOutlined,
+  ExclamationCircleFilled,
+  InfoCircleOutlined,
+  ReloadOutlined,
+  SwapOutlined,
+} from '@ant-design/icons';
+import './preview.css';
 import { FilterTable } from '@alds/workbench/filter-table';
 import { ImportPreview } from '@alds/workbench/preview';
 import { storageKey } from '@alds/workbench/storage';
@@ -16,14 +25,28 @@ export default function CartonPreview({ onClose }: { onClose: () => void }) {
   return (
     <ImportPreview
       title="完整外箱示例"
+      closeIcon={<CloseOutlined aria-hidden />}
       rows={batch}
       rowKey={(row) => row.id}
       summary={
-        <span role="status">
-          共 {batch.length} 行，{pending} 行待核对。试改内容只在本次预览中有效。
+        <span role="status" className="carton-preview">
+          <b className={pending ? 'pending' : 'passed'}>
+            {pending ? <ExclamationCircleFilled aria-hidden /> : <CheckCircleFilled aria-hidden />}
+            共 {batch.length} 行，{pending} 行待核对
+          </b>
+          试改内容只在本次预览中有效。
         </span>
       }
-      instructions="完整外箱数须为正整数。请核对原单，不要将尾箱凑整。"
+      instructions={
+        <>
+          <span>
+            <InfoCircleOutlined aria-hidden /> 完整外箱数须为正整数，尾箱不凑整。
+          </span>
+          <span className="carton-scroll-hint">
+            <SwapOutlined aria-hidden /> 横滑查看其余列
+          </span>
+        </>
+      }
       initialFilter={sessionStorage.getItem(preference) ?? ''}
       onFilterChange={(value) => sessionStorage.setItem(preference, value)}
       filters={[
@@ -34,7 +57,7 @@ export default function CartonPreview({ onClose }: { onClose: () => void }) {
       actions={
         <>
           <button className="plain" disabled={batch === rows} onClick={() => setBatch(rows)}>
-            重置示例
+            <ReloadOutlined aria-hidden /> 重置示例
           </button>
           <button className="primary" onClick={onClose}>
             关闭预览
@@ -71,6 +94,7 @@ export default function CartonPreview({ onClose }: { onClose: () => void }) {
                   onFocus={() => setEditing(row)}
                   onBlur={() => setEditing(null)}
                   aria-invalid={!valid(row)}
+                  aria-describedby={valid(row) ? undefined : 'carton-warning-' + row.id}
                   value={row.cartons}
                   onChange={(event) => {
                     const cartons = event.target.value;
@@ -79,7 +103,7 @@ export default function CartonPreview({ onClose }: { onClose: () => void }) {
                     );
                   }}
                 />
-                {!valid(row) && <small>待核对</small>}
+                {!valid(row) && <small id={'carton-warning-' + row.id}>待核对</small>}
               </td>
             </tr>
           )}

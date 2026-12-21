@@ -1,6 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  ArrowRightOutlined,
+  AuditOutlined,
+  CheckCircleFilled,
+  DownloadOutlined,
+  FileExcelOutlined,
+  ReloadOutlined,
+  SaveOutlined,
+  UndoOutlined,
+  UpOutlined,
+} from '@ant-design/icons';
+import { PackingLoader } from '@alds/workbench/loading';
+import { DownloadLink } from '@alds/workbench/download';
 import { Vehicle, ParcelCard, type Trip, type Parcel } from './LoadView';
 import type { components } from './services/generated/api-types';
+import { useRecords } from './useRecords';
 
 type Config = Required<components['schemas']['Adjustment']>;
 type Options = Config['options'];
@@ -55,11 +69,52 @@ function fresh(mode: string, options: Options): Config {
   };
 }
 
+export function ParcelList<T extends Parcel>({
+  orders,
+  heading,
+  children,
+}: {
+  orders: T[];
+  heading: string;
+  children: (item: T) => ReactNode;
+}) {
+  const table = useRecords(orders, {}, (row, query) =>
+    [row.order, row.city, row.carrier].some((v) => v?.toLowerCase().includes(query)),
+  );
+  return (
+    <>
+      <div className="quote-head">
+        <h3>{heading}</h3>
+        {orders.length > 8 && (
+          <>
+            {table.searchField('搜索零担订单', '原单号、城市或承运商')}
+            {table.pager}
+          </>
+        )}
+      </div>
+      {table.rows.map(children)}
+      {!table.rows.length && (
+        <p className="plan-note">
+          {orders.length ? '没有符合条件的零担订单' : '此批次暂无零担报价'}
+        </p>
+      )}
+    </>
+  );
+}
+
 export function Delivery({
   access,
   initialMode,
   options,
+  active,
+  setActive,
+  busy,
+  setBusy,
 }: {
+  active: boolean;
+  setActive: (active: boolean) => void;
+  busy: string;
+  setBusy: (label: string) => void;
   access: PlanAccess;
   initialMode: string;
   options: Options;
@@ -67,38 +122,52 @@ export function Delivery({
   const [list, history] = useState<Summary[]>([]);
   const [data, display] = useState<Snapshot>();
   const [input, edit] = useState<Config>(fresh(initialMode, options));
-  const [busy, wait] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(true);
+  const panel = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    if (!active) return;
+    panel.current?.scrollIntoView({
+      block: 'start',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'instant'
+        : 'smooth',
+    });
+  }, [active]);
   const [error, say] = useState('');
   const [dirty, mark] = useState(false);
   const [name, title] = useState('调度方案');
   const [checked, check] = useState(false);
   const { api, url } = access;
   useEffect(() => {
-    let active = true;
+    let mounted = true;
     api<Summary[]>('')
       .then((items) => {
-        if (active) history(items);
+        if (mounted) history(items);
       })
       .catch((e) => {
-        if (active) say(e.message);
+        if (mounted) say(e.message);
+      })
+      .finally(() => {
+        if (mounted) setLoadingHistory(false);
       });
     return () => {
-      active = false;
+      mounted = false;
     };
   }, [api]);
-  async function run(action: () => Promise<void>) {
-    wait(true);
+  async function run(label: string, action: () => Promise<void>) {
+    setBusy(label);
     say('');
     try {
       await action();
     } catch (e) {
       say((e as Error).message);
     } finally {
-      wait(false);
+      setBusy('');
     }
   }
   function load(snapshot: Snapshot) {
     display(snapshot);
+    setActive(true);
     edit({ ...snapshot.config, parent: snapshot.version ?? snapshot.config.parent });
     mark(false);
     check(false);
@@ -113,7 +182,7 @@ export function Delivery({
   function preview(config: Config) {
     mark(true);
     check(false);
-    return run(async () => {
+    return run('正在校验并计价…', async () => {
       const outcome = await api<
         Snapshot | { pending: { line: number; order: string; count: number }[]; version: number }
       >('/preview', config);
@@ -137,7 +206,7 @@ export function Delivery({
   }
   async function save() {
     if (!data || dirty) return;
-    await run(async () => {
+    await run('正在保存调度方案…', async () => {
       const saved = await api<Snapshot>('', {
         config: data.config,
         digest: data.digest,
@@ -169,68 +238,114 @@ export function Delivery({
       </select>
     </label>
   );
+  const expanded = !!data && active;
+  const reprice = (
+    <button className={dirty ? 'primary' : 'plain'} onClick={() => preview(input)}>
+      <ReloadOutlined aria-hidden />
+      重新校验并计价
+    </button>
+  );
+  const status = busy ? (
+    <PackingLoader label={busy} />
+  ) : error ? (
+    <p className="problem" role="alert">
+      {error}
+    </p>
+  ) : null;
   return (
-    <fieldset className="delivery" disabled={busy}>
-      <div className="tools">
-        <h3>调度与仓库复核</h3>
-        <button
-          className="primary"
-          onClick={() => {
-            title('调度方案');
-            preview(fresh(initialMode, options));
-          }}
-        >
-          进入调度复核
-        </button>
-        {list.length > 0 && (
-          <select
-            aria-label="历史方案"
-            value={dirty ? '' : (data?.version ?? '')}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (v) run(async () => load(await api<Snapshot>('/' + v)));
+    <fieldset className="panel delivery" aria-label="调度与仓库复核" ref={panel} disabled={!!busy}>
+      <div className="delivery-head">
+        <div>
+          <h3>
+            <AuditOutlined aria-hidden />
+            调度与仓库复核
+          </h3>
+          {expanded ? (
+            <div className="plan-note">
+              <span>
+                {data.version ? '已保存 V' + data.version + ' · ' + data.name : '试算预览'}
+              </span>
+              {dirty ? (
+                <b>调整待校验</b>
+              ) : (
+                data.version && (
+                  <b className={data.reviewed ? 'verified' : ''}>
+                    {data.reviewed ? '已复核' : '待复核'}
+                  </b>
+                )
+              )}
+              <span>成本推荐 {data.recommendation.join('、') || '暂无'}</span>
+              <details className="rule-info">
+                <summary>主数据 V{data.config.catalog_version}</summary>
+                规则 {data.rule}，求解器 {data.solver}
+                {data.config.parent > 0 && '，源自 V' + data.config.parent}
+              </details>
+            </div>
+          ) : (
+            <p>
+              {data
+                ? '已保留当前调整，可继续复核。'
+                : '将按' + (initialMode || '冷链车') + '方案复核。可核对分配、调整费用并保存版本。'}
+            </p>
+          )}
+        </div>
+        {loadingHistory ? (
+          <PackingLoader label="正在读取历史方案…" />
+        ) : (
+          list.length > 0 && (
+            <select
+              aria-label="历史方案"
+              value={dirty || !expanded ? '' : (data.version ?? '')}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v) run('正在读取历史方案…', async () => load(await api<Snapshot>('/' + v)));
+              }}
+            >
+              <option value="">历史方案（{list.length}）</option>
+              {list.map((r) => (
+                <option key={r.version} value={r.version}>
+                  V{r.version} · {r.name} · {r.mode} · ¥ {r.total} ·{' '}
+                  {r.reviewed ? '已复核' : '待复核'}
+                </option>
+              ))}
+            </select>
+          )
+        )}
+        {data ? (
+          <button className="plain" aria-expanded={active} onClick={() => setActive(!active)}>
+            {active ? (
+              <>
+                <UpOutlined aria-hidden />
+                收起复核
+              </>
+            ) : (
+              <>
+                继续调度复核
+                <ArrowRightOutlined aria-hidden />
+              </>
+            )}
+          </button>
+        ) : (
+          <button
+            className="primary"
+            onClick={() => {
+              title('调度方案');
+              preview(fresh(initialMode, options));
             }}
           >
-            <option value="">历史方案（{list.length}）</option>
-            {list.map((r) => (
-              <option key={r.version} value={r.version}>
-                V{r.version} · {r.name} · {r.mode} · ¥ {r.total} ·{' '}
-                {r.reviewed ? '已复核' : '待复核'}
-              </option>
-            ))}
-          </select>
+            进入调度复核
+            <ArrowRightOutlined aria-hidden />
+          </button>
         )}
       </div>
-      {!data && (
-        <p>
-          按{initialMode || '冷链车'}
-          方案进入。可在整批比价中选择运输方式，已保存的方案可从历史方案打开。
-        </p>
-      )}
-      {error && (
-        <p className="notice" role="alert">
-          {error}
-        </p>
-      )}
-      {data && (
+      {!expanded && status}
+      {expanded && (
         <>
-          <p>
-            {data.version
-              ? '已保存 V' +
-                data.version +
-                ' · ' +
-                data.name +
-                ' · ' +
-                (data.reviewed ? '已复核' : '待复核')
-              : '试算预览'}{' '}
-            · 主数据 V{data.config.catalog_version} · {data.rule} · {data.solver} · 成本推荐{' '}
-            {data.recommendation.join('、') || '暂无'}{' '}
-            {data.config.parent > 0 && ' · 源自 V' + data.config.parent}
-          </p>
-          <div className="tools">
+          <div className="delivery-options">
             <label>
               运输方式
               <select
+                aria-label="运输方式"
                 value={input.mode}
                 onChange={(e) => {
                   const cfg = {
@@ -246,36 +361,8 @@ export function Delivery({
                 <option>温控箱</option>
               </select>
             </label>
-            <button
-              className="plain"
-              onClick={() => {
-                if (window.confirm('按最新主数据重新生成方案并清除本页调度调整？历史版本将保留。'))
-                  preview({
-                    ...fresh(input.mode, input.options),
-                    catalog_version: -1,
-                    options: { ...input.options, approved: [] },
-                    parent: input.parent,
-                  });
-              }}
-            >
-              按最新主数据重算
-            </button>
-            <button
-              className="plain"
-              onClick={() =>
-                preview({
-                  ...fresh(input.mode, input.options),
-                  catalog_version: input.catalog_version,
-                  parent: input.parent,
-                })
-              }
-            >
-              恢复自动分配
-            </button>
-          </div>
-          {input.mode === '冷链车' && (
-            <>
-              <div className="tools">
+            {input.mode === '冷链车' && (
+              <>
                 <label>
                   <input
                     type="checkbox"
@@ -315,14 +402,51 @@ export function Delivery({
                     ))}
                   </select>
                 </label>
+              </>
+            )}
+            <button
+              className="plain"
+              onClick={() => {
+                if (window.confirm('按最新主数据重新生成方案并清除本页调度调整？历史版本将保留。'))
+                  preview({
+                    ...fresh(input.mode, input.options),
+                    catalog_version: -1,
+                    options: { ...input.options, approved: [] },
+                    parent: input.parent,
+                  });
+              }}
+            >
+              <ReloadOutlined aria-hidden />
+              按最新主数据重算
+            </button>
+            <button
+              className="plain"
+              onClick={() =>
+                preview({
+                  ...fresh(input.mode, input.options),
+                  catalog_version: input.catalog_version,
+                  parent: input.parent,
+                })
+              }
+            >
+              <UndoOutlined aria-hidden />
+              恢复自动分配
+            </button>
+          </div>
+          {input.mode === '冷链车' && (
+            <>
+              <div className="plan-heading">
+                <h4>车次分配</h4>
+                <span>
+                  同车填相同车次，分车填不同正整数。移单会清除车型、承运商和实托调整，请重新校验。
+                </span>
               </div>
-              <p>
-                同车填相同车次，分车填不同正整数。移单会清除车型、承运商和实托调整，请重新校验。
-              </p>
               <div className="allocations">
                 {data.selected.assignments?.map((a) => (
                   <label key={a.key}>
-                    {a.order} · {a.stop} {a.split ? '已批分托 ' + a.key : ''}
+                    <span>
+                      <b>{a.order}</b> · {a.stop} {a.split ? '已批分托 ' + a.key : ''}
+                    </span>
                     <input
                       type="number"
                       min="1"
@@ -342,8 +466,8 @@ export function Delivery({
               </div>
               {trips.map((t) => (
                 <div className="review-trip" key={t.route}>
-                  <div className="tools">
-                    <b>第 {t.route} 车</b>
+                  <div className="delivery-options">
+                    <h4>第 {t.route} 车</h4>
                     {chooseCarrier(t.route)}
                     <label>
                       车型
@@ -366,7 +490,10 @@ export function Delivery({
                   <div className="allocations">
                     {t.checks.map((k) => (
                       <label key={k.key}>
-                        {k.stop} · 预估 {k.expected} 托 · 实托
+                        <span>
+                          <b>{k.stop}</b> · 预估 {k.expected} 托
+                        </span>
+                        实托
                         <input
                           type="number"
                           min="1"
@@ -391,17 +518,23 @@ export function Delivery({
               ))}
             </>
           )}
-          {input.mode === '温控箱' &&
-            orders.map((o) => (
-              <div className="review-trip" key={o.route}>
-                <div className="tools">
-                  <b>{o.order}</b>
-                  {chooseCarrier(o.route)}
+          {input.mode === '温控箱' && (
+            <ParcelList key={data.version} orders={orders} heading="零担承运商分配">
+              {(o) => (
+                <div className="review-parcel" key={o.route}>
+                  <div className="delivery-options">{chooseCarrier(o.route)}</div>
+                  {dirty ? (
+                    <strong>
+                      {o.order} · {o.city}
+                    </strong>
+                  ) : (
+                    <ParcelCard key={data.digest} order={o} lines={data.batch.lines} />
+                  )}
                 </div>
-                {!dirty && <ParcelCard key={data.digest} order={o} lines={data.batch.lines} />}
-              </div>
-            ))}
-          <div className="tools">
+              )}
+            </ParcelList>
+          )}
+          <div className="fee-adjust">
             <label>
               整批调价（元）
               <input value={input.delta} onChange={(e) => patch({ delta: e.target.value })} />
@@ -409,68 +542,74 @@ export function Delivery({
             <label>
               调整原因
               <input
+                placeholder="非零调价需填写原因"
                 maxLength={500}
                 value={input.reason}
                 onChange={(e) => patch({ reason: e.target.value })}
               />
             </label>
-            <button className="plain" onClick={() => preview(input)}>
-              重新校验并计价
-            </button>
+            {!dirty && reprice}
           </div>
-          {dirty ? (
-            <p className="notice">当前调整尚未通过校验，不能保存或导出。</p>
-          ) : (
-            <>
-              <div className="plan-total">
-                <strong>调度总额 ¥ {data.total}</strong>
-                <span>
-                  运费 {data.selected.total} 元 · 调价 {input.delta} 元
-                </span>
-              </div>
-              {data.version && data.reviewed && (
-                <div className="tools">
-                  <a href={url('/' + data.version + '/xlsx')} download>
-                    下载内部原单核对表
-                  </a>
-                  {[...carriers].map((id) => (
-                    <a
-                      key={id}
-                      href={url('/' + data.version + '/xlsx?carrier=' + encodeURIComponent(id))}
-                      download
-                    >
-                      下载 {id} {trips.length ? '供应商约车表' : '零担发运表'}
-                    </a>
-                  ))}
+          <div className={'delivery-actions' + (dirty || busy ? ' pending' : '')}>
+            {status}
+            {busy ? null : dirty ? (
+              <>
+                {!status && <p>请先校验调整，再保存或导出。</p>}
+                {reprice}
+              </>
+            ) : (
+              <>
+                <div className="review-total">
+                  <strong>调度总额 ¥ {data.total}</strong>
+                  <span>
+                    运费 {data.selected.total} 元 · 调价 {input.delta} 元
+                  </span>
                 </div>
-              )}
-              {data.version ? (
-                <div className="tools">
+                {data.version && data.reviewed && (
+                  <div className="shipment-downloads">
+                    <DownloadLink href={url('/' + data.version + '/xlsx')} download>
+                      <FileExcelOutlined aria-hidden />
+                      下载内部原单核对表
+                    </DownloadLink>
+                    {[...carriers].map((id) => (
+                      <DownloadLink
+                        key={id}
+                        href={url('/' + data.version + '/xlsx?carrier=' + encodeURIComponent(id))}
+                        download
+                      >
+                        <DownloadOutlined aria-hidden />
+                        下载 {id} {trips.length ? '供应商约车表' : '零担发运表'}
+                      </DownloadLink>
+                    ))}
+                  </div>
+                )}
+                {data.version ? (
                   <button className="plain" onClick={() => preview(input)}>
                     基于此版调整
                   </button>
-                </div>
-              ) : (
-                <div className="tools">
-                  <label>
-                    方案名称
-                    <input maxLength={100} value={name} onChange={(e) => title(e.target.value)} />
-                  </label>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(e) => check(e.target.checked)}
-                    />{' '}
-                    已逐项核对实际托数或零担箱及费用
-                  </label>
-                  <button className="primary" disabled={!name.trim()} onClick={save}>
-                    {checked ? '确认复核并保存' : '保存待复核方案'}
-                  </button>
-                </div>
-              )}
-            </>
-          )}
+                ) : (
+                  <>
+                    <label>
+                      方案名称
+                      <input maxLength={100} value={name} onChange={(e) => title(e.target.value)} />
+                    </label>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => check(e.target.checked)}
+                      />
+                      已逐项核对实际托数或零担箱及费用
+                    </label>
+                    <button className="primary" disabled={!name.trim()} onClick={save}>
+                      {checked ? <CheckCircleFilled aria-hidden /> : <SaveOutlined aria-hidden />}
+                      {checked ? '确认复核并保存' : '保存待复核方案'}
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </div>
         </>
       )}
     </fieldset>

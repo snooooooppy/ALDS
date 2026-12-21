@@ -1,0 +1,553 @@
+/* The two standalone demos use the same modal chrome as the inline viewer. */
+.commercial dialog:is(.truck, :has(.carton-preview)) {
+  width: min(960px, 94vw);
+  max-width: none;
+  max-height: 94dvh;
+  padding: clamp(14px, 2.2vw, 26px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  box-shadow: 0 18px 70px #102b4d30;
+  overscroll-behavior: contain;
+}
+.commercial dialog:is(.truck, :has(.carton-preview))::backdrop {
+  background: #10294666;
+}
+.commercial dialog .mc-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.commercial dialog .mc-head h1 {
+  font-size: clamp(17px, 2vw, 21px);
+  line-height: 1.45;
+  font-weight: 650;
+  margin: 0;
+}
+.commercial dialog .mc-head p {
+  text-wrap: pretty;
+  margin: 5px 0 0;
+  color: var(--ink2);
+}
+.commercial dialog .mc-head button {
+  width: 34px;
+  min-height: 34px;
+  padding: 0;
+  flex: none;
+  font-size: 16px;
+}
+.carton-preview,
+.carton-preview b,
+.commercial dialog :is(.mc-filter, .mc-tools, .mc-pager) {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+.carton-preview b {
+  gap: 6px;
+  font-weight: 550;
+}
+.carton-preview .pending,
+.commercial dialog .mc-scroll td small {
+  color: var(--warn);
+}
+.carton-preview .passed {
+  color: var(--ok);
+}
+.commercial dialog .mc-filter,
+.commercial dialog .mc-pager {
+  justify-content: space-between;
+  color: var(--ink2);
+}
+.commercial dialog .mc-filter {
+  padding-block: 14px 10px;
+  border-top: 1px solid var(--line);
+}
+.commercial dialog .mc-filter .anticon {
+  color: var(--brand);
+  margin-right: 4px;
+}
+.commercial dialog .mc-filter select {
+  width: auto;
+}
+.carton-scroll-hint {
+  display: none;
+}
+.commercial dialog .mc-scroll {
+  --table-icon: var(--ink2);
+  --table-icon-active: var(--brand);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.commercial dialog .mc-scroll .tf-sort:hover {
+  color: var(--brand);
+}
+.commercial dialog .tf-menu.ant-table-filter-dropdown {
+  width: min(230px, 44vw);
+}
+.commercial dialog .mc-scroll table {
+  width: 100%;
+  min-width: 660px;
+  color: var(--ink);
+  font: inherit;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.commercial dialog .mc-scroll :is(td, th) {
+  padding: 8px 12px;
+  background-color: var(--surface);
+}
+.commercial dialog .mc-scroll th {
+  background-color: var(--soft);
+  font-weight: 600;
+}
+.commercial dialog .mc-scroll td {
+  border-top: 1px solid var(--line);
+}
+.commercial dialog .mc-scroll td input {
+  width: 76px;
+  min-width: 0;
+  line-height: 1.4;
+}
+.commercial dialog .mc-scroll td input[aria-invalid='true'] {
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 6%, var(--field));
+}
+.commercial dialog .mc-scroll td small {
+  margin-inline-start: 7px;
+  font-size: 12px;
+}
+.commercial dialog .mc-scroll .mc-empty {
+  text-align: center;
+  color: var(--ink2);
+  padding: 24px;
+}
+.commercial dialog .mc-pager {
+  margin: 12px 0;
+}
+.commercial dialog .mc-tools {
+  justify-content: flex-end;
+}
+.commercial dialog .mc-tools button {
+  min-height: 40px;
+  padding-inline: 18px;
+}
+@media (max-width: 760px) {
+  .commercial dialog .mc-head p,
+  .commercial dialog .mc-filter {
+    font-size: 12px;
+  }
+  .commercial dialog .mc-filter > span:first-child {
+    width: 100%;
+  }
+  .carton-scroll-hint {
+    display: inline;
+  }
+  .commercial dialog .mc-scroll table {
+    table-layout: fixed;
+  }
+  .commercial dialog .mc-scroll th:first-child {
+    width: clamp(118px, 94vw - 180px, 220px);
+  }
+  .commercial dialog .mc-scroll tr > :last-child:not(:only-child) {
+    position: sticky;
+    right: 0;
+    box-shadow: -1px 0 var(--line);
+    width: 148px;
+    white-space: nowrap;
+    padding-inline: 8px;
+  }
+  .commercial dialog .mc-scroll td input {
+    width: 70px;
+  }
+}
+
+/* A container query keeps controls usable inside the narrower delivery review too. */
+.load-view {
+  container-type: inline-size;
+  min-width: 0;
+  scroll-margin-block: 8px 24px;
+  color: var(--ink);
+}
+.delivery .load-view {
+  scroll-margin-bottom: 108px;
+}
+.load-path,
+.load-heading,
+.load-camera,
+.load-choose,
+.vehicle-heading,
+.vehicle-stats,
+.parcel-detail,
+.parcel-offer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.load-path {
+  min-height: 36px;
+  color: var(--ink2);
+  margin-bottom: 10px;
+}
+.load-path strong {
+  color: var(--ink);
+}
+.load-path span:last-child {
+  margin-left: auto;
+}
+.load-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(264px, 32%, 320px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.truck-stage {
+  position: relative;
+  contain: size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: clamp(310px, 47dvh, 480px);
+  place-items: center;
+  background: linear-gradient(150deg, var(--soft), var(--field));
+  overflow: hidden;
+}
+.truck-stage canvas {
+  cursor: grab;
+}
+.truck-stage canvas:active {
+  cursor: grabbing;
+}
+.truck-stage .pv-flat {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  padding: 16px;
+  text-align: center;
+  color: var(--ink2);
+}
+.truck-stage .pv-flat svg {
+  width: 100%;
+  height: 100%;
+}
+.truck-stage .pv-flat rect:not(:first-child) {
+  cursor: pointer;
+}
+.load-camera {
+  position: absolute;
+  inset: 12px auto auto 12px;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  box-shadow: var(--shadow);
+  background: var(--surface);
+}
+.commercial .load-camera button {
+  min-height: 30px;
+  min-width: 34px;
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--ink2);
+  font-weight: 550;
+  border: 0;
+  border-radius: 6px;
+  box-shadow: none;
+  background: transparent;
+}
+.commercial .load-camera button:is(:hover, [aria-pressed='true']) {
+  color: var(--brand);
+  background: var(--soft);
+}
+.load-hint {
+  position: absolute;
+  inset: auto auto 12px 12px;
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 4px 8px;
+  color: var(--ink2);
+  font-size: 12px;
+  pointer-events: none;
+}
+.truck-stage:has(.pv-flat) :is(.load-camera, .load-hint) {
+  display: none;
+}
+.load-inspect {
+  min-width: 0;
+  border-left: 1px solid var(--line);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.load-heading {
+  justify-content: space-between;
+}
+.load-heading strong {
+  font-size: 15px;
+}
+.load-heading span {
+  color: var(--ink2);
+  font-size: 12px;
+}
+.commercial .load-inspect select {
+  min-width: 0;
+  width: 100%;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+.load-choose {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.commercial .load-choose button {
+  padding: 0;
+  width: 36px;
+  min-height: 36px;
+  flex: none;
+}
+.load-detail,
+.load-legend {
+  display: grid;
+  gap: 6px;
+  color: var(--ink2);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.load-detail {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.load-detail strong,
+.load-legend strong,
+.load-detail b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.load-detail b {
+  background: var(--soft);
+  padding: 9px;
+  border-radius: 8px;
+}
+.load-detail small {
+  display: block;
+  margin-top: 3px;
+  color: var(--ink2);
+  font-size: 12px;
+  font-weight: 400;
+}
+.load-legend {
+  max-height: 135px;
+  overflow: auto;
+}
+.load-legend i,
+.load-detail i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 7px;
+}
+@container (max-width: 710px) {
+  .load-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .truck-stage {
+    min-height: clamp(242px, 39dvh, 350px);
+  }
+  .commercial .load-camera button {
+    min-height: 34px;
+  }
+  .load-inspect {
+    border-left: none;
+    border-top: 1px solid var(--line);
+    padding: 14px;
+    gap: 10px;
+  }
+  .truck .load-inspect {
+    min-height: 195px;
+  }
+  .load-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    max-height: 92px;
+  }
+}
+@container (max-width: 320px) {
+  .load-camera {
+    inset: 7px auto auto 7px;
+  }
+  .commercial .load-camera button {
+    padding-inline: 5px;
+    min-width: 28px;
+    font-size: 12px;
+  }
+}
+
+.vehicle {
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.vehicle-heading > .anticon {
+  color: var(--brand);
+  font-size: 18px;
+}
+.vehicle-heading > strong {
+  font-size: 15px;
+}
+.vehicle-heading > b {
+  margin-left: auto;
+  color: var(--brand);
+  font-size: 17px;
+}
+.vehicle-stats {
+  padding-block: 8px 12px;
+  gap: 6px 20px;
+  font-weight: 550;
+}
+.vehicle-reference {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.vehicle-reference > span,
+.vehicle-route,
+.parcel summary > span,
+.parcel-offer > span,
+.parcel-offer > div {
+  color: var(--ink2);
+}
+.vehicle-reference .vehicle-warning,
+.parcel summary > .vehicle-warning {
+  color: var(--warn);
+}
+.vehicle .load-view {
+  margin-top: 16px;
+}
+.parcel {
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.parcel summary {
+  display: grid;
+  grid-template-columns: 16px 1fr 1fr 1fr 1fr minmax(96px, auto);
+  align-items: center;
+  gap: 8px;
+  padding: 12px 4px;
+  list-style: none;
+  cursor: pointer;
+}
+.parcel summary::-webkit-details-marker {
+  display: none;
+}
+.parcel summary > .anticon,
+.parcel summary:hover > strong {
+  color: var(--brand);
+}
+.parcel summary b {
+  text-align: right;
+}
+.parcel summary > .vehicle-warning {
+  grid-column: 4 / -1;
+}
+.parcel[open] summary > .anticon {
+  transform: rotate(90deg);
+}
+.parcel-detail {
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+.parcel-offer {
+  padding: 4px;
+}
+.parcel-body .parcel-selector {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0;
+}
+.commercial .parcel-body .parcel-selector select {
+  min-width: 0;
+  width: auto;
+}
+.parcel-body {
+  padding-bottom: 16px;
+}
+@media (max-width: 760px) {
+  .vehicle {
+    padding: 12px;
+  }
+  .vehicle-heading,
+  .vehicle-stats {
+    gap: 6px 10px;
+  }
+  .vehicle-route {
+    flex-basis: 100%;
+  }
+  .vehicle-heading > b {
+    margin-left: 0;
+    margin-right: auto;
+  }
+  .parcel summary {
+    grid-template-columns: 14px 1fr 1fr auto;
+    gap: 6px;
+  }
+  .parcel summary > b {
+    grid-row: 1;
+    grid-column: 4;
+  }
+  .parcel summary > .parcel-carrier {
+    grid-column: 2;
+  }
+  .parcel summary > .parcel-count {
+    grid-column: 3 / -1;
+  }
+  .parcel summary > .vehicle-warning {
+    grid-column: 2 / -1;
+  }
+  .parcel-body .parcel-selector {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .commercial dialog:is(.truck, :has(.carton-preview))[open],
+  .parcel-body,
+  .vehicle .load-view {
+    animation: reveal-preview 180ms ease-out;
+  }
+  .parcel summary > .anticon {
+    transition: transform 180ms ease-out;
+  }
+  @keyframes reveal-preview {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+}

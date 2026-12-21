@@ -1,0 +1,530 @@
+.truck-plan,
+.trial-panel,
+.cost-panel {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.truck-plan .panel {
+  margin: 0;
+  min-inline-size: 0;
+  padding: 20px var(--plan-pad);
+}
+.truck-plan {
+  --plan-pad: clamp(14px, 2vw, 24px);
+}
+.truck-plan
+  :is(
+    .plan-heading,
+    .plan-note,
+    .delivery-head,
+    .delivery-options,
+    .plan-actions,
+    .plan-checks,
+    .delivery-actions,
+    .shipment-downloads,
+    .split-decision
+  ) {
+  display: flex;
+  align-items: center;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+}
+.truck-plan :is(.plan-heading, .delivery-head, .split-decision) :is(h2, h3),
+.mode-grid > div > span:first-child,
+.split-ok {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.truck-plan :is(.plan-heading, .delivery-head, .split-decision) :is(h2, h3, h4) {
+  margin: 0;
+  font-weight: 650;
+  color: var(--ink);
+}
+.truck-plan :is(.plan-heading, .delivery-head, .split-decision) :is(h2, h3) {
+  font-size: 17px;
+}
+.truck-plan :is(.plan-heading, .delivery-head) .anticon {
+  color: var(--brand);
+  font-size: 18px;
+}
+.truck-plan .delivery-head .primary .anticon {
+  color: inherit;
+  font-size: inherit;
+}
+.plan-heading > span,
+.plan-note,
+.delivery-head p,
+.split-decision p,
+.review-total span {
+  color: var(--ink2);
+  font-size: 13px;
+}
+.truck-plan .plan-note {
+  gap: 4px 16px;
+  margin-top: 10px;
+}
+.truck-plan .plan-options {
+  display: grid;
+  grid-template-columns: minmax(185px, 1.5fr) minmax(110px, 1fr) auto auto;
+  align-items: end;
+  gap: 14px 20px;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.truck-plan .plan-input {
+  display: grid;
+  gap: 6px;
+  font-weight: 550;
+  min-width: 0;
+}
+.truck-plan .plan-input select,
+.truck-plan :is(.fee-adjust, .delivery-actions, .allocations) input:not([type='checkbox']) {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  font-weight: 400;
+}
+.truck-plan
+  :is(.plan-checks, .delivery-options, .fee-adjust, .delivery-actions, .allocations)
+  label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  min-width: 0;
+}
+.truck-plan label:has(input[type='checkbox']) {
+  cursor: pointer;
+}
+.truck-plan .plan-checks {
+  align-self: end;
+  min-height: 38px;
+}
+.truck-plan .plan-actions {
+  gap: 10px;
+  justify-content: flex-end;
+}
+.truck-plan .planning-progress {
+  min-height: 90px;
+  display: grid;
+  place-items: center;
+  color: var(--brand);
+}
+.comparison-summary strong {
+  color: var(--ok);
+  font-size: 16px;
+  margin-inline-start: auto;
+}
+.mode-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr minmax(190px, 0.7fr);
+  gap: 12px;
+  align-items: center;
+  margin-top: 14px;
+}
+.mode-grid > div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 12px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 13px 16px;
+  min-width: 0;
+  height: 100%;
+}
+.mode-grid > div > span:first-child {
+  font-weight: 600;
+}
+.mode-grid > div > span:last-child {
+  color: var(--ink2);
+  font-size: 13px;
+}
+.mode-grid b {
+  grid-column: 2;
+  grid-row: 1/3;
+  font-size: 23px;
+  letter-spacing: -0.02em;
+}
+.mode-grid .preferred {
+  background: color-mix(in srgb, var(--ok) 5%, var(--surface));
+  border-color: color-mix(in srgb, var(--ok) 38%, var(--line));
+  color: var(--ok);
+}
+.mode-grid .plan-input {
+  padding-left: 8px;
+}
+.truck-plan .split-decision {
+  justify-content: space-between;
+  border-color: color-mix(in srgb, var(--warn) 35%, var(--line));
+  background: color-mix(in srgb, var(--warn) 5%, var(--surface));
+}
+.truck-plan .split-decision :is(h3, strong) {
+  color: var(--warn);
+  margin-right: 14px;
+}
+.split-decision p {
+  margin-block: 4px;
+}
+.truck-plan .trial-detail > summary,
+.carrier-offers > summary,
+.rule-info summary {
+  cursor: pointer;
+  color: var(--brand);
+}
+.truck-plan .trial-detail > summary {
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.quote-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  align-items: center;
+  margin: 16px 0 8px;
+}
+.quote-head h3 {
+  font-size: 15px;
+  margin: 0;
+}
+.quote-head .records-pager {
+  margin-left: auto;
+  padding: 0;
+  flex-wrap: wrap;
+}
+.carrier-offers {
+  margin-top: 12px;
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+.carrier-offers summary {
+  font-weight: 550;
+}
+.carrier-offers > div {
+  display: grid;
+  grid-template-columns: 80px 110px 85px 1fr;
+  gap: 5px 14px;
+  margin-top: 10px;
+}
+.truck-plan .plan-total {
+  margin-block: 12px;
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 12px 16px;
+}
+.plan-total strong {
+  color: var(--brand);
+  font-size: 17px;
+}
+.plan-total .split-ok {
+  color: var(--ok);
+}
+.truck-plan .delivery {
+  position: relative;
+}
+.delivery-head > div:first-child {
+  flex: 1 1 290px;
+  min-width: 0;
+}
+.delivery-head p,
+.truck-plan .delivery-head .plan-note {
+  margin-top: 5px;
+}
+.truck-plan .delivery-head > select {
+  width: auto;
+  max-width: min(100%, 340px);
+}
+.delivery-head b {
+  color: var(--warn);
+}
+.delivery-head b.verified {
+  color: var(--ok);
+}
+.truck-plan .delivery-options {
+  margin-top: 12px;
+}
+.delivery-head + .delivery-options,
+.delivery-options + .plan-heading,
+.fee-adjust {
+  padding-top: 14px;
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.delivery-options h4 {
+  margin: 0;
+  font-size: 15px;
+}
+.truck-plan .delivery-options select {
+  width: auto;
+  max-width: 225px;
+}
+.delivery-options button:first-of-type {
+  margin-left: auto;
+}
+.delivery .allocations {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(212px, 100%), 1fr));
+  max-height: 270px;
+  overflow: auto;
+  gap: 8px;
+  margin-block: 10px;
+}
+.delivery .allocations label {
+  padding: 6px 9px 6px 12px;
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--ink2);
+  font-size: 13px;
+}
+.delivery .allocations label > span {
+  margin-right: auto;
+  white-space: normal;
+}
+.delivery .allocations label b {
+  color: var(--ink);
+}
+.truck-plan .allocations input[type='number'] {
+  width: 66px;
+  flex: none;
+  min-height: 32px;
+  height: 32px;
+}
+.review-trip {
+  margin-top: 16px;
+}
+.review-trip .delivery-options {
+  margin-bottom: 10px;
+}
+.review-parcel {
+  display: grid;
+  grid-template-columns: 245px minmax(0, 1fr);
+  gap: 0 16px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.review-parcel > strong {
+  align-self: center;
+}
+.review-parcel > .parcel {
+  border-top: none;
+}
+.truck-plan .review-parcel .delivery-options {
+  align-self: start;
+  margin-top: 4px;
+}
+.review-parcel .delivery-options label,
+.truck-plan .review-parcel .delivery-options select {
+  width: 100%;
+}
+.fee-adjust {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.4fr) 1fr;
+  gap: 12px;
+}
+.fee-adjust:has(button) {
+  grid-template-columns: minmax(180px, 0.4fr) 1fr auto;
+}
+.truck-plan .delivery-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -4px 12px #14375406;
+  margin: 16px calc(-1 * var(--plan-pad)) -20px;
+  padding: 13px var(--plan-pad);
+  border-radius: 0 0 14px 14px;
+  gap: 10px 16px;
+}
+.delivery-actions .review-total {
+  display: grid;
+  gap: 2px;
+  margin-right: auto;
+}
+.review-total strong {
+  font-size: 19px;
+  color: var(--ink);
+  font-weight: 650;
+}
+.truck-plan .delivery-actions input:not([type='checkbox']) {
+  width: clamp(110px, 12vw, 185px);
+}
+.truck-plan .delivery-actions label:has(input[type='checkbox']) {
+  white-space: normal;
+}
+.truck-plan .shipment-downloads {
+  gap: 9px 16px;
+  max-height: 100px;
+  overflow: auto;
+}
+.truck-plan .shipment-downloads a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--brand);
+  font-weight: 550;
+}
+.delivery-actions > [role='alert'] {
+  flex: 1 1 290px;
+  max-height: 72px;
+  overflow: auto;
+}
+.delivery-actions.pending {
+  justify-content: space-between;
+}
+@media (max-width: 1090px) {
+  .truck-plan .plan-options {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+  }
+  .mode-grid > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mode-grid b {
+    grid-column: auto;
+    grid-row: auto;
+    font-size: 21px;
+  }
+  .delivery-options button:first-of-type {
+    margin-left: 0;
+  }
+  .truck-plan .delivery-actions:not(.pending) {
+    position: static;
+  }
+}
+@media (max-width: 900px) {
+  .review-parcel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .review-parcel > strong {
+    padding: 9px 0;
+  }
+}
+@media (max-width: 767px) {
+  .truck-plan .panel {
+    padding-block: 16px;
+  }
+  .truck-plan .plan-options,
+  .mode-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+  }
+  .truck-plan .plan-options > :is(.plan-checks, .plan-actions),
+  .mode-grid .plan-input {
+    grid-column: 1/-1;
+    min-height: auto;
+    padding: 0;
+  }
+  .truck-plan .plan-options > .plan-actions button {
+    flex: auto;
+  }
+  .mode-grid > div {
+    padding: 10px;
+    font-size: 13px;
+  }
+  .mode-grid b {
+    font-size: clamp(16px, 4.6vw, 20px);
+  }
+  .carrier-offers > div {
+    grid-template-columns: auto auto 1fr;
+    gap: 4px 12px;
+  }
+  .carrier-offers > div > span:last-child {
+    grid-column: 1/-1;
+  }
+  .truck-plan .plan-heading,
+  .truck-plan .delivery-head,
+  .truck-plan .delivery-options {
+    gap: 8px 12px;
+  }
+  .comparison-summary strong {
+    margin-left: 0;
+  }
+  .truck-plan .delivery-head > select {
+    flex: 1 1 146px;
+  }
+  .delivery-options label:has(select) {
+    max-width: 100%;
+  }
+  .fee-adjust,
+  .fee-adjust:has(button) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .quote-head .records-pager {
+    margin-left: 0;
+    width: 100%;
+  }
+  .truck-plan .fee-adjust label {
+    display: grid;
+    grid-template-columns: 7em 1fr;
+  }
+  .truck-plan .delivery-actions {
+    margin-bottom: -16px;
+  }
+  .delivery-actions > label,
+  .truck-plan .delivery-actions > button {
+    width: 100%;
+  }
+  .truck-plan .delivery-actions input:not([type='checkbox']) {
+    flex: 1;
+  }
+}
+@media (max-width: 530px) {
+  .truck-plan .plan-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .truck-plan .plan-checks {
+    padding-top: 3px;
+  }
+  .truck-plan .delivery-head > :is(select, button) {
+    flex: 1 0 100%;
+    max-width: 100%;
+  }
+  .truck-plan .delivery-options > button {
+    flex: 1 0 auto;
+    padding-inline: 9px;
+  }
+  .truck-plan .delivery-options > label:has(select) {
+    display: grid;
+    grid-template-columns: 4.5em 1fr;
+    width: 100%;
+  }
+  .truck-plan .delivery-options select {
+    width: 100%;
+    max-width: 100%;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .comparison-summary,
+  .trial-detail[open],
+  .delivery .review-trip {
+    animation: plan-reveal 180ms ease-out;
+  }
+  @keyframes plan-reveal {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+}
+@media (min-width: 1091px) and (max-height: 810px) {
+  .delivery-head + .delivery-options,
+  .delivery-options + .plan-heading,
+  .fee-adjust {
+    margin-top: 12px;
+    padding-top: 10px;
+  }
+  .truck-plan .delivery-actions {
+    margin-top: 12px;
+    padding-block: 10px;
+  }
+}

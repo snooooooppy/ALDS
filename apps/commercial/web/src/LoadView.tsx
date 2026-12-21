@@ -1,4 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AimOutlined,
+  ArrowLeftOutlined,
+  CodeSandboxOutlined,
+  LeftOutlined,
+  RightOutlined,
+  TruckOutlined,
+} from '@ant-design/icons';
+import { PackingLoader } from '@alds/workbench/loading';
+import './preview.css';
 import Scene from '@alds/packing';
 import { materialColors } from '@alds/packing/colors';
 import type { Item, Vec } from '@alds/packing/model';
@@ -32,85 +42,212 @@ export type Result = {
   splits: { line: number; order: string; count: number }[];
 };
 
-function View({ trip, lines, parcel }: { trip: Load; lines: Row[]; parcel?: boolean }) {
+type Unit = Cargo | (Item & { weight_g: number; line?: never; placements?: never });
+type InspectorProps = {
+  trip: { inner_size_mm: Vec; placements: Unit[] };
+  lines?: Row[];
+  parcel?: boolean;
+  sample?: boolean;
+};
+
+export function LoadInspector({ trip, lines, parcel, sample }: InspectorProps) {
+  const viewport = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (sample) return;
+    viewport.current?.scrollIntoView({
+      block: 'nearest',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'instant'
+        : 'smooth',
+    });
+  }, [sample]);
   const [path, enter] = useState<Cargo[]>([]);
   const [selected, pick] = useState('');
+  const [layer, setLayer] = useState('');
   const [view, setView] = useState('等轴');
+  // Scene uses a revision after the view name to reset orbit and zoom without replacing the canvas.
+  const [reset, recenter] = useState(0);
   const bin = path.at(-1) ?? trip;
-  const cargo = bin.placements.find((u) => u.instance_id === selected);
-  const row = cargo && lines[cargo.line - 1];
+  const items = bin.placements;
+  const colors = useMemo(() => materialColors(items.map((p) => p.group)), [items]);
+  const heights = useMemo(
+    () => [...new Set(items.map((p) => p.position_mm[2]))].sort((a, b) => a - b),
+    [items],
+  );
+  const visible = layer ? items.filter((p) => p.position_mm[2] === Number(layer)) : items;
+  const position = visible.findIndex((p) => p.instance_id === selected);
+  const cargo = visible[position];
+  const row = cargo?.line && lines?.[cargo.line - 1];
   const title = parcel ? '零担箱内胆' : ['车厢', '托盘货区', '保温箱内胆'][path.length];
-  function navigate(p: Cargo[]) {
-    enter(p);
-    pick('');
+  const pallet = !parcel && !path.length;
+  const noun = pallet ? '托盘' : '包装';
+  function navigate(next: Cargo[], focus = '') {
+    enter(next);
+    setLayer('');
+    pick(focus);
   }
   return (
-    <div className="truck">
-      <div className="tools">
-        {path.length > 0 && (
-          <button className="plain" onClick={() => navigate(path.slice(0, -1))}>
-            返回上层
-          </button>
-        )}
-        <strong>
-          {title} · {bin.inner_size_mm.join(' × ')} mm
-        </strong>
-        {['等轴', '俯视', '侧视'].map((v) => (
-          <button
-            key={v}
-            aria-pressed={view === v}
-            className={view === v ? 'primary' : 'plain'}
-            onClick={() => setView(v)}
-          >
-            {v}
-          </button>
-        ))}
-      </div>
-      <div className="truck-stage">
-        <Scene
-          key={path.map((p) => p.instance_id).join('/')}
-          bin={{ ...bin, metrics: {} }}
-          colors={materialColors(bin.placements.map((p) => p.group))}
-          step={bin.placements.length}
-          selected={selected}
-          pick={pick}
-          playing={false}
-          duration={500}
-          walls={true}
-          cog={false}
-          highlight=""
-          isolate={false}
-          layer=""
-          cut={100}
-          view={view}
-        />
-      </div>
-      <div className="tools">
-        <select aria-label="查看装载对象" value={selected} onChange={(e) => pick(e.target.value)}>
-          <option value="">选择{path.length || parcel ? '包装' : '托盘'}查看详情</option>
-          {bin.placements.map((u) => (
-            <option key={u.instance_id} value={u.instance_id}>
-              {u.instance_id} · {u.group}
-            </option>
-          ))}
-        </select>
-        {cargo && row && (
-          <>
-            <span>
-              订单 {cargo.group} · 收货点 {row.收货点} · {cargo.weight_g / 1000} kg ·{' '}
-              {cargo.oriented_size_mm.join(' × ')} mm · 坐标 ({cargo.position_mm.join(', ')}) mm
-            </span>
-            {cargo.placements.length ? (
-              <button className="primary" onClick={() => navigate([...path, cargo])}>
-                {path.length ? '查看箱内明细' : '查看托内明细'}
+    <div ref={viewport} className="load-view">
+      {!sample && (
+        <div className="load-path">
+          {path.length > 0 && (
+            <button
+              className="plain"
+              onClick={() => navigate(path.slice(0, -1), path[path.length - 1].instance_id)}
+            >
+              <ArrowLeftOutlined aria-hidden /> 返回上层
+            </button>
+          )}
+          <strong>{title}</strong>
+          <span>{path.at(-1)?.instance_id}</span>
+          <span>{bin.inner_size_mm.join(' × ')} mm</span>
+        </div>
+      )}
+      <div className="load-grid">
+        <div className="truck-stage">
+          <Scene
+            bin={{ ...bin, metrics: {} }}
+            colors={colors}
+            step={items.length}
+            selected={selected}
+            pick={pick}
+            playing={false}
+            duration={500}
+            walls={true}
+            cog={false}
+            highlight=""
+            isolate={false}
+            layer={layer}
+            cut={100}
+            view={view + ':' + reset}
+            loading={<PackingLoader label="正在加载三维视图…" />}
+          />
+          <div className="load-camera" role="group" aria-label="装载视角">
+            {['等轴', '俯视', '正视', '侧视'].map((v) => (
+              <button
+                key={v}
+                aria-pressed={view === v}
+                onClick={() => {
+                  setView(v);
+                  recenter((n) => n + 1);
+                }}
+              >
+                {v}
               </button>
+            ))}
+            <button
+              aria-label="重置视角"
+              title="重置视角"
+              onClick={() => {
+                setView('等轴');
+                recenter((n) => n + 1);
+              }}
+            >
+              <AimOutlined aria-hidden />
+            </button>
+          </div>
+          <span className="load-hint">拖动旋转，滚轮或双指缩放</span>
+        </div>
+        <div className="load-inspect">
+          <div className="load-heading">
+            <strong>{noun}明细</strong>
+            <span>
+              {position >= 0 ? position + 1 + ' / ' : '共 '}
+              {visible.length} {pallet ? '托' : '件'}
+            </span>
+          </div>
+          {heights.length > 1 && (
+            <select
+              aria-label="按底面高度分层查看"
+              value={layer}
+              onChange={(e) => {
+                setLayer(e.target.value);
+                pick('');
+              }}
+            >
+              <option value="">全部高度</option>
+              {heights.map((z) => (
+                <option value={z} key={z}>
+                  底面高度 {z} mm
+                </option>
+              ))}
+            </select>
+          )}
+          <div className="load-choose">
+            <select
+              aria-label={sample ? '选择托盘' : '查看装载对象'}
+              value={selected}
+              title={cargo ? cargo.instance_id + ' · ' + cargo.group : undefined}
+              onChange={(e) => pick(e.target.value)}
+            >
+              <option value="">{sample ? '全部托盘' : '选择' + noun + '查看详情'}</option>
+              {visible.map((u) => (
+                <option key={u.instance_id} value={u.instance_id}>
+                  {u.instance_id} · {u.group}
+                </option>
+              ))}
+            </select>
+            <button
+              className="plain"
+              aria-label={'上一个' + noun}
+              disabled={position <= 0}
+              onClick={() => pick(visible[position - 1].instance_id)}
+            >
+              <LeftOutlined aria-hidden />
+            </button>
+            <button
+              className="plain"
+              aria-label={'下一个' + noun}
+              disabled={position >= visible.length - 1}
+              onClick={() => pick(visible[position + 1].instance_id)}
+            >
+              <RightOutlined aria-hidden />
+            </button>
+          </div>
+          <div role="status" aria-atomic="true" className="load-detail">
+            {cargo ? (
+              <>
+                <strong>
+                  <i style={{ backgroundColor: colors.get(cargo.group) }} aria-hidden />
+                  订单 {cargo.group} · {cargo.instance_id} · {cargo.weight_g / 1000} kg
+                </strong>
+                {row && <span>收货点 {row.收货点}</span>}
+                <span>
+                  {pallet ? '含托尺寸' : '装载尺寸'} {cargo.oriented_size_mm.join(' × ')} mm
+                </span>
+                <span>坐标 ({cargo.position_mm.join(', ')}) mm</span>
+                {row && !cargo.placements?.length && (
+                  <b>
+                    原单第 {cargo.line} 行 · {row.物料编码} · 批号 {row.批号}
+                    {row.文件 && (
+                      <small>
+                        {row.文件} {row.位置}
+                      </small>
+                    )}
+                  </b>
+                )}
+              </>
             ) : (
-              <b>
-                原单第 {cargo.line} 行 · {row.物料编码} · 批号 {row.批号} · {row.文件} {row.位置}
-              </b>
+              <>点击图中的{noun}或从列表选择，查看尺寸、重量和装载坐标。</>
             )}
-          </>
-        )}
+          </div>
+          {cargo?.placements?.length ? (
+            <button className="primary" onClick={() => navigate([...path, cargo])}>
+              {path.length ? '查看箱内明细' : '查看托内明细'} <RightOutlined aria-hidden />
+            </button>
+          ) : null}
+          {!cargo && (
+            <div className="load-legend">
+              <strong>订单配色</strong>
+              {[...new Set(visible.map((p) => p.group))].map((group) => (
+                <span key={group}>
+                  <i style={{ backgroundColor: colors.get(group) }} aria-hidden />
+                  {group}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -120,46 +257,58 @@ export function Vehicle({ trip: t, lines, index }: { trip: Trip; lines: Row[]; i
   const [show, toggle] = useState(false);
   return (
     <div className="vehicle">
-      <div className="tools">
+      <div className="vehicle-heading">
+        <TruckOutlined aria-hidden />
         <strong>
           第 {index + 1} 车 · {t.vehicle}
         </strong>
-        <span>
-          {t.warehouse} → {t.province} · {t.cities.join('、')}
+        <span className="vehicle-route">
+          {t.warehouse} → {t.province} {t.cities.join('、')}
         </span>
         <b>{t.cost ? '¥ ' + t.cost : '缺完整报价'}</b>
+        <button className="plain" aria-expanded={show} onClick={() => toggle(!show)}>
+          <CodeSandboxOutlined aria-hidden /> {show ? '收起装车图' : '查看 3D 装车图'}
+        </button>
       </div>
-      <p>
-        {t.placements.length} / {t.slots} 托位 · 装载率 {t.utilization}% · {t.weight / 1000} /{' '}
-        {t.limit / 1000} kg · {t.stops.length} 点（{t.stops.join('、')}）
-      </p>
-      <p>
-        订单{' '}
-        {[...new Set(t.placements.flatMap((p) => p.placements.map((u) => u.group)))].join('、')}
-      </p>
-      {Object.keys(t.boxes).length > 0 && (
-        <p>
-          随车保温{' '}
-          {Object.entries(t.boxes)
-            .map(([k, n]) => k + ' × ' + n)
-            .join('、')}{' '}
-          · ¥ {t.fee}
-        </p>
-      )}
-      <p>
-        {t.cost ? (
+      <div className="vehicle-stats">
+        <span>
+          {t.placements.length} / {t.slots} 托位
+        </span>
+        <span>装载率 {t.utilization}%</span>
+        <span>
+          {t.weight / 1000} / {t.limit / 1000} kg
+        </span>
+        <span>
+          {t.stops.length} 点（{t.stops.join('、')}）
+        </span>
+      </div>
+      <div className="vehicle-reference">
+        <span>订单</span>
+        <div>
+          {[...new Set(t.placements.flatMap((p) => p.placements.map((u) => u.group)))].join('、')}
+        </div>
+        {Object.keys(t.boxes).length > 0 && (
           <>
-            承运商 {t.carrier} · 报价 {t.quote} · 基价 {t.base} + 加点 {t.extra} + 随车保温 {t.fee}{' '}
-            + 附加费 {t.surcharge} 元
+            <span>随车保温</span>
+            <div>
+              {Object.entries(t.boxes)
+                .map(([k, n]) => k + ' × ' + n)
+                .join('、')}{' '}
+              · ¥ {t.fee}
+            </div>
           </>
-        ) : (
-          '请核对城市组合、车型、加点费和统一承运商条件。'
         )}
-      </p>
-      <button className="plain" aria-expanded={show} onClick={() => toggle(!show)}>
-        {show ? '收起装车图' : '查看 3D 装车图'}
-      </button>
-      {show && <View trip={t} lines={lines} />}
+        <span>报价</span>
+        {t.cost ? (
+          <div>
+            承运商 {t.carrier} · {t.quote} 基价 {t.base} + 加点 {t.extra} + 随车保温 {t.fee} +
+            附加费 {t.surcharge} 元
+          </div>
+        ) : (
+          <div className="vehicle-warning">请核对城市组合、车型、加点费和统一承运商条件。</div>
+        )}
+      </div>
+      {show && <LoadInspector trip={t} lines={lines} />}
     </div>
   );
 }
@@ -201,31 +350,44 @@ export function ParcelCard({ order: o, lines }: { order: Parcel; lines: Row[] })
   return (
     <details className="parcel" onToggle={(e) => open(e.currentTarget.open)}>
       <summary>
-        {o.order} · {o.city} ·{' '}
-        {o.error ?? o.carrier + ' · ' + o.boxes.length + ' 个温控箱 · ' + money(o.total)}
+        <RightOutlined aria-hidden />
+        <strong>{o.order}</strong>
+        <span>{o.city}</span>
+        {o.error ? (
+          <span className="vehicle-warning">{o.error}</span>
+        ) : (
+          <>
+            <span className="parcel-carrier">{o.carrier}</span>
+            <span className="parcel-count">{o.boxes.length} 个温控箱</span>
+            <b>{money(o.total)}</b>
+          </>
+        )}
       </summary>
       {show && bin && (
-        <>
-          {o.detail.map((d) => (
-            <p key={d.line}>
-              第 {d.line} 行 · {d.sku} · {d.cartons} 外箱 → {d.pieces} {d.unit}
-            </p>
-          ))}
+        <div className="parcel-body">
+          <div className="parcel-detail">
+            {o.detail.map((d) => (
+              <span key={d.line}>
+                第 {d.line} 行 · {d.sku} {d.cartons} 外箱 → {d.pieces} {d.unit}
+              </span>
+            ))}
+          </div>
           {o.offers.map((a) => (
-            <p key={a.carrier}>
+            <div key={a.carrier} className="parcel-offer">
               <strong>
                 {a.carrier} · {money(a.total)}
-              </strong>{' '}
-              {a.charges?.map((x, i) => (
-                <span key={i}>
-                  {' '}
-                  · {x.quote} {x.spec} × {x.count}（单价 {x.price} 元）
-                </span>
-              ))}{' '}
-              · {eta(a.hours)}
-            </p>
+              </strong>
+              <span>{eta(a.hours)}</span>
+              <div>
+                {a.charges?.map((x, i) => (
+                  <span key={i}>
+                    {x.quote} {x.spec} × {x.count}（单价 {x.price} 元）
+                  </span>
+                ))}
+              </div>
+            </div>
           ))}
-          <label>
+          <label className="parcel-selector">
             查看装箱图
             <select value={index} onChange={(e) => choose(Number(e.target.value))}>
               {o.boxes.map((b, i) => (
@@ -235,8 +397,8 @@ export function ParcelCard({ order: o, lines }: { order: Parcel; lines: Row[] })
               ))}
             </select>
           </label>
-          <View key={index} trip={bin} lines={lines} parcel />
-        </>
+          <LoadInspector key={index} trip={bin} lines={lines} parcel />
+        </div>
       )}
     </details>
   );

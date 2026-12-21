@@ -156,13 +156,11 @@ test('D02 汇总行补录后逐来源核对完整外箱总数', async ({ page })
     数量: 6,
     单位: '箱',
   };
-  await page
-    .getByLabel('导入订单文件')
-    .setInputFiles({
-      name: 'D02.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify([row])),
-    });
+  await page.getByLabel('导入订单文件').setInputFiles({
+    name: 'D02.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify([row])),
+  });
   await expect(page.getByText('已读取 1 行', { exact: false })).toBeVisible();
   const input = (key: string) => page.getByLabel(key, { exact: true });
   const check = page.getByLabel('已核对原单与完整外箱数');

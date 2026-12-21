@@ -1,0 +1,419 @@
+.commercial .records-panel {
+  --records-gutter: 22px;
+  --table-icon-active: var(--brand);
+  --table-icon: var(--ink2);
+  --row-number-width: 42px;
+  padding: 0;
+  overflow: hidden;
+  min-width: 0;
+}
+.records-tools,
+.catalog-actions,
+.catalog-kinds,
+.catalog-version {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.catalog-kinds {
+  border-bottom: 1px solid var(--line);
+  justify-content: space-between;
+  gap: clamp(16px, 2.4vw, 36px);
+  padding-inline: var(--records-gutter);
+  overflow-x: auto;
+}
+.commercial .catalog-kinds button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  flex-shrink: 0;
+  gap: 7px;
+  border: 0;
+  padding: 0 2px;
+  min-height: 52px;
+  font-size: 14px;
+  font-weight: 600;
+  background: none;
+  box-shadow: none;
+  color: var(--ink2);
+  outline-offset: -3px;
+}
+.commercial .catalog-kinds button:is(:hover, [aria-pressed='true']) {
+  color: var(--brand);
+}
+.catalog-kinds .anticon {
+  font-size: 16px;
+}
+.catalog-kinds button::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  border-radius: 4px 4px 0 0;
+  background: var(--brand);
+  opacity: 0;
+  transform: scaleX(0.55);
+}
+.catalog-kinds button[aria-pressed='true']::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+.commercial .catalog-select {
+  display: none;
+}
+.records-tools {
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  padding: 16px var(--records-gutter);
+  color: var(--ink2);
+  font-size: 13px;
+}
+.catalog-actions {
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+.catalog-version {
+  gap: 6px;
+}
+.catalog-version .anticon {
+  font-size: 15px;
+  color: var(--brand);
+}
+.commercial .catalog-jump {
+  width: 120px;
+  color: var(--ink);
+}
+.catalog-help {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  padding: 0 var(--records-gutter) 15px;
+  color: var(--ink2);
+}
+.catalog-help .anticon {
+  color: var(--brand);
+  margin-top: 3px;
+  font-size: 14px;
+}
+.catalog-help p {
+  font-size: 13px;
+  line-height: 1.55;
+  color: inherit;
+  margin: 0;
+}
+.records-scroll {
+  overflow: auto;
+  max-height: max(310px, calc(100dvh - 385px));
+  border-block: 1px solid var(--line);
+  scroll-padding: 46px 82px 8px 192px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink2) 48%, transparent) transparent;
+}
+.commercial .records-scroll table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.commercial .records-scroll :is(th, td) {
+  border: 0;
+  background-color: var(--record-bg, var(--surface));
+  padding: 6px;
+  vertical-align: middle;
+}
+.commercial .records-scroll th {
+  padding: 9px 12px;
+  font-weight: 600;
+  color: var(--ink2);
+  box-shadow: inset 0 -1px var(--line);
+  white-space: nowrap;
+  --record-bg: color-mix(in srgb, var(--soft) 55%, var(--surface));
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.records-scroll th .tf-column .tf-sort span:first-child {
+  white-space: nowrap;
+}
+.records-scroll th .tf-column > button.tf-sort:hover {
+  color: var(--brand);
+}
+.records-scroll th.catalog-quantity .tf-column,
+.records-scroll th.catalog-quantity .tf-column > button.tf-sort {
+  flex-direction: row-reverse;
+  text-align: right;
+}
+.records-scroll th:has(.tf-sort:focus) {
+  color: var(--brand);
+  background-color: var(--soft);
+  box-shadow: inset 0 -2px var(--brand);
+}
+.commercial .records-scroll tbody tr + tr td {
+  border-top: 1px solid var(--line);
+}
+.records-scroll tbody tr:is(:hover, :focus-within) {
+  --record-bg: color-mix(in srgb, var(--soft) 45%, var(--surface));
+}
+.commercial .records-scroll .catalog-id,
+.commercial .records-scroll .catalog-number,
+.commercial .records-scroll .catalog-remove {
+  position: sticky;
+  z-index: 1;
+  border-inline-end: 1px solid var(--line);
+}
+.commercial .records-scroll th:is(.catalog-id, .catalog-number, .catalog-remove) {
+  z-index: 3;
+}
+.commercial .records-scroll .catalog-number {
+  width: var(--row-number-width);
+  min-width: var(--row-number-width);
+  max-width: var(--row-number-width);
+  color: var(--ink2);
+  text-align: center;
+  padding-inline: 2px;
+  left: 0;
+}
+.commercial .records-scroll .catalog-id {
+  left: var(--row-number-width);
+}
+.commercial .records-scroll .catalog-remove {
+  width: 78px;
+  min-width: 78px;
+  text-align: center;
+  border-inline-end: 0;
+  border-inline-start: 1px solid var(--line);
+  right: 0;
+}
+.commercial .catalog-remove button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+  font-size: 13px;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--ink2);
+  padding-inline: 5px;
+  white-space: nowrap;
+}
+.commercial .catalog-remove button:is(:hover, :focus-visible) {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+}
+.commercial .catalog-table td input {
+  color: var(--ink);
+  border: 1px solid transparent;
+  min-width: 116px;
+  padding: 4px 7px;
+  min-height: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  width: 100%;
+}
+.commercial .catalog-table td input.catalog-long {
+  min-width: 190px;
+}
+.commercial .catalog-table td input:is([inputmode='numeric'], [inputmode='decimal']) {
+  min-width: 100px;
+  text-align: right;
+}
+.commercial .catalog-table td input[inputmode='decimal'] {
+  min-width: 124px;
+}
+.commercial .catalog-table td.catalog-id input {
+  font-weight: 600;
+  min-width: 136px;
+}
+.commercial .catalog-table td input:enabled:is(:hover, :not(:focus)[value='']) {
+  background: var(--surface);
+  border-color: var(--line);
+}
+.commercial .catalog-table td input:enabled:focus {
+  background: var(--surface);
+  border-color: var(--brand);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 16%, transparent);
+  outline: none;
+}
+.commercial .catalog-table td input:disabled {
+  opacity: 1;
+  color: var(--ink2);
+  -webkit-text-fill-color: currentColor;
+}
+.commercial .history-table {
+  min-width: 740px;
+}
+.commercial .history-table :is(td, th) {
+  padding: 12px var(--records-gutter);
+  white-space: nowrap;
+}
+.commercial .history-table :is(td, th):first-child {
+  width: 33%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 178px;
+}
+.commercial .history-table td:not(:first-child) {
+  color: var(--ink2);
+}
+.commercial .history-table .history-action {
+  text-align: center;
+  width: 136px;
+}
+.history-summary {
+  display: none;
+}
+.history-state {
+  display: inline-block;
+  border-radius: 6px;
+  color: var(--ink2);
+  padding: 3px 8px;
+  background: var(--soft);
+  font-size: 12px;
+  font-weight: 550;
+}
+.history-state.confirmed {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 9%, var(--surface));
+}
+.history-state.editable {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 9%, var(--surface));
+}
+.records-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 8px;
+  color: var(--ink2);
+  font-size: 14px;
+  text-align: center;
+  padding: 36px 16px;
+  position: sticky;
+  left: 0;
+}
+.records-empty > .anticon {
+  font-size: 32px;
+  color: var(--brand);
+  margin-bottom: 6px;
+}
+.records-empty b {
+  font-size: 17px;
+  color: var(--ink);
+}
+.records-empty p {
+  margin: 0;
+}
+.records-empty:only-child {
+  min-height: 280px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .catalog-kinds button::after {
+    transition:
+      opacity 150ms ease,
+      transform 180ms ease-out;
+  }
+}
+@media (max-width: 1024px) {
+  .commercial .records-panel {
+    --records-gutter: 15px;
+  }
+  .catalog-kinds {
+    gap: 14px;
+  }
+  .catalog-kinds .anticon {
+    display: none;
+  }
+  .records-tools {
+    gap: 10px;
+  }
+  .catalog-actions {
+    gap: 6px;
+  }
+  .commercial .catalog-actions button {
+    padding-inline: 9px;
+  }
+}
+@media (min-width: 768px) and (max-width: 880px) {
+  .commercial .catalog-actions button > .anticon {
+    display: none;
+  }
+  .commercial .catalog-jump {
+    width: 108px;
+  }
+}
+@media (max-width: 767px) {
+  .catalog-kinds {
+    display: none;
+  }
+  .commercial .catalog-select {
+    display: block;
+    margin: var(--records-gutter) var(--records-gutter) 0;
+    width: calc(100% - 2 * var(--records-gutter));
+  }
+  .records-tools {
+    padding-block: 12px;
+  }
+  .catalog-version {
+    order: -1;
+  }
+  .commercial .catalog-jump {
+    order: -1;
+    margin-left: auto;
+  }
+  .catalog-actions {
+    margin-left: 0;
+    width: 100%;
+  }
+  .commercial .catalog-actions button {
+    font-size: 12px;
+    white-space: nowrap;
+    padding-inline: 7px;
+    gap: 4px;
+    flex: 1;
+  }
+  .commercial .records-scroll .catalog-remove {
+    position: static;
+  }
+  .commercial .records-scroll th.catalog-remove {
+    position: sticky;
+    right: auto;
+  }
+  .records-scroll {
+    scroll-padding-right: 8px;
+  }
+  .history-table .history-action {
+    position: sticky;
+    right: 0;
+    box-shadow: -1px 0 var(--line);
+  }
+  .commercial .history-table :is(td, th) {
+    padding-inline: 10px;
+  }
+  .history-summary {
+    display: block;
+    margin-top: 2px;
+    color: var(--ink2);
+    font-size: 12px;
+  }
+}
+@media (max-width: 480px) {
+  .commercial .catalog-actions button > .anticon {
+    display: none;
+  }
+  .commercial .records-panel {
+    --records-gutter: 12px;
+    --row-number-width: 30px;
+  }
+  .commercial .catalog-table td.catalog-id input {
+    min-width: 98px;
+  }
+  .records-scroll {
+    scroll-padding-left: 142px;
+  }
+}

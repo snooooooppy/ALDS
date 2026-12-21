@@ -1,0 +1,101 @@
+.records-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: min(100%, 264px);
+}
+.records-search > .anticon {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+  color: var(--ink2);
+  font-size: 16px;
+}
+.commercial .records-search input {
+  width: 100%;
+  min-width: 0;
+  padding-left: 35px;
+}
+.records-pager {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--ink2);
+  padding: 13px var(--records-gutter, 0px);
+  font-size: 13px;
+}
+.commercial .records-pager .plain {
+  background: none;
+  border: 0;
+  color: var(--brand);
+  box-shadow: none;
+  min-height: 26px;
+  padding: 0 4px;
+}
+.commercial .records-pager .ant-pagination {
+  margin-left: auto;
+}
+.commercial
+  .ant-pagination
+  :is(.ant-pagination-item a, .ant-pagination-item-link, .ant-pagination-item-ellipsis) {
+  color: var(--ink2);
+}
+.commercial .ant-pagination .ant-pagination-item {
+  background: transparent;
+}
+.commercial .ant-pagination :is(.ant-pagination-item-active, .ant-pagination-item:hover) {
+  background: var(--soft);
+  border-color: var(--brand);
+}
+.commercial .ant-pagination :is(.ant-pagination-item-active, .ant-pagination-item:hover) a {
+  color: var(--brand);
+}
+.commercial .ant-pagination .ant-pagination-disabled .ant-pagination-item-link {
+  opacity: 0.45;
+}
+/* Ant renders the filter menu into body, outside the workbench. */
+@media (prefers-color-scheme: dark) {
+  body:has(.commercial) .tf-menu.ant-table-filter-dropdown {
+    color-scheme: dark;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--line);
+  }
+  body:has(.commercial) .tf-menu :is(input.tf-search, .tf-actions) {
+    border-color: var(--line);
+  }
+  body:has(.commercial) .tf-menu :is(input.tf-search, .tf-checked, label:hover) {
+    background: var(--soft);
+    color: inherit;
+  }
+  body:has(.commercial) .tf-menu button:not(:disabled):not(.tf-actions button:last-child) {
+    color: var(--brand);
+  }
+  body:has(.commercial) .tf-menu .tf-empty,
+  body:has(.commercial) .tf-menu input::placeholder {
+    color: var(--ink2);
+  }
+  .commercial
+    th
+    .tf-column
+    > button.tf-filter:is(:hover, [aria-pressed='true'], [aria-expanded='true']) {
+    background: var(--surface);
+  }
+}
+@media (max-width: 1024px) {
+  .records-search {
+    width: 185px;
+  }
+}
+@media (max-width: 767px) {
+  .records-search {
+    width: 100%;
+  }
+  .records-pager {
+    justify-content: space-between;
+  }
+  .records-pager .ant-pagination {
+    width: 100%;
+  }
+}
