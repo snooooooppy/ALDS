@@ -6,6 +6,8 @@ import { join } from 'node:path';
 const baseURL = 'http://127.0.0.1:18794';
 export default defineConfig({
   testDir: './e2e',
+  // The single test server shares one active order workspace across all browser contexts.
+  workers: 1,
   use: { baseURL, launchOptions: { args: ['--enable-unsafe-swiftshader'] } },
   webServer: {
     command:

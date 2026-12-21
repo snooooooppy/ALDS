@@ -6,6 +6,8 @@
 
 查看 [ALDS 产品功能总览](docs/product-guide.md)，或下载 [PDF 版](docs/ALDS-product-guide.pdf)。
 
+双工作台重构已进入 [P0 临床基线](docs/migration/p0-clinical.md)。按[架构设计](docs/architecture/dual-workbench.md)和[迁移计划](docs/migration/dual-workbench.md)，P2 将由网关统一发布 `8501`，首页、临床、商业化分别使用 `/`、`/clinical/`、`/commercial/`。当前运行方式和默认端口仍为下文的单应用配置。
+
 ## 目录
 
 | 路径 | 说明 |
