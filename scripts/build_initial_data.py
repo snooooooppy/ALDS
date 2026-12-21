@@ -13,7 +13,7 @@ from alds.application.initial_data import INITIAL_SOURCES
 from alds.domain.master import ALIASES, FIELDS, business_key, normalized_row, validate
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "src/alds/resources/initial"
+OUTPUT = ROOT / "apps/clinical/backend/src/alds/resources/initial"
 REPORT = ROOT / "docs/data-contracts/主数据初始化核对清单.csv"
 
 type Row = dict[str, str]

@@ -4,12 +4,14 @@
 
 | 路径 | 内容 |
 |---|---|
+| `tests/test_workspace.py` | 跨应用导入及工作区包依赖检查 |
+| `apps/commercial/tests/` | 商业化服务的独立健康检查 |
 | `tests/api/` | HTTP 接口：健康/会话安全、数据集导入、订单导入与编辑、模拟/调整/批量、提交与导出、契约、示例数据、全流程 |
-| `tests/application/` | 应用服务：内置示例数据种子 |
-| `tests/adapters/` | 表格适配器：CSV/XLSX 读取、35 列订单解析 |
-| `tests/domain/` | 领域算法：与冻结原型的 AST 等价、逐输入对照、端到端 shim 等价 |
+| `apps/clinical/tests/application/` | 应用服务：内置示例数据种子 |
+| `apps/clinical/tests/adapters/` | 表格适配器：CSV/XLSX 读取、35 列订单解析 |
+| `apps/clinical/tests/domain/` | 领域算法：与冻结原型的 AST 等价、逐输入对照、端到端 shim 等价 |
 | `tests/ops/` | SQLite 备份/恢复 |
-| `tests/shared/` | Decimal 金额工具 |
+| `apps/clinical/tests/shared/` | Decimal 金额工具 |
 | `tests/regression/` | 原型回归基线脚本与结果 |
 | `tests/fixtures/` | 订单接口测试用 CSV（35 列） |
 
@@ -36,5 +38,5 @@ uv run python tests/run_all.py --with-baseline
 ## 说明
 
 - `tests/conftest.py` 提供带会话令牌的 `client` fixture；每次测试使用独立空库，示例数据由示例接口显式加载。
-- 示例数据位于 `src/alds/resources/samples/`，点击「载入示例」时在独立内存库中加载，退出后恢复原数据。
+- 示例数据位于 `apps/clinical/backend/src/alds/resources/samples/`，点击「载入示例」时在独立内存库中加载，退出后恢复原数据。
 - 全流程用例 `tests/api/test_full_flow.py` 覆盖：示例数据 → 载入订单 → 模拟 → 单票保存 → 校验 → 提交 → 两类 Excel → 保存后撤销提交。

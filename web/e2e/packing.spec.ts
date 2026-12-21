@@ -621,7 +621,7 @@ test('flags a missing route on entry and reveals the hidden city column', async 
   await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
   const notice = page.locator('.review-notice');
   await expect(notice).toContainText('第 60 行「医院所在城市」');
-  await expect(notice.getByRole('link')).toHaveAttribute('href', '/master-data#quotes');
+  await expect(notice.getByRole('link')).toHaveAttribute('href', '/clinical/master-data#quotes');
   await notice.locator('.issue-target').click();
   const city = page.getByLabel('第 60 行医院所在城市', { exact: true });
   await expect(city).toBeFocused();

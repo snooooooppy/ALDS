@@ -118,8 +118,8 @@ uv run python scripts/benchmark_simulation.py --mode scalar
 
 ## 代码入口
 
-- 组票与报价匹配见 `src/alds/application/simulation_engine.py`、`src/alds/application/master_data.py`。
-- 候选排序与装箱见 `src/alds/domain/selection.py`、`src/alds/domain/engine.py`、`src/alds/application/packing_service.py`。
-- 调整与提交见 `src/alds/application/simulation_adjustments.py`、`src/alds/application/simulation_validation.py`、`src/alds/application/simulations.py`。
-- 同箱型报价、成本与工作簿见 `src/alds/application/contract_quotes.py`、`src/alds/domain/costs.py`、`src/alds/adapters/spreadsheets/workbooks.py`。
-- 回归用例见 `tests/api/test_quote_eligibility.py`、`tests/api/test_simulations.py`、`tests/domain/test_packing3d.py`、`web/e2e/packing.spec.ts`。
+- 组票与报价匹配见 `apps/clinical/backend/src/alds/application/simulation_engine.py`、`apps/clinical/backend/src/alds/application/master_data.py`。
+- 候选排序与装箱见 `apps/clinical/backend/src/alds/domain/selection.py`、`apps/clinical/backend/src/alds/domain/engine.py`、`apps/clinical/backend/src/alds/application/packing_service.py`。
+- 调整与提交见 `apps/clinical/backend/src/alds/application/simulation_adjustments.py`、`apps/clinical/backend/src/alds/application/simulation_validation.py`、`apps/clinical/backend/src/alds/application/simulations.py`。
+- 同箱型报价、成本与工作簿见 `apps/clinical/backend/src/alds/application/contract_quotes.py`、`apps/clinical/backend/src/alds/domain/costs.py`、`apps/clinical/backend/src/alds/adapters/spreadsheets/workbooks.py`。
+- 回归用例见 `tests/api/test_quote_eligibility.py`、`tests/api/test_simulations.py`、`apps/clinical/tests/domain/test_packing3d.py`、`web/e2e/packing.spec.ts`。

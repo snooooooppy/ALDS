@@ -7,11 +7,11 @@ ROOT = Path(SPECPATH).resolve().parents[1]
 
 a = Analysis(
     [str(ROOT / "packaging" / "windows" / "entry.py")],
-    pathex=[str(ROOT / "src")],
+    pathex=[str(ROOT / "apps/clinical/backend/src")],
     binaries=[],
     datas=[
         (str(ROOT / "web" / "dist"), "web/dist"),
-        (str(ROOT / "src" / "alds" / "resources"), "alds/resources"),
+        (str(ROOT / "apps/clinical/backend/src" / "alds" / "resources"), "alds/resources"),
         *copy_metadata("packvium"),
     ],
     hiddenimports=[

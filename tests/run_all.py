@@ -35,10 +35,11 @@ def main() -> int:
     try:
         if backend:
             _run(
-                "ruff format", ["uv", "run", "ruff", "format", "--check", "src", "tests", "scripts"]
+                "ruff format",
+                ["uv", "run", "ruff", "format", "--check", "apps", "tests", "scripts"],
             )
-            _run("ruff check", ["uv", "run", "ruff", "check", "src", "tests", "scripts"])
-            _run("mypy", ["uv", "run", "mypy", "src/alds"])
+            _run("ruff check", ["uv", "run", "ruff", "check", "apps", "tests", "scripts"])
+            _run("mypy", ["uv", "run", "mypy"])
             _run("pytest", ["uv", "run", "pytest"])
         if frontend:
             _run("prettier", ["npm", "run", "format:check"], cwd=WEB)

@@ -88,3 +88,19 @@ def test_production_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
                 headers={"X-ALDS-Token": token, "Origin": f"http://127.0.0.1:{port}"},
             )
             assert response.status_code == expected
+
+
+@pytest.mark.skipif(not DIST_INDEX.is_file(), reason="web/dist 尚未构建")
+def test_entrypoints_and_legacy_links(client: TestClient) -> None:
+    portal = client.get("/").raise_for_status().text
+    for name in ("clinical", "commercial"):
+        path = f"/{name}/"
+        entry = client.get(path).raise_for_status()
+        assert path + "assets/" in entry.text
+        assert entry.text != portal
+        assert client.get(f"{path}api/v1/unknown").status_code == 404
+        assert client.get(f"{path}assets/unknown.js").status_code == 404
+    old = client.get("/master-data?source=bookmark", follow_redirects=False)
+    assert old.status_code == 307
+    assert old.headers["location"].endswith("/clinical/master-data?source=bookmark")
+    assert client.get("/clinical/master-data").text == client.get("/clinical/").text

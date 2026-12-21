@@ -1,53 +1,54 @@
-# ALDS · 临床冷链箱型智能推荐工作台
+# ALDS · 物流智能决策工作台
 
-面向内部业务人员的 Windows 单机离线工作台：导入报价、箱型、产品尺寸与当次订单，按温区逐段推荐箱型、多供应商并列比价、支持人工调整，最后校验并导出模拟结果与预约单。
+[统一首页](http://127.0.0.1:18765/)提供两个入口。[临床工作台](http://127.0.0.1:18765/clinical/)支持订单导入、温区装箱、多供应商比价、人工调整、校验和导出。[商业化工作台](http://127.0.0.1:18765/commercial/)目前仅展示规划范围，尚未开放业务操作。
 
-> 仓库内全部为模拟测试数据，不代表任何真实报价、订单或供应商价格。
+仓库开发和测试使用合成订单与模拟报价。查看[临床产品总览](docs/product-guide.md)、[商业化规则](docs/business-rules/commercial-planning.md)与[双工作台架构](docs/architecture/dual-workbench.md)。
 
-查看 [ALDS 产品功能总览](docs/product-guide.md)，或下载 [PDF 版](docs/ALDS-product-guide.pdf)。
-
-双工作台重构已进入 [P0 临床基线](docs/migration/p0-clinical.md)。按[架构设计](docs/architecture/dual-workbench.md)和[迁移计划](docs/migration/dual-workbench.md)，P2 将由网关统一发布 `8501`，首页、临床、商业化分别使用 `/`、`/clinical/`、`/commercial/`。当前运行方式和默认端口仍为下文的单应用配置。
+当前处于 [P1 工作区迁移](docs/migration/p1-workspace.md)，本机默认端口仍为 18765。[P2 部署](docs/migration/dual-workbench.md)将由 Nginx 统一发布 8501。
 
 ## 目录
 
 | 路径 | 说明 |
 |---|---|
-| `src/alds/` | 后端：`domain`（纯算法）、`application`（用例）、`adapters`（Packvium、表格、SQLite）、`api`（FastAPI）、`bootstrap`（启动/装配）、`ops`（备份） |
-| `web/` | React 19 + TypeScript + Vite 前端 |
-| `tests/` | pytest 覆盖装箱、业务规则、契约、数据导入、模拟/调整/导出、安全 |
-| `docs/` | 架构、业务规则、数据契约、迁移与交付文档 |
-| `packaging/windows/` | PyInstaller 免安装打包与 Windows CI |
+| `apps/portal/` | 独立 React 门户 |
+| `apps/clinical/` | 临床 backend、web 和单元测试，保留 Python 包名 alds |
+| `apps/commercial/` | 商业化 backend、web 和单元测试 |
+| `packages/frontend/` | 共享前端包 |
+| `web/` | npm 命令入口、开发服务器、构建组装和 Playwright 测试 |
+| `tests/` | 接口及恢复测试、工作区检查、夹具和总测试入口 |
+| `docs/` | 业务规则、数据契约、迁移与验收文档 |
 
 ## Docker 快速部署（本机）
 
 在仓库根目录执行以下命令，首次构建需联网下载依赖。
 
 ```bash
-docker compose up -d --build --wait
+docker compose -f compose.yaml up -d --build --wait
 ```
 
 打开 [ALDS 工作台](http://127.0.0.1:18765/)。端口占用时，在根目录 `.env` 中设置 `ALDS_PORT=18766` 后重新执行，访问对应端口。若 Docker 缺少 Buildx 且支持传统构建器，可改用以下命令。
 
 ```bash
 DOCKER_BUILDKIT=0 docker build -t alds:local .
-docker compose up -d --no-build --wait
+docker compose -f compose.yaml up -d --no-build --wait
 ```
 
 - 容器内由一个进程托管前端和 API，宿主机只绑定 `127.0.0.1`。应用无账号鉴权，请勿直接暴露到公网。
 - 命名卷 `alds-data` 挂载到 `/var/lib/alds`，保存数据库、备份和日志。首次启动从内置的业务模板快照初始化主数据，开发数据库与容器数据相互独立。
-- 更新前先导出需要保留的订单与模拟结果，重启会清空本次会话。重新执行构建启动命令即可更新。容器配置了自动重启，需停服时使用 `docker compose down`，不要加 `-v`，以免删除数据卷。
+- 更新前先导出需要保留的订单与模拟结果，重启会清空本次会话。重新执行构建启动命令即可更新。容器配置了自动重启，需停服时使用 `docker compose -f compose.yaml down`，不要加 `-v`，以免删除数据卷。
 
 ```bash
-docker compose ps
-docker compose logs --tail 100 alds
-docker compose exec alds python -c 'from alds.ops.backup import main; main()'
-docker compose cp alds:/var/lib/alds/backups ./alds-backups
+docker compose -f compose.yaml ps
+docker compose -f compose.yaml logs --tail 100 alds
+docker compose -f compose.yaml exec alds python -c 'from alds.ops.backup import main; main()'
+docker compose -f compose.yaml cp alds:/var/lib/alds/backups ./alds-backups
 ```
 
 ## 快速开始（开发）
 
 ```bash
 uv sync --extra dev
+(cd web && npm ci && npm run build)
 uv run alds                      # 启动本机工作台，默认 127.0.0.1:18765
 ```
 
@@ -56,7 +57,7 @@ uv run alds                      # 启动本机工作台，默认 127.0.0.1:1876
 ```bash
 cd web
 npm ci
-npm run dev                      # 5173，/api 代理到 18765
+npm run dev                      # 5173 统一开发入口，另使用本机 5174 和 5175，/api 代理到 18765
 ```
 
 生产构建（由 FastAPI 同源托管 `web/dist`）：
@@ -72,10 +73,7 @@ cd web && npm run build
 ## 测试
 
 ```bash
-uv run ruff format --check src tests
-uv run ruff check src tests
-uv run mypy src/alds
-uv run pytest
+uv run python tests/run_all.py
 
 cd web
 npm run format:check
@@ -84,9 +82,10 @@ npm run typecheck
 npm test
 npm run build
 npm run api:check
+npm run test:e2e
 ```
 
-## 四步流程
+## 临床四步流程
 
 **数据准备 → 参数设置 → 模拟结果 → 校验与导出**
 

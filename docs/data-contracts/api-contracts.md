@@ -158,9 +158,11 @@ uv run python scripts/export_openapi.py
 (cd web && npm run api:check)
 ```
 
-以下文件由上述命令生成。
+临床与商业化分别生成契约。P1 商业化服务仅有独立的健康检查。
 
-- `web/src/services/generated/openapi.json`
-- `web/src/services/generated/api-types.ts`
+- `apps/clinical/web/src/services/generated/openapi.json`
+- `apps/clinical/web/src/services/generated/api-types.ts`
+- `apps/commercial/web/src/services/generated/openapi.json`
+- `apps/commercial/web/src/services/generated/api-types.ts`
 
 禁止手工修改生成文件。契约变更先改 Pydantic 模型，再重新生成。

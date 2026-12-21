@@ -1,12 +1,18 @@
 # ALDS 双工作台架构设计
 
-本设计记录 Q1–Q34 的产品决策和补充确认的共享端口要求。当前处于 P0，现有临床服务默认使用 18765。下文的目录、路由和检查项均为目标状态。
+本设计记录 Q1–Q41 的产品决策和补充确认的共享端口要求。当前处于 P1。P2 的部署目标与当前本地入口分开说明。
 
 配套文档见[商业化物流规则](../business-rules/commercial-planning.md)和[分阶段迁移与验收](../migration/dual-workbench.md)。
 
 ## 应用边界
 
 统一首页提供两个入口。临床和商业化各自构建、部署、测试、备份和回滚。任一工作台停机时，首页和另一工作台仍应可访问。两个工作台使用一致的操作步骤，用户可以从任一工作台回到首页。
+
+## 当前工作区（P1）
+
+独立构建的 Portal、临床和商业化前端由 web/scripts/assemble.mjs 组合至 web/dist，继续由本机启动器在 127.0.0.1:18765 提供访问。入口为 /、/clinical/、/commercial/。旧临床页面路径在本机服务重定向到临床前缀，临床 API 仍为 /api/v1。商业化页面只展示范围和返回入口，独立 FastAPI 服务只提供存活检查，不加载临床库。两个服务分别生成契约。
+
+应用使用各自的 React 入口。门户与临床共享更新日志组件，业务页面不互相导入。跨工作台使用普通链接导航，保留原临床会话。临床主数据可由门户直接进入，退出临床应用仍在临床调度员菜单中。部署切换前保留现有 Docker 和 Windows 构建入口。
 
 ## 统一入口与端口（P2）
 
@@ -28,18 +34,18 @@
 
 ## 仓库与依赖方向
 
-建议沿用 Python 3.12、uv、React、TypeScript、Vite 和 npm，分别以 uv workspace 和 npm workspaces 管理本地依赖。单仓锁定依赖，各镜像仅打包本应用及其依赖。共享包在构建时引入，无需运行公共算法服务。
+沿用 Python 3.12、uv、React、TypeScript、Vite 和 npm，分别以 uv workspace 和 npm workspaces 管理本地依赖。单仓锁定依赖，各镜像仅打包本应用及其依赖。共享包在构建时引入，无需运行公共算法服务。
 
 ```text
 apps/
   portal/
-  clinical/       backend/src/alds/         web/  tests/  Dockerfile
-  commercial/     backend/src/commercial/   web/  tests/  Dockerfile
+  clinical/       backend/src/alds/         web/  tests/
+  commercial/     backend/src/commercial/   web/  tests/
 packages/
-  python/         packing/  spreadsheet/  foundation/
-  frontend/       ui/  data-grid/  data-import/  viewer-3d/
+  python/         packing/  spreadsheet/  foundation/   （待提取）
+  frontend/       release-notes/  其余组件待 P3、P4 提取
 infrastructure/
-  nginx/
+  nginx/          （P2）
 commercial-logistics/    旧版只读参考，不进入运行时依赖
 ```
 
@@ -55,12 +61,16 @@ commercial-logistics/    旧版只读参考，不进入运行时依赖
 
 **禁止跨应用导入、读写对方数据库、调用对方业务 API 或共享订单模型。** Portal 只依赖通用展示组件。共享包不能反向导入应用。CI 检查 Python 导入、TypeScript 路径别名与包依赖，并通过单应用构建验证边界。
 
+## 商业化数据与算法边界
+
+商业化独立负责 OCR、Excel 核对、完整外箱计量、Site 到物理仓的映射及人工批次。拼车可覆盖同省不同城市，单车不超过三个停靠点。区域默认承运商、推荐方案、人工选择与仓库复核记录分别保存。随车保温箱和独立零担箱共用几何计算，分别计费。临床规则保持不变。
+
 ## 求解与展示契约
 
 建议几何输入使用统一的毫米坐标和整数克，记录容器可用尺寸、对象实例 ID、允许的朝向及显式约束。输出包含实际摆位、未装载对象、失败原因和求解状态。业务层自行保存对象 ID 到订单行的映射。每种求解结果须经过独立校验，避免把超时或未找到解判为物理上不可行。
 
 - 临床装箱沿用现有三维结果和校验语义，先通过适配器转换为展示数据。
-- 商业化组托采用三维放置，托盘底座占用实际高度和重量。温控箱单独执行三维装箱。
+- 商业化组托采用三维放置，托盘底座占用实际高度和重量。随车保温箱区分可用内尺寸与外部占位，按核定托位计算车厢装载率。温控箱单独执行三维装箱。
 - 车厢按二维地板排布，另校验高度和总重。查看器使用托盘实际高度构造三维场景，可从车辆下钻至托盘。求解坐标是展示的唯一依据。
 - Packvium 对临床的现有支持不等于满足商业化全部约束。先验证旋转、异形组合支撑、堆叠层数和兼容规则，不能直接复用的部分由适配器或独立算法处理。
 

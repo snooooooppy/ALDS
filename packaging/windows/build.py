@@ -20,7 +20,7 @@ WEB_DIST = ROOT / "web" / "dist"
 
 
 def _version() -> str:
-    sys.path.insert(0, str(ROOT / "src"))
+    sys.path.insert(0, str(ROOT / "apps/clinical/backend/src"))
     from alds import __version__
 
     return __version__
@@ -32,7 +32,7 @@ def _run(command: list[str], cwd: Path = ROOT) -> None:
 
 def _third_party_notices() -> str:
     lines = ["ALDS 第三方依赖清单（构建时自动生成）", ""]
-    package_lock = ROOT / "web" / "package-lock.json"
+    package_lock = ROOT / "package-lock.json"
     if package_lock.is_file():
         data = json.loads(package_lock.read_text(encoding="utf-8"))
         packages = data.get("packages")
