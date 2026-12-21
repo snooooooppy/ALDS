@@ -1,0 +1,9 @@
+services:
+  commercial:
+    volumes:
+      - type: bind
+        source: ./commercial-logistics/user_config.json
+        target: /app/user_config.json
+        read_only: true
+        bind:
+          create_host_path: false

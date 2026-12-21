@@ -1,0 +1,24 @@
+{
+  "users": {
+    "test01": {
+      "password": "test01123",
+      "created_at": "2026-12-20 21:44:25",
+      "role": "user"
+    },
+    "test02": {
+      "password": "test02123",
+      "created_at": "2026-12-20 21:44:25",
+      "role": "user"
+    },
+    "test03": {
+      "password": "test03123",
+      "created_at": "2026-12-20 21:44:25",
+      "role": "user"
+    },
+    "admin": {
+      "password": "admin123",
+      "created_at": "2026-12-20 21:44:25",
+      "role": "user"
+    }
+  }
+}
