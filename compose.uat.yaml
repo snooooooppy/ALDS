@@ -1,0 +1,33 @@
+# Standalone commercial acceptance environment. Run with -f compose.uat.yaml only.
+name: alds-uat-01
+services:
+  gateway:
+    image: alds-uat-gateway:01
+    build:
+      context: .
+      dockerfile: infrastructure/nginx/Dockerfile
+    ports:
+      - "127.0.0.1:18509:80"
+    environment:
+      ALDS_PUBLIC_HOST: localhost
+      ALDS_PUBLIC_PORT: "18509"
+    networks: [commercial-net]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/gateway-health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  commercial:
+    extends:
+      file: compose.yaml
+      service: commercial
+    image: alds-p2-commercial:uat1
+    restart: "no"
+
+networks:
+  commercial-net:
+
+volumes:
+  commercial-data:

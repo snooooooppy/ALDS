@@ -151,6 +151,29 @@ def page_rows(text: str, page: int) -> list[Row]:
     ]
 
 
+def carton_total(row: Row) -> str:
+    if row.get("单位") in ("箱", "外箱", "完整外箱") and re.fullmatch(
+        r"[1-9][0-9]{0,8}", row.get("数量", "")
+    ):
+        return row["数量"]
+    return ""
+
+
+def source_total(original: Row) -> str:
+    """Use only the stored source, including pre-UAT drafts with no parsed total."""
+    if "合计箱数" in original:
+        return original["合计箱数"]
+    raw = original["原文"]
+    if original["文件"].lower().endswith(".pdf"):
+        page = re.match(r"第([0-9]+)页", original["位置"])
+        if page:
+            for item in page_rows(raw, int(page[1])):
+                if item["位置"] == original["位置"]:
+                    return carton_total(item)
+        return ""
+    return carton_total(fields(json.loads(raw)))
+
+
 def decode(name: str, data: bytes) -> list[Row]:
     try:
         ext = Path(name).suffix.lower()
@@ -183,6 +206,7 @@ def decode(name: str, data: bytes) -> list[Row]:
         )
         for row in rows:
             if re.search(r"[、,，;+；\n]|合计|汇总", row["物料编码"]):
+                row["合计箱数"] = carton_total(row)
                 row["数量"] = ""
                 row["提示"] = "合计数量不可直接使用，请按原单逐项填写物料和完整外箱数。"
         return rows

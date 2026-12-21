@@ -138,3 +138,48 @@ test('调度实托变更、复核保存、导出及历史方案恢复', async ({
   await click('重新校验并计价');
   await expect(panel.getByText('调度总额 ¥ 1274.00')).toBeVisible();
 });
+
+test('D02 汇总行补录后逐来源核对完整外箱总数', async ({ page }) => {
+  await page.goto('/commercial/');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('载入示例').click();
+  await button('退出示例').waitFor();
+  await button('＋ 新建批次').click();
+  const row = {
+    页码: 1,
+    Site: 'A',
+    原单号: '001',
+    批号: 'X',
+    客户: '示例客户甲',
+    完整地址: '苏州市示例路1号',
+    物料编码: 'DEMO-01、DEMO-02',
+    数量: 6,
+    单位: '箱',
+  };
+  await page
+    .getByLabel('导入订单文件')
+    .setInputFiles({
+      name: 'D02.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify([row])),
+    });
+  await expect(page.getByText('已读取 1 行', { exact: false })).toBeVisible();
+  const input = (key: string) => page.getByLabel(key, { exact: true });
+  const check = page.getByLabel('已核对原单与完整外箱数');
+  await input('物料编码').fill('DEMO-01');
+  await input('数量').fill('2');
+  await check.check();
+  await button('补录同单物料').click();
+  await input('物料编码').fill('DEMO-02');
+  await input('数量').fill('6');
+  await input('单位').fill('箱');
+  await check.check();
+  await button('保存草稿并校验').click();
+  await expect(page.getByText(/原单合计 6 箱，明细合计 8 箱/)).toBeVisible();
+  await expect(button('确认并锁定批次')).toBeDisabled();
+  await page.getByRole('button', { name: /2\. A \/ 001/ }).click();
+  await input('数量').fill('4');
+  await check.check();
+  await button('保存草稿并校验').click();
+  await expect(button('确认并锁定批次')).toBeEnabled();
+});

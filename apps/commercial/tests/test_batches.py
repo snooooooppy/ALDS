@@ -145,3 +145,48 @@ def test_total_quantity_cannot_be_used_for_one_product(tmp_path):
         catalog_version=1,
     )
     assert c.post(API + "/batches?confirm=true", json=body).status_code == 422
+
+
+def test_source_total_survives_partial_corrections_and_cannot_be_spoofed(tmp_path):
+    c, m = session(tmp_path)
+    m["tables"]["产品"].append(dict(m["tables"]["产品"][0], 物料编码="B"))
+    c.put(API + "/masters", json=m).raise_for_status()
+    row = dict(
+        页码=1,
+        Site="A",
+        客户="示例客户甲",
+        完整地址="苏州市示例路1号",
+        原单号="001",
+        批号="合成",
+        物料编码="DEMO-01、B",
+        数量=6,
+        单位="箱",
+    )
+    src = upload(c, "summary.json", json.dumps([row])).raise_for_status().json()
+    line = dict(src["lines"][0], 核对="是", 合计箱数="12", 原文="替换")
+    draft = dict(
+        name="D02",
+        date="2026-12-22",
+        period="上午",
+        catalog_version=2,
+        sources=[src["id"]],
+        lines=[dict(line, 物料编码=k, 数量="6") for k in ["DEMO-01", "B"]],
+    )
+    saved = c.post(API + "/batches", json=draft).raise_for_status().json()
+    assert not saved["groups"] and all("6 箱" in r["问题"] for r in saved["lines"])
+    target = API + "/batches?confirm=true&key=" + saved["id"]
+    for num in ("6", "2"):
+        for detail in saved["lines"]:
+            detail["数量"] = num
+        assert c.post(target, json=saved).status_code == 422
+    saved["lines"][1]["数量"] = "4"
+    assert c.post(target, json=saved).raise_for_status().json()["confirmed"]
+
+
+def test_old_summary_sources_only_reconcile_explicit_cartons():
+    from commercial.intake import source_total
+
+    raw = "物料编码：A、B 数量：6 单位：箱"
+    assert source_total(dict(文件="旧版.PDF", 位置="第2页 第1行", 原文=raw)) == "6"
+    assert source_total(dict(文件="旧版.xlsx", 原文=json.dumps({"完整外箱数": 6}))) == "6"
+    assert source_total(dict(文件="旧版.json", 原文=json.dumps({"数量": 164, "单位": "盒"}))) == ""

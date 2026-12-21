@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from .catalog import Catalog, Row, examples, require, review
-from .intake import MAX_LINES
+from .intake import MAX_LINES, source_total
 
 
 class Draft(BaseModel):
@@ -127,10 +127,18 @@ def save(db: sqlite3.Connection, draft: Draft, key: str | None, confirm: bool) -
     for ref, original in originals.items():
         if original.get("提示"):
             indices = [i for i, r in enumerate(checked) if r["ref"] == ref]
+            expected = source_total(original)
+            msg = ""
             if len({checked[i]["物料编码"] for i in indices}) < 2:
                 msg = "汇总行须补录逐物料明细"
-                checked[indices[0]]["问题"] = msg
-                issues.append(msg)
+            elif expected and not any(checked[i]["问题"] for i in indices):
+                total = sum(int(checked[i]["数量"]) for i in indices)
+                if total != int(expected):
+                    msg = f"原单合计 {expected} 箱，明细合计 {total} 箱，请核对逐物料数量"
+            if msg:
+                for i in indices:
+                    checked[i]["问题"] = "；".join(filter(None, [checked[i]["问题"], msg]))
+                issues.append(f"第{indices[0] + 1}行 {msg}")
     if confirm:
         require(checked, "批次不能为空")
         require(not issues, "；".join(issues[:5]))
