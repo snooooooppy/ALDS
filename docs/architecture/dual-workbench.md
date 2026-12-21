@@ -1,6 +1,6 @@
 # ALDS 双工作台架构设计
 
-本设计记录 Q1–Q41 的产品决策和补充确认的共享端口要求。已完成 [P4 共享装载能力](../migration/p4-packing.md)，[P5 商业化数据与批次](../migration/p5-commercial.md)已完成，[P6 冷链车试算](../migration/p6-trucks.md)已完成，当前处于 [P7 双方式比价](../migration/p7-comparison.md)。
+本设计记录 Q1–Q41 的产品决策和补充确认的共享端口要求。已完成 [P4 共享装载能力](../migration/p4-packing.md)，[P5 商业化数据与批次](../migration/p5-commercial.md)已完成，[P6 冷链车试算](../migration/p6-trucks.md)已完成，[P7 双方式比价](../migration/p7-comparison.md)已完成，当前处于 [P8 调整与交付](../migration/p8-delivery.md)。
 
 配套文档见[商业化物流规则](../business-rules/commercial-planning.md)和[分阶段迁移与验收](../migration/dual-workbench.md)。
 
@@ -63,7 +63,7 @@ commercial-logistics/    旧版只读参考，不进入运行时依赖
 
 ## 商业化数据与算法边界
 
-商业化独立负责 OCR、Excel 核对、完整外箱计量、Site 到物理仓的映射及人工批次。拼车可覆盖同省不同城市，单车不超过三个停靠点。区域默认承运商、推荐方案、人工选择与仓库复核记录分别保存。随车保温箱和独立零担箱共用几何计算，分别计费。临床规则保持不变。
+商业化独立负责 OCR、Excel 核对、完整外箱计量、Site 到物理仓的映射及人工批次。拼车可覆盖同省不同城市，单车不超过三个停靠点。区域默认承运商、推荐方案、人工选择与仓库复核记录分别保存。随车保温箱和独立零担箱共用几何计算，分别计费。临床规则保持不变。商业化方案在自己的 SQLite 中按批次追加不可变版本。读取历史和生成交付表使用保存时的订单、主数据、报价和摆位，只有显式重算才引用最新主数据。
 
 ## 求解与展示契约
 

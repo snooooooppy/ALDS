@@ -733,3 +733,67 @@ figure li:not(:last-child)::after {
   max-width: 440px;
   margin-block: 15px;
 }
+.truck-plan .delivery {
+  min-inline-size: 0;
+  border: 1px solid #cbdbe9;
+  border-radius: 12px;
+  background: #f6f9fd;
+  padding: 16px;
+  margin: 18px 0;
+  overflow-wrap: anywhere;
+}
+.delivery .tools {
+  margin: 12px 0;
+}
+.delivery h3 {
+  margin: 0 auto 0 0;
+}
+.delivery p {
+  margin: 10px 0;
+  line-height: 1.65;
+}
+.delivery label {
+  display: flex;
+  gap: 6px;
+  white-space: normal;
+  max-width: 100%;
+  align-items: center;
+  min-width: 0;
+}
+.operations .delivery .tools > select,
+.operations .delivery label select,
+.operations .delivery label input:not([type='checkbox']) {
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+}
+.operations .delivery .tools > select {
+  max-width: min(100%, 430px);
+}
+.delivery .allocations {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 10px;
+  max-height: 320px;
+  overflow: auto;
+}
+.delivery .allocations label {
+  justify-content: space-between;
+  padding: 6px;
+  background: white;
+  border-radius: 8px;
+}
+.operations .delivery .allocations input[type='number'] {
+  width: 80px;
+}
+.review-trip {
+  border-top: 1px solid #cbdbe9;
+  margin: 16px 0;
+  padding: 6px 0;
+}
+.review-trip .vehicle {
+  background: white;
+}
+.delivery .tools label:has(select) {
+  white-space: nowrap;
+}

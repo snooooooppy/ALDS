@@ -1,6 +1,77 @@
 {
   "components": {
     "schemas": {
+      "Adjustment": {
+        "properties": {
+          "actual": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Actual",
+            "type": "object"
+          },
+          "carriers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Carriers",
+            "type": "object"
+          },
+          "catalog_version": {
+            "default": 0,
+            "title": "Catalog Version",
+            "type": "integer"
+          },
+          "delta": {
+            "default": "0",
+            "pattern": "^-?[0-9]{1,10}(\\.[0-9]{1,2})?$",
+            "title": "Delta",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "冷链车",
+              "温控箱"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "moves": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Moves",
+            "type": "object"
+          },
+          "options": {
+            "$ref": "#/components/schemas/Options"
+          },
+          "parent": {
+            "default": 0,
+            "title": "Parent",
+            "type": "integer"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Reason",
+            "type": "string"
+          },
+          "vehicles": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Vehicles",
+            "type": "object"
+          }
+        },
+        "required": [
+          "options",
+          "mode"
+        ],
+        "title": "Adjustment",
+        "type": "object"
+      },
       "Body_upload_api_v1_sources_post": {
         "properties": {
           "file": {
@@ -146,6 +217,35 @@
           "zone"
         ],
         "title": "Options",
+        "type": "object"
+      },
+      "SavePlan": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/Adjustment"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "reviewed": {
+            "default": false,
+            "title": "Reviewed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "config",
+          "digest",
+          "name"
+        ],
+        "title": "SavePlan",
         "type": "object"
       },
       "ValidationError": {
@@ -370,6 +470,262 @@
           }
         },
         "summary": "Compare Batch"
+      }
+    },
+    "/api/v1/batches/{key}/plans": {
+      "get": {
+        "operationId": "plans_api_v1_batches__key__plans_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Plans Api V1 Batches  Key  Plans Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plans"
+      },
+      "post": {
+        "operationId": "store_plan_api_v1_batches__key__plans_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavePlan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Store Plan Api V1 Batches  Key  Plans Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Store Plan"
+      }
+    },
+    "/api/v1/batches/{key}/plans/preview": {
+      "post": {
+        "operationId": "adjust_api_v1_batches__key__plans_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Adjustment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Adjust Api V1 Batches  Key  Plans Preview Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Adjust"
+      }
+    },
+    "/api/v1/batches/{key}/plans/{version}": {
+      "get": {
+        "operationId": "get_plan_api_v1_batches__key__plans__version__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Plan Api V1 Batches  Key  Plans  Version  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Plan"
+      }
+    },
+    "/api/v1/batches/{key}/plans/{version}/xlsx": {
+      "get": {
+        "operationId": "download_plan_api_v1_batches__key__plans__version__xlsx_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "carrier",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Carrier"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Plan"
       }
     },
     "/api/v1/batches/{key}/trucks": {

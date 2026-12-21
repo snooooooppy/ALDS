@@ -47,6 +47,8 @@ async function send<T>(id: string, path: string, token = '', data?: object): Pro
   if (!response.headers.get('content-type')?.includes('application/json'))
     throw new Error('请从 8501 入口打开商业化工作台');
   const result = await response.json();
+  if (response.status === 422 && path.endsWith('/plans/preview') && result.detail?.pending)
+    return result.detail;
   if (!response.ok)
     throw new Error(
       typeof result.detail === 'string' ? result.detail : '请检查批次字段、文件格式和明细行数',
@@ -606,6 +608,11 @@ function Desk({
               key={batch.id}
               tables={tables}
               lines={batch.lines}
+              access={{
+                api: (suffix, data) =>
+                  request('batches/' + batch.id + '/plans' + suffix, initial.token, data),
+                url: (suffix) => endpoint('batches/' + batch.id + '/plans' + suffix, demo?.id),
+              }}
               solve={(options, compare) =>
                 request(
                   'batches/' + batch.id + (compare ? '/compare' : '/trucks'),

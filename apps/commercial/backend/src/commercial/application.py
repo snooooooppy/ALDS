@@ -11,9 +11,11 @@ from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import delivery
 from .batches import Draft, Masters, database, encode, latest, masters, record_file, save, source
 from .catalog import COLUMNS, ORDER, normalize, require
 from .comparison import compare
+from .exports import export
 from .intake import decode, template
 from .planning import Options, plan
 from .samples import Samples
@@ -150,6 +152,40 @@ def create_app(directory: Path | None = None) -> FastAPI:
         with database(request.state.path) as db:
             batch = latest(db, key)
         return compare(batch, options)
+
+    @app.get("/api/v1/batches/{key}/plans")
+    def plans(request: Request, key: str) -> list[dict]:
+        with database(request.state.path) as db:
+            return delivery.revisions(db, key)
+
+    @app.post("/api/v1/batches/{key}/plans/preview")
+    def adjust(request: Request, key: str, config: delivery.Adjustment) -> dict:
+        return delivery.preview(request.state.path, key, config)
+
+    @app.post("/api/v1/batches/{key}/plans")
+    def store_plan(request: Request, key: str, value: delivery.SavePlan) -> dict:
+        return delivery.persist(request.state.path, key, value)
+
+    @app.get("/api/v1/batches/{key}/plans/{version}")
+    def get_plan(request: Request, key: str, version: int) -> dict:
+        with database(request.state.path) as db:
+            return delivery.read_plan(db, key, version)
+
+    @app.get("/api/v1/batches/{key}/plans/{version}/xlsx")
+    def download_plan(
+        request: Request, key: str, version: int, carrier: str | None = None
+    ) -> Response:
+        data = get_plan(request, key, version)
+        filename = (
+            "内部原单核对表" if carrier is None else "供应商发运表-" + carrier
+        ) + f"-V{version}.xlsx"
+        return Response(
+            export(data, carrier),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={
+                "Content-Disposition": "attachment; filename*=UTF-8''" + quote(filename, safe="")
+            },
+        )
 
     if server:
         app.mount(

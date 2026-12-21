@@ -97,3 +97,44 @@ test('同一批订单整批比价，默认、推荐与调度选择分开', async
   await button('批准以上拆单并试算').click();
   await expect(panel.getByText('推荐冷链车')).toBeVisible();
 });
+
+test('调度实托变更、复核保存、导出及历史方案恢复', async ({ page }) => {
+  await page.goto('/commercial/');
+  const click = async (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await click('载入示例');
+  await page.getByText('跨市拼车 · 三点八托', { exact: true }).first().waitFor();
+  await click('进入调度复核');
+  const panel = page.locator('.delivery');
+  await expect(panel.getByText('调度总额 ¥ 1160.00')).toBeVisible();
+  await click('保存待复核方案');
+  await expect(panel.getByText(/已保存 V1/)).toBeVisible();
+  await expect(panel.getByRole('link')).toHaveCount(0);
+  await panel.getByLabel('实托 1:S01').fill('3');
+  await panel.getByLabel(/整批调价/).fill('-10.50');
+  await panel.getByLabel('调整原因').fill('示例折扣');
+  await click('重新校验并计价');
+  await expect(panel.getByText('调度总额 ¥ 1149.50')).toBeVisible();
+  await expect(panel.getByText(/9 \/ 12 托位/)).toBeVisible();
+  await panel.getByRole('checkbox', { name: /已逐项核对/ }).check();
+  await click('确认复核并保存');
+  await expect(panel.getByText(/已保存 V2/)).toBeVisible();
+  for (const a of ['下载内部原单核对表', '下载 C01 供应商约车表']) {
+    const file = page.waitForEvent('download');
+    await panel.getByText(a).click();
+    expect((await file).suggestedFilename()).toContain('V2.xlsx');
+  }
+  await page.reload();
+  await page.getByLabel('历史方案').selectOption('2');
+  await expect(panel.getByText('调度总额 ¥ 1149.50')).toBeVisible();
+  await panel.getByLabel('实托 1:S01').fill('22');
+  await click('重新校验并计价');
+  await expect(panel.getByRole('alert')).toContainText('实托');
+  await expect(panel.getByRole('link')).toHaveCount(0);
+  await page.getByLabel('历史方案').selectOption('1');
+  await expect(panel.getByText('调度总额 ¥ 1160.00')).toBeVisible();
+  await panel.getByLabel('运输方式').selectOption('温控箱');
+  await expect(panel.getByText('调度总额 ¥ 1254.00')).toBeVisible();
+  await panel.getByLabel('承运商 1', { exact: true }).selectOption('C01');
+  await click('重新校验并计价');
+  await expect(panel.getByText('调度总额 ¥ 1274.00')).toBeVisible();
+});

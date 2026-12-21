@@ -1,192 +1,7 @@
 import { useState } from 'react';
-import Scene from '@alds/packing';
-import { materialColors } from '@alds/packing/colors';
-import type { Item, Vec } from '@alds/packing/model';
-
+import { Vehicle, ParcelCard, type Result, type Comparison } from './LoadView';
+import { Delivery, type PlanAccess } from './Delivery';
 type Row = Record<string, string>;
-type Cargo = Item & Load & { line: number; weight_g: number };
-type Load = { inner_size_mm: Vec; placements: Cargo[] };
-type Trip = Load & {
-  vehicle: string;
-  warehouse: string;
-  province: string;
-  cities: string[];
-  stops: string[];
-  weight: number;
-  limit: number;
-  slots: number;
-  utilization: string;
-  carrier?: string;
-  quote?: string;
-  cost?: string;
-  extra: string;
-  base: string;
-  surcharge: string;
-  fee: string;
-  boxes: Record<string, number>;
-};
-type Result = {
-  total: string | null;
-  cartons: number;
-  trips: Trip[];
-  splits: { line: number; order: string; count: number }[];
-};
-
-function View({ trip, lines, parcel }: { trip: Load; lines: Row[]; parcel?: boolean }) {
-  const [path, enter] = useState<Cargo[]>([]);
-  const [selected, pick] = useState('');
-  const [view, setView] = useState('等轴');
-  const bin = path.at(-1) ?? trip;
-  const cargo = bin.placements.find((u) => u.instance_id === selected);
-  const row = cargo && lines[cargo.line - 1];
-  const title = parcel ? '零担箱内胆' : ['车厢', '托盘货区', '保温箱内胆'][path.length];
-  function navigate(p: Cargo[]) {
-    enter(p);
-    pick('');
-  }
-  return (
-    <div className="truck">
-      <div className="tools">
-        {path.length > 0 && (
-          <button className="plain" onClick={() => navigate(path.slice(0, -1))}>
-            返回上层
-          </button>
-        )}
-        <strong>
-          {title} · {bin.inner_size_mm.join(' × ')} mm
-        </strong>
-        {['等轴', '俯视', '侧视'].map((v) => (
-          <button
-            key={v}
-            aria-pressed={view === v}
-            className={view === v ? 'primary' : 'plain'}
-            onClick={() => setView(v)}
-          >
-            {v}
-          </button>
-        ))}
-      </div>
-      <div className="truck-stage">
-        <Scene
-          key={path.map((p) => p.instance_id).join('/')}
-          bin={{ ...bin, metrics: {} }}
-          colors={materialColors(bin.placements.map((p) => p.group))}
-          step={bin.placements.length}
-          selected={selected}
-          pick={pick}
-          playing={false}
-          duration={500}
-          walls={true}
-          cog={false}
-          highlight=""
-          isolate={false}
-          layer=""
-          cut={100}
-          view={view}
-        />
-      </div>
-      <div className="tools">
-        <select aria-label="查看装载对象" value={selected} onChange={(e) => pick(e.target.value)}>
-          <option value="">选择{path.length || parcel ? '包装' : '托盘'}查看详情</option>
-          {bin.placements.map((u) => (
-            <option key={u.instance_id} value={u.instance_id}>
-              {u.instance_id} · {u.group}
-            </option>
-          ))}
-        </select>
-        {cargo && row && (
-          <>
-            <span>
-              订单 {cargo.group} · 收货点 {row.收货点} · {cargo.weight_g / 1000} kg ·{' '}
-              {cargo.oriented_size_mm.join(' × ')} mm · 坐标 ({cargo.position_mm.join(', ')}) mm
-            </span>
-            {cargo.placements.length ? (
-              <button className="primary" onClick={() => navigate([...path, cargo])}>
-                {path.length ? '查看箱内明细' : '查看托内明细'}
-              </button>
-            ) : (
-              <b>
-                原单第 {cargo.line} 行 · {row.物料编码} · 批号 {row.批号} · {row.文件} {row.位置}
-              </b>
-            )}
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function Vehicle({ trip: t, lines, index }: { trip: Trip; lines: Row[]; index: number }) {
-  const [show, toggle] = useState(false);
-  return (
-    <div className="vehicle">
-      <div className="tools">
-        <strong>
-          第 {index + 1} 车 · {t.vehicle}
-        </strong>
-        <span>
-          {t.warehouse} → {t.province} · {t.cities.join('、')}
-        </span>
-        <b>{t.cost ? '¥ ' + t.cost : '缺完整报价'}</b>
-      </div>
-      <p>
-        {t.placements.length} / {t.slots} 托位 · 装载率 {t.utilization}% · {t.weight / 1000} /{' '}
-        {t.limit / 1000} kg · {t.stops.length} 点（{t.stops.join('、')}）
-      </p>
-      <p>
-        订单{' '}
-        {[...new Set(t.placements.flatMap((p) => p.placements.map((u) => u.group)))].join('、')}
-      </p>
-      {Object.keys(t.boxes).length > 0 && (
-        <p>
-          随车保温{' '}
-          {Object.entries(t.boxes)
-            .map(([k, n]) => k + ' × ' + n)
-            .join('、')}{' '}
-          · ¥ {t.fee}
-        </p>
-      )}
-      <p>
-        {t.cost ? (
-          <>
-            承运商 {t.carrier} · 报价 {t.quote} · 基价 {t.base} + 加点 {t.extra} + 随车保温 {t.fee}{' '}
-            + 附加费 {t.surcharge} 元
-          </>
-        ) : (
-          '请核对城市组合、车型、加点费和统一承运商条件。'
-        )}
-      </p>
-      <button className="plain" aria-expanded={show} onClick={() => toggle(!show)}>
-        {show ? '收起装车图' : '查看 3D 装车图'}
-      </button>
-      {show && <View trip={t} lines={lines} />}
-    </div>
-  );
-}
-
-type Amount = { total: string | null; hours: number | null };
-type Offer = Amount & {
-  carrier: string;
-  charges?: { quote: string; spec: string; count: number; price: string }[];
-};
-type Parcel = Amount & {
-  order: string;
-  city: string;
-  province: string;
-  error?: string;
-  carrier: string;
-  offers: Offer[];
-  detail: { line: number; sku: string; cartons: number; pieces: number; unit: string }[];
-  boxes: (Load & { spec: string; weight: number })[];
-};
-type Comparison = {
-  truck: Result & Amount & { error?: string; offers?: (Offer & { trips: Trip[] })[] };
-  box: Amount & { orders: Parcel[] };
-  defaults: Record<string, string | null>;
-  cartons: number;
-  best: string[];
-  difference: string | null;
-};
 function eta(value: number | null) {
   return value ? value + ' 小时' : '时效未齐';
 }
@@ -194,57 +9,19 @@ function money(value: string | null) {
   return value === null ? '不可比' : '¥ ' + value;
 }
 
-function ParcelCard({ order: o, lines }: { order: Parcel; lines: Row[] }) {
-  const [index, choose] = useState(0);
-  const [show, open] = useState(false);
-  const bin = o.boxes?.[index];
-  return (
-    <details className="parcel" onToggle={(e) => open(e.currentTarget.open)}>
-      <summary>
-        {o.order} · {o.city} ·{' '}
-        {o.error ?? o.carrier + ' · ' + o.boxes.length + ' 个温控箱 · ' + money(o.total)}
-      </summary>
-      {show && bin && (
-        <>
-          {o.detail.map((d) => (
-            <p key={d.line}>
-              第 {d.line} 行 · {d.sku} · {d.cartons} 外箱 → {d.pieces} {d.unit}
-            </p>
-          ))}
-          {o.offers.map((a) => (
-            <p key={a.carrier}>
-              <strong>
-                {a.carrier} · {money(a.total)}
-              </strong>{' '}
-              {a.charges?.map((x, i) => (
-                <span key={i}>
-                  {' '}
-                  · {x.quote} {x.spec} × {x.count}（单价 {x.price} 元）
-                </span>
-              ))}{' '}
-              · {eta(a.hours)}
-            </p>
-          ))}
-          <label>
-            查看最低报价装箱图
-            <select value={index} onChange={(e) => choose(Number(e.target.value))}>
-              {o.boxes.map((b, i) => (
-                <option key={i} value={i}>
-                  第 {i + 1} 箱 · {b.spec} · {b.placements.length} 件 · 含箱 {b.weight / 1000} kg
-                </option>
-              ))}
-            </select>
-          </label>
-          <View key={index} trip={bin} lines={lines} parcel />
-        </>
-      )}
-    </details>
-  );
-}
-
-function CostPanel({ data, lines }: { data: Comparison; lines: Row[] }) {
+function CostPanel({
+  data,
+  lines,
+  choice,
+  select,
+}: {
+  data: Comparison;
+  lines: Row[];
+  choice: string;
+  select: (s: string) => void;
+}) {
   const { truck, box, best, difference } = data;
-  const [choice, select] = useState('');
+
   const options = [
     { name: '冷链车', result: truck },
     { name: '温控箱', result: box },
@@ -314,7 +91,7 @@ function CostPanel({ data, lines }: { data: Comparison; lines: Row[] }) {
         <ParcelCard key={i} order={o} lines={lines} />
       ))}
       <label>
-        本次调度选择（仅本页有效）
+        本次调度选择（进入调度复核后可保存）
         <select value={choice} onChange={(e) => select(e.target.value)}>
           <option value="">尚未选择</option>
           {options.map(({ name, result }) => (
@@ -332,11 +109,15 @@ export function TruckPlan({
   tables,
   lines,
   solve,
+  access,
 }: {
   tables: Record<string, Row[]>;
   lines: Row[];
+  access: PlanAccess;
   solve: (options: object, compare: boolean) => Promise<unknown>;
 }) {
+  const [choice, select] = useState('');
+  const [epoch, reset] = useState(0);
   const zones = [...new Set(tables.车辆.map((v) => v.温区))];
   const [pallet, setPallet] = useState(tables.托盘[0]?.托盘编码 ?? '');
   const [zone, setZone] = useState(zones[0] ?? '');
@@ -351,6 +132,8 @@ export function TruckPlan({
     say('');
     set(undefined);
     report(undefined);
+    select('');
+    reset((x) => x + 1);
     try {
       const response = await solve({ pallet, zone, mix, multi_supplier: multi, approved }, compare);
       if (compare) {
@@ -377,6 +160,8 @@ export function TruckPlan({
         onChange={() => {
           set(undefined);
           report(undefined);
+          select('');
+          reset((x) => x + 1);
           say('');
         }}
       >
@@ -418,13 +203,25 @@ export function TruckPlan({
           整批比价
         </button>
       </fieldset>
-      {comparison && <CostPanel data={comparison} lines={lines} />}
+      {comparison && <CostPanel data={comparison} lines={lines} choice={choice} select={select} />}
       {(!pallet || !zone) && <p>快照中缺少托盘或车辆，请完善主数据后重新建批。</p>}
       {error && (
         <p className="notice" role="alert">
           {error}
         </p>
       )}
+      <Delivery
+        key={epoch + choice}
+        access={access}
+        initialMode={choice || (!comparison && result?.total ? '冷链车' : '')}
+        options={{
+          pallet,
+          zone,
+          mix,
+          multi_supplier: multi,
+          approved: result?.trips.length ? result.splits.map((s) => s.line) : [],
+        }}
+      />
       {result &&
         (result.trips.length ? (
           <>
