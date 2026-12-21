@@ -56,6 +56,53 @@ def catalog() -> Catalog:
                     基价元=str(price),
                 )
             )
+    c["温控箱"].append(
+        dict(
+            c["温控箱"][0],
+            箱型="T02",
+            温区="2~8℃",
+            内长mm="600",
+            内宽mm="500",
+            内高mm="500",
+            长mm="700",
+            宽mm="600",
+            高mm="600",
+            适用车温区="",
+            随车占位="",
+            随车单价元="",
+        )
+    )
+    c["产品"][1].update(
+        零担装箱方式="拆箱", 每箱内包装数="10", 内长mm="50", 内宽mm="50", 内高mm="60", 内重g="90"
+    )
+    c["时效"] = []
+    for carrier, price in [("C01", 42), ("C02", 38)]:
+        for city in ("苏州", "南京"):
+            for mode, hours in [("冷链车", 72), ("温控箱", 24)]:
+                c["时效"].append(
+                    dict(
+                        时效编号=f"L{len(c['时效']) + 1}",
+                        供应商=carrier,
+                        物理仓="示例仓",
+                        省份="江苏省",
+                        城市=city,
+                        方式=mode,
+                        时效小时=str(hours),
+                    )
+                )
+            for spec in ("T01", "T02"):
+                c["报价"].append(
+                    dict(
+                        q,
+                        报价编号=f"Q{len(c['报价']) + 1:02}",
+                        城市组合=city,
+                        供应商=carrier,
+                        方式="温控箱",
+                        规格=spec,
+                        基价元=str(price),
+                        加点费元="",
+                    )
+                )
     return normalize(c)
 
 

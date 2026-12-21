@@ -68,3 +68,32 @@ test('商业化示例可试算、重置、退出并恢复原来的未保存批�
   await button('退出示例').click();
   await expect(name).toHaveValue('未提交的批次');
 });
+
+test('同一批订单整批比价，默认、推荐与调度选择分开', async ({ page }) => {
+  await page.goto('/commercial/');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('载入示例').click();
+  await button('整批比价').click();
+  const panel = page.locator('.cost-panel');
+  await expect(panel.getByText('推荐冷链车')).toBeVisible();
+  await expect(panel.getByText(/整批价差 ¥ 94.00/)).toBeVisible();
+  await expect(panel.getByText(/江苏省 C01/)).toBeVisible();
+  await panel.locator('summary').filter({ hasText: 'A/101' }).click();
+  await expect(panel.getByText(/零担箱内胆/)).toBeVisible();
+  await panel.getByLabel('查看装载对象').selectOption({ index: 1 });
+  await expect(panel.getByText(/原单第 1 行/)).toBeVisible();
+  await panel.getByLabel(/本次调度选择/).selectOption('温控箱');
+  await expect(panel.getByText('推荐冷链车')).toBeVisible();
+  await button('四点分车 · 随车保温').click();
+  await button('整批比价').click();
+  await expect(panel.getByText('推荐温控箱')).toBeVisible();
+  await expect(panel.getByText('¥ 494.00', { exact: true })).toBeVisible();
+  await expect(panel.getByLabel(/本次调度选择/)).toHaveValue('');
+  await panel.locator('summary').filter({ hasText: 'B/204' }).click();
+  await expect(panel.getByText(/4 外箱 → 40 内包装/)).toBeVisible();
+  await button('整单超限 · 13 托拆单审批').click();
+  await button('整批比价').click();
+  await expect(panel.getByText('仅温控箱可完整计价')).toBeVisible();
+  await button('批准以上拆单并试算').click();
+  await expect(panel.getByText('推荐冷链车')).toBeVisible();
+});

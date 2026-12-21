@@ -606,8 +606,12 @@ function Desk({
               key={batch.id}
               tables={tables}
               lines={batch.lines}
-              solve={(options) =>
-                request('batches/' + batch.id + '/trucks', initial.token, options)
+              solve={(options, compare) =>
+                request(
+                  'batches/' + batch.id + (compare ? '/compare' : '/trucks'),
+                  initial.token,
+                  options,
+                )
               }
             />
           )}
@@ -696,6 +700,11 @@ function Desk({
               ? '新建批次可返回当前主数据。'
               : '首次初始化为合成示例，请先维护业务数据。尺寸用毫米，重量用克，朝向以英文逗号分隔。'}
           </p>
+          {kind === '产品' && (
+            <p>
+              零担装箱方式可填整箱或拆箱，留空按整箱。拆箱须维护每箱内包装数、内长宽高及内重，并核定朝向和层数。
+            </p>
+          )}
           {kind === '温控箱' && (
             <p>
               随车使用须填写适用车温区、随车占位（单层上托）及每箱随车单价。留空不参与随车选箱。
@@ -703,7 +712,8 @@ function Desk({
           )}
           {kind === '报价' && (
             <p>
-              城市组合用英文逗号分隔。加点费从第二点起逐点收取，免费请填 0。附加费按车收取，选填。
+              城市组合用英文逗号分隔。加点费从第二点起逐点收取，免费请填
+              0。冷链车基价和附加费按车计。温控箱按单个目的城市配置，基价与附加费均按箱计。
             </p>
           )}
           <div className="sheet">

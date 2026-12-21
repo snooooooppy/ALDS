@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .batches import Draft, Masters, database, encode, latest, masters, record_file, save, source
 from .catalog import COLUMNS, ORDER, normalize, require
+from .comparison import compare
 from .intake import decode, template
 from .planning import Options, plan
 from .samples import Samples
@@ -143,6 +144,12 @@ def create_app(directory: Path | None = None) -> FastAPI:
         with database(request.state.path) as db:
             batch = latest(db, key)
         return plan(batch, options)
+
+    @app.post("/api/v1/batches/{key}/compare")
+    def compare_batch(request: Request, key: str, options: Options) -> dict:
+        with database(request.state.path) as db:
+            batch = latest(db, key)
+        return compare(batch, options)
 
     if server:
         app.mount(

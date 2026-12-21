@@ -301,16 +301,14 @@ def partitions(orders: list[Order], exhaustive: bool) -> Iterator[tuple[int, int
 
 def schedule(
     orders: list[Order], vehicles: list[Row], catalog: Catalog, pallet: Row, opts: Options
-) -> list[Trip]:
-    # Partition sorted contiguous orders. Never split a mixed pallet between vehicles.
+) -> dict[str, list[Trip]]:
+    # Partition orders. Never split a mixed pallet between vehicles.
     orders.sort(
         key=lambda o: tuple(o.line[k] for k in ("物理仓", "省份", "城市", "收货点", "Site"))
     )
-    carriers = (
-        [""]
-        if opts.multi_supplier
-        else sorted({q["供应商"] for q in catalog["报价"] if q["方式"] == "冷链车"}) or [""]
-    )
+    carriers = sorted({q["供应商"] for q in catalog["报价"] if q["方式"] == "冷链车"})
+    if opts.multi_supplier or not carriers:
+        carriers.insert(0, "")
     paths: dict[str, dict[int, list[Trip]]] = {c: {0: []} for c in carriers}
     exhaustive = len(orders) <= 8 and sum(len(o.units) for o in orders) <= 600
     last = (1 << len(orders)) - 1 if exhaustive else len(orders)
@@ -350,7 +348,7 @@ def schedule(
                 candidate = dp[i] + [trip]
                 if j not in dp or score(candidate) < score(dp[j]):
                     dp[j] = candidate
-    return min((dp[last] for dp in paths.values()), key=score)
+    return {carrier: dp[last] for carrier, dp in paths.items()}
 
 
 def plan(batch: dict, opts: Options) -> dict:
@@ -365,7 +363,18 @@ def plan(batch: dict, opts: Options) -> dict:
     require(set(opts.approved) <= {s["line"] for s in splits}, "拆单批准与本次试算不符")
     if {s["line"] for s in splits} != set(opts.approved):
         return dict(splits=splits, trips=[], total=None)
-    trips = schedule(orders, vehicles, catalog, p, opts)
+    routes = schedule(orders, vehicles, catalog, p, opts)
+    trips = min(routes.values(), key=score)
+    offers = []
+    for carrier, route in routes.items():
+        unavailable, amount, *_ = score(route)
+        offers.append(
+            dict(
+                carrier=carrier or ("逐车择优" if opts.multi_supplier else "未配置"),
+                total=None if unavailable else f"{amount:.2f}",
+                trips=[t.info for t in route],
+            )
+        )
     actual = Counter(
         u.name
         for t in trips
@@ -381,6 +390,7 @@ def plan(batch: dict, opts: Options) -> dict:
     return dict(
         splits=splits,
         total=None if missing else f"{total:.2f}",
+        offers=offers,
         cartons=len(actual),
         trips=[
             dict(**t.info, inner_size_mm=t.space, placements=[u.scene() for u in t.pallets])

@@ -9,7 +9,7 @@ Row = dict[str, str]
 Catalog = dict[str, list[Row]]
 FIELDS = {
     "产品": "物料编码 品名 温区 长mm 宽mm 高mm 毛重g 朝向 最大层数 可承载物料 "
-    "每箱内包装数 内长mm 内宽mm 内高mm 内重g",
+    "零担装箱方式 每箱内包装数 内长mm 内宽mm 内高mm 内重g",
     "仓库": "Site 物理仓 发货城市",
     "收货点": "收货点 客户 完整地址 省份 城市",
     "托盘": "托盘编码 长mm 宽mm 底高mm 限高mm 载重g 自重g",
@@ -42,6 +42,7 @@ def normalize(data: Catalog) -> Catalog:
             row = {c: source.get(c, "").strip() for c in cols}
             optional = {
                 "默认省份",
+                "零担装箱方式",
                 "加点费元",
                 "可承载物料",
                 "适用车温区",
@@ -49,7 +50,12 @@ def normalize(data: Catalog) -> Catalog:
                 "随车单价元",
                 "附加费元",
             }
-            if kind == "产品" and not any(row[k] for k in INNER):
+            if kind == "产品":
+                require(
+                    row["零担装箱方式"] in ("", "整箱", "拆箱"),
+                    prefix + "零担装箱方式请填整箱或拆箱",
+                )
+            if kind == "产品" and row["零担装箱方式"] != "拆箱" and not any(row[k] for k in INNER):
                 optional.update(INNER)
             require(row[cols[0]] not in seen, prefix + "编码重复")
             seen.add(row[cols[0]])

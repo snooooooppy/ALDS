@@ -321,6 +321,57 @@
         "summary": "Reopen"
       }
     },
+    "/api/v1/batches/{key}/compare": {
+      "post": {
+        "operationId": "compare_batch_api_v1_batches__key__compare_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Options"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Compare Batch Api V1 Batches  Key  Compare Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compare Batch"
+      }
+    },
     "/api/v1/batches/{key}/trucks": {
       "post": {
         "operationId": "trucks_api_v1_batches__key__trucks_post",
