@@ -2,6 +2,10 @@ import { createServer, loadEnv } from 'vite';
 
 const env = loadEnv('development', process.cwd(), 'ALDS_');
 const proxy = {
+  '/commercial/api': {
+    target: 'http://127.0.0.1:18766',
+    rewrite: (path) => path.replace(/^\/commercial/, ''),
+  },
   '/api': { target: 'http://127.0.0.1:' + (env.ALDS_PORT || 18765), changeOrigin: true },
 };
 for (const [app, port] of [

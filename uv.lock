@@ -52,6 +52,8 @@ dependencies = [
     { name = "alds-packing" },
     { name = "alds-spreadsheet" },
     { name = "fastapi" },
+    { name = "openpyxl" },
+    { name = "python-multipart" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -60,6 +62,8 @@ requires-dist = [
     { name = "alds-packing", editable = "packages/python/packing" },
     { name = "alds-spreadsheet", editable = "packages/python/spreadsheet" },
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "openpyxl", specifier = ">=3.1.5" },
+    { name = "python-multipart", specifier = ">=0.0.9" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
 ]
 

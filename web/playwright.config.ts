@@ -12,7 +12,7 @@ export default defineConfig({
   use: { baseURL, launchOptions: { args: ['--enable-unsafe-swiftshader'] } },
   webServer: {
     command:
-      'npm run build && cd .. && uv run uvicorn alds.bootstrap.application:create_app --factory --port 18794',
+      'npm run build && cd .. && uv run uvicorn --app-dir tests e2e_server:create_app --factory --port 18794',
     env: { ALDS_DATA_DIR: mkdtempSync(join(tmpdir(), 'alds-e2e-')) },
     url: baseURL + '/api/v1/health',
     reuseExistingServer: false,

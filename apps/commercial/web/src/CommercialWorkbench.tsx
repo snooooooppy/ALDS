@@ -1,3 +1,4 @@
+import { Dispatch } from './Dispatch';
 import { WorkbenchFrame } from '@alds/workbench/layout';
 import { lazy, Suspense, useState } from 'react';
 import example from './examples/cartons.xlsx?url';
@@ -22,7 +23,11 @@ export function CommercialWorkbench() {
       <section>
         <small>Commercial Logistics</small>
         <h1>商业化物流智能助手</h1>
-        <p>先用示例核对完整外箱数。正式订单导入、拼车测算和运费比价暂未开放。</p>
+      </section>
+      <Dispatch />
+      <section className="examples">
+        <b>独立演示</b>
+        <p>以下示例不加入发运批次。拼车测算与比价将在后续阶段开放。</p>
         <div className="example-actions">
           <button className="primary" onClick={() => setPreview('carton')}>
             预览外箱示例

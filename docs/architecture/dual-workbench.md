@@ -1,6 +1,6 @@
 # ALDS 双工作台架构设计
 
-本设计记录 Q1–Q41 的产品决策和补充确认的共享端口要求。当前处于 [P4 共享装载校验、求解器和三维查看器](../migration/p4-packing.md)。
+本设计记录 Q1–Q41 的产品决策和补充确认的共享端口要求。已完成 [P4 共享装载能力](../migration/p4-packing.md)，当前处于 [P5 商业化数据与批次](../migration/p5-commercial.md)。
 
 配套文档见[商业化物流规则](../business-rules/commercial-planning.md)和[分阶段迁移与验收](../migration/dual-workbench.md)。
 
@@ -10,7 +10,7 @@
 
 ## 本机开发工作区（沿用 P1）
 
-独立构建的 Portal、临床和商业化前端由 web/scripts/assemble.mjs 组合至 web/dist，继续由本机启动器在 127.0.0.1:18765 提供访问。入口为 /、/clinical/、/commercial/。旧临床页面路径在本机服务重定向到临床前缀，临床 API 仍为 /api/v1。商业化页面提供可试改的完整外箱示例和 Excel 下载，独立 FastAPI 服务只提供存活检查，不加载临床库。两个服务分别生成契约。
+独立构建的 Portal、临床和商业化前端由 web/scripts/assemble.mjs 组合至 web/dist，继续由本机启动器在 127.0.0.1:18765 提供访问。入口为 /、/clinical/、/commercial/。旧临床页面路径在本机服务重定向到临床前缀，临床 API 仍为 /api/v1。18765 不代理商业化数据接口。商业化独立 FastAPI 服务处理主数据、原单和批次版本，通过 Docker 网关或开发代理访问，不加载临床库。两个服务分别生成契约。
 
 应用使用各自的 React 入口。门户与临床共享更新日志组件，业务页面不互相导入。跨工作台使用普通链接导航，保留原临床会话。临床主数据可由门户直接进入，退出临床应用仍在临床调度员菜单中。Docker 服务隐藏退出操作，容器由 Compose 管理。
 
@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | / | Nginx 托管静态 Portal，复用现有双入口设计 | 无业务数据 |
 | /clinical/ 和 /clinical/api/v1/ | 临床镜像，FastAPI 托管自身 React 构建产物 | 新版临床 SQLite 与备份，临时会话驻内存 |
-| /commercial/ 和 /commercial/api/v1/ | 商业化镜像，FastAPI 托管自身 React 构建产物 | 独立卷，P5 开始实现 SQLite 与批次快照 |
+| /commercial/ 和 /commercial/api/v1/ | 商业化镜像，FastAPI 托管自身 React 构建产物 | 独立卷，SQLite 存储主数据、原件与批次快照 |
 
 两个应用只在 Compose 内网分别监听 `clinical:18765` 和 `commercial:18765`，不设置宿主机端口映射。网关使用独立的服务名寻址。迁移时检查旧 .env 中的 ALDS_PORT，避免将网关端口误传给后端监听配置。网关仅限受控内网访问。
 
