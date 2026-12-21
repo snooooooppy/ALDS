@@ -8,8 +8,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_backend_import_boundaries() -> None:
-    for app, forbidden in (("clinical", "commercial"), ("commercial", "alds")):
-        for path in (ROOT / "apps" / app / "backend/src").rglob("*.py"):
+    for folder, forbidden in (
+        ("apps/clinical/backend/src", {"commercial"}),
+        ("apps/commercial/backend/src", {"alds"}),
+        ("packages/python", {"alds", "commercial"}),
+    ):
+        for path in (ROOT / folder).rglob("*.py"):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if isinstance(node, ast.Import):
                     modules = [alias.name for alias in node.names]
@@ -17,7 +21,7 @@ def test_backend_import_boundaries() -> None:
                     modules = [node.module]
                 else:
                     continue
-                assert all(m.split(".")[0] != forbidden for m in modules), path
+                assert all(m.split(".")[0] not in forbidden for m in modules), path
 
 
 def test_no_package_depends_on_a_workbench() -> None:

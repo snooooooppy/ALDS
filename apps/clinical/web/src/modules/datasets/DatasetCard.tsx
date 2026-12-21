@@ -13,7 +13,7 @@ import {
   type DatasetStatus,
 } from '@/services/api';
 
-import { useHeaderFilters, type ColumnReader } from '@/shared/components/TableFilters';
+import { useHeaderFilters, type ColumnReader } from '@alds/workbench/table';
 import { Modal } from '@/shared/components/Modal';
 
 const isTemperature = (label: string) => ['适用温区', '运输温区', '默认存储温区'].includes(label);

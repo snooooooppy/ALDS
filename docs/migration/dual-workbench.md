@@ -1,6 +1,6 @@
 # 双工作台分阶段迁移与验收
 
-依据[架构设计](../architecture/dual-workbench.md)和[商业化规则](../business-rules/commercial-planning.md)制定。已建立 [P0 临床基线](p0-clinical.md)，已完成 [P1 工作区与入口](p1-workspace.md)，当前为 [P2 独立部署](p2-docker.md)。每个阶段独立提交、验证、记录回退点。未通过临床回归时停止推进。
+依据[架构设计](../architecture/dual-workbench.md)和[商业化规则](../business-rules/commercial-planning.md)制定。已建立 [P0 临床基线](p0-clinical.md)，已完成 [P1 工作区与入口](p1-workspace.md)，[P2 独立部署](p2-docker.md)已上线，当前为 [P3 共用组件和工作簿工具](p3-workbench.md)。每个阶段独立提交、验证、记录回退点。未通过临床回归时停止推进。
 
 ## P0 记录临床基线
 

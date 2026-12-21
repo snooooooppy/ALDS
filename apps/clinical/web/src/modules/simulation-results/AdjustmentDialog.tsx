@@ -6,7 +6,7 @@ import {
   type OrderResult,
   type SegmentAdjustment,
 } from '@/services/api';
-import { useHeaderFilters } from '@/shared/components/TableFilters';
+import { useHeaderFilters } from '@alds/workbench/table';
 import { boxLabel, canRecheck, changeMarker, failureMessage, validBoxCount } from './selectors';
 import { Modal } from '@/shared/components/Modal';
 import { PackingLoader } from '@/shared/components/AsyncState';

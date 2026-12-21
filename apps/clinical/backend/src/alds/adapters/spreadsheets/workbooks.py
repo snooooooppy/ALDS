@@ -7,24 +7,21 @@
 from __future__ import annotations
 
 import io
-import re
 from collections import defaultdict
 from collections.abc import Iterable
 from decimal import Decimal
 from typing import Any
 
 from openpyxl import Workbook
-from openpyxl.comments import Comment
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.utils import get_column_letter
 
 from alds.domain import costs as CC
 from alds.domain import schema as SCH
+from alds_spreadsheet.writer import EDIT_FILL as _EDIT_FILL
+from alds_spreadsheet.writer import build_workbook
+from alds_spreadsheet.writer import safe_cell as safe_cell
 
-_DANGEROUS = ("=", "+", "-", "@", "\t", "\r")
-_EDIT_FILL = PatternFill("solid", fgColor="FFFFE3A1")
-_NUMERIC = re.compile(r"^-?\d+(?:\.\d+)?$")
-_INVALID_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 _UNAVAILABLE = "暂无可比报价"
 _MASTERS = {
     "pv": "物料尺寸",
@@ -50,50 +47,6 @@ _SHEET_WIDTHS = {
 }
 
 
-def safe_cell[T](value: T) -> T | str:
-    """在导出时标出 XML 不支持的字符，并避免 Excel 将外部文本当作公式。"""
-    if not isinstance(value, str):
-        return value
-    text = _INVALID_XML.sub("\ufffd", value)
-    if text[:1] in _DANGEROUS and not _NUMERIC.match(text):
-        return "'" + text
-    return text
-
-
-def _build_bytes(
-    sheets: list[tuple[str, list[list[Any]], tuple[int, ...]]],
-    *,
-    edit_notes: dict[str, dict[tuple[int, int], str]] | None = None,
-) -> bytes:
-    workbook = Workbook()
-    default = workbook.active
-    if default is not None:
-        workbook.remove(default)
-    for title, rows, text_columns in sheets:
-        worksheet = workbook.create_sheet(title=title[:31])
-        for row in rows:
-            worksheet.append([safe_cell(value) for value in row])
-        worksheet.freeze_panes = "A2"
-        worksheet.auto_filter.ref = worksheet.dimensions
-        for (row_no, col_no), history in (edit_notes or {}).get(title, {}).items():
-            cell = worksheet.cell(row_no, col_no)
-            cell.fill = _EDIT_FILL
-            cell.comment = Comment(_INVALID_XML.sub("\ufffd", history), "ALDS")
-        for i, width in enumerate(_SHEET_WIDTHS[title], 1):
-            worksheet.column_dimensions[get_column_letter(i)].width = width
-        for cell in worksheet[1]:
-            cell.font = Font(bold=True)
-        for row in worksheet.iter_rows(min_row=2):
-            for cell in row:
-                if cell.column in text_columns:
-                    cell.number_format = "@"
-                elif isinstance(cell.value, Decimal):
-                    cell.number_format = "0.00"
-    stream = io.BytesIO()
-    workbook.save(stream)
-    return stream.getvalue()
-
-
 def build_review_workbook(issues: list[dict[str, Any]]) -> bytes:
     """Use the order review grid's one-based row numbers, including unsaved edits."""
     rows: list[list[Any]] = [
@@ -111,7 +64,7 @@ def build_review_workbook(issues: list[dict[str, Any]]) -> bytes:
                 "未发运",
             ]
         )
-    return _build_bytes([("待维护清单", rows, (2, 3))])
+    return build_workbook([("待维护清单", rows, (2, 3))], widths=_SHEET_WIDTHS)
 
 
 def _eligible(proposals: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -371,7 +324,7 @@ def build_result_workbook(
                 ]
             )
 
-    return _build_bytes(
+    return build_workbook(
         [
             ("异常内容", _exceptions(result, shipped, capacity_label), (1, 2, 13)),
             ("执行方案", execution, (1, 2)),
@@ -379,6 +332,7 @@ def build_result_workbook(
             ("全库基准分析", benchmark, (1, 2)),
             ("成本汇总", _summary_rows(cost_summary), ()),
         ],
+        widths=_SHEET_WIDTHS,
         edit_notes=notes,
     )
 

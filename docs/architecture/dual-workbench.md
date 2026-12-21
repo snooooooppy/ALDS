@@ -1,6 +1,6 @@
 # ALDS 双工作台架构设计
 
-本设计记录 Q1–Q41 的产品决策和补充确认的共享端口要求。当前处于 [P2 独立部署](../migration/p2-docker.md)。
+本设计记录 Q1–Q41 的产品决策和补充确认的共享端口要求。当前处于 [P3 共用工作台组件和工作簿工具](../migration/p3-workbench.md)。
 
 配套文档见[商业化物流规则](../business-rules/commercial-planning.md)和[分阶段迁移与验收](../migration/dual-workbench.md)。
 
@@ -10,7 +10,7 @@
 
 ## 本机开发工作区（沿用 P1）
 
-独立构建的 Portal、临床和商业化前端由 web/scripts/assemble.mjs 组合至 web/dist，继续由本机启动器在 127.0.0.1:18765 提供访问。入口为 /、/clinical/、/commercial/。旧临床页面路径在本机服务重定向到临床前缀，临床 API 仍为 /api/v1。商业化页面只展示范围和返回入口，独立 FastAPI 服务只提供存活检查，不加载临床库。两个服务分别生成契约。
+独立构建的 Portal、临床和商业化前端由 web/scripts/assemble.mjs 组合至 web/dist，继续由本机启动器在 127.0.0.1:18765 提供访问。入口为 /、/clinical/、/commercial/。旧临床页面路径在本机服务重定向到临床前缀，临床 API 仍为 /api/v1。商业化页面提供可试改的完整外箱示例和 Excel 下载，独立 FastAPI 服务只提供存活检查，不加载临床库。两个服务分别生成契约。
 
 应用使用各自的 React 入口。门户与临床共享更新日志组件，业务页面不互相导入。跨工作台使用普通链接导航，保留原临床会话。临床主数据可由门户直接进入，退出临床应用仍在临床调度员菜单中。Docker 服务隐藏退出操作，容器由 Compose 管理。
 
@@ -30,7 +30,7 @@
 
 Nginx 只在 API 请求上剥离工作台前缀，应用内部保留 /api/v1。页面和静态资源保留工作台前缀。分别设置 Vite 资源基址、React Router basename、API 客户端基址和服务端外部路径。下载链接、重定向及懒加载资源也必须保留工作台前缀。API 错误不能回退到首页 HTML。网关要能在任一上游缺席时启动，容器重建后可重新解析服务地址。
 
-同域部署时，浏览器存储键按工作台加前缀。两套应用不通过浏览器存储传递订单、偏好或结果。路径区分用于路由，不提供用户访问控制。部署面向受控内网，仅网关发布端口。本期不建设账号、权限、集中式数据库、多人任务隔离、动态插件或 Windows 发行包。
+同域部署时，浏览器存储键分别以 `alds:clinical:` 和 `alds:commercial:` 开头。临床保留旧键的兼容读取。两套应用不通过浏览器存储传递订单、偏好或结果。路径区分用于路由，不提供用户访问控制。部署面向受控内网，仅网关发布端口。本期不建设账号、权限、集中式数据库、多人任务隔离、动态插件或 Windows 发行包。
 
 ## 仓库与依赖方向
 
@@ -42,8 +42,8 @@ apps/
   clinical/       backend/src/alds/         web/  tests/
   commercial/     backend/src/commercial/   web/  tests/
 packages/
-  python/         packing/  spreadsheet/  foundation/   （待提取）
-  frontend/       release-notes/  其余组件待 P3、P4 提取
+  python/         spreadsheet/   （装载能力待 P4 提取）
+  frontend/       release-notes/  workbench/
 infrastructure/
   nginx/          （P2）
 commercial-logistics/    旧版只读参考，不进入运行时依赖

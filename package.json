@@ -19,7 +19,7 @@
     "format": "prettier --write apps/clinical/web apps/commercial/web apps/portal packages/frontend web",
     "format:check": "prettier --check apps/clinical/web apps/commercial/web apps/portal packages/frontend web",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p web/tsconfig.json",
-    "test": "npm run test -w @alds/clinical",
+    "test": "npm run test --workspaces --if-present",
     "test:e2e": "playwright test --config web/playwright.config.ts",
     "api:types": "node web/scripts/api-types.mjs",
     "api:check": "node web/scripts/api-types.mjs --check"

@@ -12,18 +12,18 @@ header {
   background: white;
   border-bottom: 1px solid #ccdfef;
 }
-.bar,
+.dispatch-bar,
 main {
   width: min(1184px, 90%);
   margin: auto;
 }
-.bar {
+.dispatch-bar {
   display: flex;
   align-items: center;
   gap: 10px;
   height: 72px;
 }
-strong {
+.dispatch-bar > strong {
   display: grid;
   place-items: center;
   width: 34px;
@@ -33,18 +33,18 @@ strong {
   background: #006ba6;
   border-radius: 9px;
 }
-b {
+.dispatch-bar > b {
   font:
     700 21px 'Avenir Next',
     system-ui,
     sans-serif;
 }
-span {
+.dispatch-bar > span {
   padding-left: 16px;
   margin-left: 6px;
   border-left: 1px solid #ccdfef;
 }
-a {
+.hub-return {
   margin-left: auto;
   font-size: 14px;
   color: #006ba6;
@@ -53,7 +53,7 @@ a {
 main {
   margin-block: clamp(48px, 13vh, 150px);
 }
-small {
+section > small {
   font-weight: 650;
   color: #006ba6;
   letter-spacing: 0.15em;
@@ -78,20 +78,20 @@ figure {
 figcaption {
   font-weight: 650;
 }
-ol {
+figure ol {
   padding: 0;
   display: flex;
   list-style: none;
   justify-content: space-between;
   margin: 36px 0;
 }
-li {
+figure li {
   position: relative;
   text-align: center;
   flex: 1;
   font-size: 14px;
 }
-li::before {
+figure li::before {
   content: '';
   display: block;
   margin: 0 auto 12px;
@@ -101,11 +101,11 @@ li::before {
   background: white;
   border-radius: 50%;
 }
-li:first-child::before {
+figure li:first-child::before {
   background: #006ba6;
   border-radius: 4px;
 }
-li:not(:last-child)::after {
+figure li:not(:last-child)::after {
   content: '';
   position: absolute;
   top: 9px;
@@ -114,13 +114,153 @@ li:not(:last-child)::after {
   border-top: 2px dashed #006ba6;
 }
 @media (max-width: 520px) {
-  .bar span {
+  .dispatch-bar span {
     display: none;
   }
-  li {
+  figure li {
     font-size: 12px;
   }
   figure p {
     font-size: 14px;
+  }
+}
+.example-actions,
+.commercial .mc-head,
+.commercial .mc-tools,
+.commercial .mc-filter,
+.commercial .mc-pager {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.example-actions {
+  margin-top: 24px;
+}
+.example-actions a {
+  color: #006ba6;
+  font-size: 14px;
+  text-underline-offset: 4px;
+}
+.commercial :is(.primary, .plain) {
+  border: 0;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 7px;
+  cursor: pointer;
+  padding: 9px 16px;
+}
+.commercial .primary {
+  background: #006ba6;
+  color: white;
+}
+.commercial .primary:hover {
+  background: #005887;
+}
+.commercial .plain {
+  background: #f0f5fa;
+  color: #174662;
+}
+.commercial .plain:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.commercial dialog {
+  color: inherit;
+  font-size: 14px;
+  width: min(920px, 92vw);
+  box-sizing: border-box;
+  padding: clamp(16px, 3vw, 32px);
+  border: none;
+  border-radius: 16px;
+  box-shadow: 0 20px 80px #09284530;
+}
+.commercial dialog::backdrop {
+  background: #10284666;
+}
+.commercial .mc-head {
+  align-items: start;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+}
+.commercial .mc-head h1 {
+  font-size: 21px;
+  margin: 0 0 8px;
+}
+.commercial .mc-head button {
+  font-size: 22px;
+  line-height: 1;
+  padding: 6px 10px;
+}
+.commercial .mc-filter,
+.commercial .mc-pager {
+  justify-content: space-between;
+  margin: 20px 0 12px;
+}
+.commercial .mc-tools {
+  justify-content: end;
+}
+.commercial .mc-scroll {
+  overflow-x: auto;
+  border: 1px solid #dbe5ed;
+  border-radius: 8px;
+}
+.commercial table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 680px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.commercial th {
+  background: #f1f6fb;
+}
+.commercial :is(th, td) {
+  padding: 12px;
+}
+.commercial td {
+  border-top: 1px solid #dbe5ed;
+}
+.commercial :is(td input, select) {
+  border: 1px solid #b8ccdd;
+  border-radius: 6px;
+  font: inherit;
+  padding: 5px 9px;
+  color: inherit;
+  background: white;
+}
+.commercial td input {
+  width: 68px;
+}
+.commercial input[aria-invalid='true'] {
+  border-color: #ae430f;
+}
+.commercial td small {
+  margin-left: 8px;
+  color: #a13d0e;
+}
+.commercial .mc-empty {
+  text-align: center;
+}
+@media (max-width: 520px) {
+  .commercial .mc-head h1 {
+    font-size: 17px;
+    text-wrap: balance;
+  }
+  .commercial td input {
+    width: 48px;
+    font-size: 16px;
+    padding: 4px;
+  }
+  .commercial tr > :last-child:not(:only-child) {
+    position: sticky;
+    right: 0;
+    background: white;
+    box-shadow: -1px 0 #dbe5ed;
+    width: 130px;
+  }
+  .commercial tr > th:last-child {
+    background: #f1f6fb;
   }
 }

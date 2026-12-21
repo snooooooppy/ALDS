@@ -26,6 +26,7 @@
     "react-router-dom": "^7.1.0",
     "three": "^0.187.0",
     "zustand": "^5.0.0",
-    "@alds/release-notes": "*"
+    "@alds/release-notes": "*",
+    "@alds/workbench": "*"
   }
 }

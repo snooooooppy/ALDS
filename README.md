@@ -1,10 +1,10 @@
 # ALDS · 物流智能决策工作台
 
-[统一首页](http://127.0.0.1:8501/)提供两个入口。[临床工作台](http://127.0.0.1:8501/clinical/)支持订单导入、温区装箱、多供应商比价、人工调整、校验和导出。[商业化工作台](http://127.0.0.1:8501/commercial/)目前仅展示规划范围，尚未开放业务操作。
+[统一首页](http://127.0.0.1:8501/)提供两个入口。[临床工作台](http://127.0.0.1:8501/clinical/)支持订单导入、温区装箱、多供应商比价、人工调整、校验和导出。[商业化工作台](http://127.0.0.1:8501/commercial/)可下载、筛选和试改完整外箱示例，正式订单导入与测算尚未开放。
 
 仓库开发和测试使用合成订单与模拟报价。查看[临床产品总览](docs/product-guide.md)、[商业化规则](docs/business-rules/commercial-planning.md)与[双工作台架构](docs/architecture/dual-workbench.md)。
 
-[P2 部署与恢复](docs/migration/p2-docker.md)使用独立应用镜像和数据卷。Docker 默认入口为 `127.0.0.1:8501`，本机开发启动器仍使用 `127.0.0.1:18765`。
+[P3 共享组件与表格](docs/migration/p3-workbench.md)已接入两个工作台。[P2 部署与恢复](docs/migration/p2-docker.md)使用独立应用镜像和数据卷。Docker 默认入口为 `127.0.0.1:8501`，本机开发启动器仍使用 `127.0.0.1:18765`。
 
 ## 目录
 
@@ -13,7 +13,8 @@
 | `apps/portal/` | 独立 React 门户 |
 | `apps/clinical/` | 临床 backend、web 和单元测试，保留 Python 包名 alds |
 | `apps/commercial/` | 商业化 backend、web 和单元测试 |
-| `packages/frontend/` | 共享前端包 |
+| `packages/frontend/` | 工作台框架、筛选表格、导入预览与更新日志 |
+| `packages/python/spreadsheet/` | 表格读取、工作簿输出和文本保护 |
 | `web/` | npm 命令入口、开发服务器、构建组装和 Playwright 测试 |
 | `tests/` | 接口及恢复测试、工作区检查、夹具和总测试入口 |
 | `docs/` | 业务规则、数据契约、迁移与验收文档 |

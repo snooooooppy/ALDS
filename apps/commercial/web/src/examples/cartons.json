@@ -1,0 +1,23 @@
+[
+  {
+    "order": "DEMO-01",
+    "site": "A",
+    "city": "苏州",
+    "sku": "000101",
+    "cartons": "12"
+  },
+  {
+    "order": "DEMO-02",
+    "site": "B",
+    "city": "南京",
+    "sku": "000102",
+    "cartons": "2.5"
+  },
+  {
+    "order": "DEMO-03",
+    "site": "A",
+    "city": "无锡",
+    "sku": "000103",
+    "cartons": "8"
+  }
+]

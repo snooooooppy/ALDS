@@ -10,6 +10,7 @@ resolution-markers = [
 members = [
     "alds",
     "alds-commercial",
+    "alds-spreadsheet",
     "alds-workspace",
 ]
 
@@ -18,6 +19,7 @@ name = "alds"
 version = "0.1.0"
 source = { editable = "apps/clinical/backend" }
 dependencies = [
+    { name = "alds-spreadsheet" },
     { name = "fastapi" },
     { name = "openpyxl" },
     { name = "packvium" },
@@ -26,11 +28,11 @@ dependencies = [
     { name = "python-multipart" },
     { name = "sqlalchemy" },
     { name = "uvicorn", extra = ["standard"] },
-    { name = "xlrd" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "alds-spreadsheet", editable = "packages/python/spreadsheet" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "openpyxl", specifier = ">=3.1.5" },
     { name = "packvium", specifier = "==1.13.0" },
@@ -39,7 +41,6 @@ requires-dist = [
     { name = "python-multipart", specifier = ">=0.0.9" },
     { name = "sqlalchemy", specifier = ">=2.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
-    { name = "xlrd", specifier = ">=2.0.1" },
 ]
 
 [[package]]
@@ -47,14 +48,31 @@ name = "alds-commercial"
 version = "0.1.0"
 source = { editable = "apps/commercial/backend" }
 dependencies = [
+    { name = "alds-spreadsheet" },
     { name = "fastapi" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "alds-spreadsheet", editable = "packages/python/spreadsheet" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
+]
+
+[[package]]
+name = "alds-spreadsheet"
+version = "0.1.0"
+source = { editable = "packages/python/spreadsheet" }
+dependencies = [
+    { name = "openpyxl" },
+    { name = "xlrd" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "openpyxl", specifier = ">=3.1.5" },
+    { name = "xlrd", specifier = ">=2.0.1" },
 ]
 
 [[package]]

@@ -1,3 +1,4 @@
+import { WorkbenchFrame } from '@alds/workbench/layout';
 import './landing.css';
 import './decision.css';
 import { ReleaseNotes } from '@alds/release-notes';
@@ -51,36 +52,41 @@ export function WorkbenchLayout() {
   }, []);
 
   return (
-    <div className="landing">
-      <title>ALDS 临床冷链箱型智能推荐工作台</title>
-      <header className="dispatch-header">
-        <div className="dispatch-bar">
-          <NavLink to="/data-preparation" className="dispatch-brand">
-            <strong>AL</strong>
-            <div>
-              <b>
-                ALDS<span> Clinical Logistics</span>
-              </b>
-              <small>临床冷链智能装箱与供应商比价平台</small>
-            </div>
+    <WorkbenchFrame
+      className="landing"
+      title="ALDS 临床冷链箱型智能推荐工作台"
+      brand={
+        <NavLink to="/data-preparation" className="dispatch-brand">
+          <strong>AL</strong>
+          <div>
+            <b>
+              ALDS<span> Clinical Logistics</span>
+            </b>
+            <small>临床冷链智能装箱与供应商比价平台</small>
+          </div>
+        </NavLink>
+      }
+      navigation={steps.map((step) => (
+        <NavLink key={step.to} to={step.to}>
+          <span>{step.index}. </span>
+          {step.label}
+        </NavLink>
+      ))}
+      indicator={
+        sample && (
+          <NavLink className="sample-flag" to="/data-preparation">
+            示例模式
           </NavLink>
-          <nav aria-label="操作流程">
-            {steps.map((step) => (
-              <NavLink key={step.to} to={step.to}>
-                <span>{step.index}. </span>
-                {step.label}
-              </NavLink>
-            ))}
-          </nav>
-          {sample && (
-            <NavLink className="sample-flag" to="/data-preparation">
-              示例模式
-            </NavLink>
-          )}
-          <a className="hub-return" href="/" title="返回应用门户" aria-label="返回应用门户">
-            <AppstoreOutlined aria-hidden />
-            <span>应用门户</span>
-          </a>
+        )
+      }
+      portalLabel={
+        <>
+          <AppstoreOutlined aria-hidden />
+          <span>应用门户</span>
+        </>
+      }
+      actions={
+        <>
           <ReleaseNotes />
           <details
             className="operator"
@@ -118,26 +124,23 @@ export function WorkbenchLayout() {
               )}
             </div>
           </details>
-        </div>
-      </header>
-      {(busy || changingPage) && (
-        <PackingLoader
-          className="packing-notice"
-          label={busy ? '正在退出应用…' : '正在打开页面…'}
-        />
-      )}
-      <main
-        className={
-          'dispatch-main' +
-          (pathname.startsWith('/order-verification') ||
-          pathname.startsWith('/simulation-results') ||
-          pathname.startsWith('/master-data')
-            ? ' wide'
-            : '')
-        }
-      >
-        <Outlet />
-      </main>
-    </div>
+        </>
+      }
+      notice={
+        (busy || changingPage) && (
+          <PackingLoader
+            className="packing-notice"
+            label={busy ? '正在退出应用…' : '正在打开页面…'}
+          />
+        )
+      }
+      wide={
+        pathname.startsWith('/order-verification') ||
+        pathname.startsWith('/simulation-results') ||
+        pathname.startsWith('/master-data')
+      }
+    >
+      <Outlet />
+    </WorkbenchFrame>
   );
 }

@@ -1,7 +1,7 @@
 import { memo, useMemo, useState } from 'react';
 import { ExclamationCircleFilled } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
-import { useHeaderFilters } from '@/shared/components/TableFilters';
+import { useHeaderFilters } from '@alds/workbench/table';
 import type { SimulationResponse } from '@/services/api';
 import '@/shared/components/notice.css';
 

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { useHeaderFilters } from './TableFilters';
+import { useHeaderFilters } from '@alds/workbench/table';
 
 afterEach(() => {
   cleanup();

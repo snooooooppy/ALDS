@@ -1,3 +1,4 @@
+import { adoptLegacyKey, storageKey } from '@alds/workbench/storage';
 import {
   ArrowRightOutlined,
   ControlOutlined,
@@ -48,6 +49,8 @@ import { useToast } from '@/shared/hooks/useToast';
 const ReviewGrid = lazy(async () => ({
   default: (await import('@/modules/orders/ReviewGrid')).ReviewGrid,
 }));
+
+const showAllKey = storageKey('clinical', 'show-all');
 
 // Keep the draft across route changes, without writing order data to browser storage.
 type DraftState = ReturnType<typeof projectDraft> & { key: string; dirty: boolean };
@@ -132,7 +135,11 @@ export function SimulationSettingsPage() {
         const remembered = ids.filter((id) => useWorkbenchStore.getState().suppliers.includes(id));
         setSuppliers(remembered.length ? remembered : ids);
         const saved = prefs.preferences.hidden_order_columns;
-        if (saved?.length || localStorage.getItem('alds-show-all') === '1') setHidden(saved ?? []);
+        if (
+          saved?.length ||
+          localStorage.getItem(adoptLegacyKey(localStorage, showAllKey, 'alds-show-all')) === '1'
+        )
+          setHidden(saved ?? []);
         setData(dataset);
         setSource(orders);
         setError('');
@@ -459,7 +466,7 @@ export function SimulationSettingsPage() {
             setAction('columns');
             void savePreferences(next)
               .then(() => {
-                localStorage.setItem('alds-show-all', next.length ? '0' : '1');
+                localStorage.setItem(showAllKey, next.length ? '0' : '1');
                 setFilters({});
                 setHidden(next);
                 setColumns(false);

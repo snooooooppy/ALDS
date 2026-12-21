@@ -12,6 +12,8 @@
 !apps/commercial/web/**
 !apps/portal/**
 !packages/frontend/**
+!packages/python/spreadsheet/pyproject.toml
+!packages/python/spreadsheet/src/**
 !web/tsconfig.react.json
 **/node_modules/
 **/dist/

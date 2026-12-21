@@ -1,6 +1,6 @@
 import { Table, Pagination, type TableColumnsType } from 'antd';
 import { useState } from 'react';
-import { useHeaderFilters, type ColumnReader } from '@/shared/components/TableFilters';
+import { useHeaderFilters, type ColumnReader } from '@alds/workbench/table';
 import { zoneStyle } from '@/config/warehouse';
 import type { ImportChange } from './importDraft';
 import {

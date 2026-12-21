@@ -1,4 +1,4 @@
-import { useHeaderFilters, type ColumnReader } from '@/shared/components/TableFilters';
+import { useHeaderFilters, type ColumnReader } from '@alds/workbench/table';
 import { VirtualOrders } from '@/modules/simulation-results/VirtualOrders';
 import { lazy, Suspense } from 'react';
 import { Dropdown, Modal } from 'antd';

@@ -1,31 +1,51 @@
+import { WorkbenchFrame } from '@alds/workbench/layout';
+import { lazy, Suspense, useState } from 'react';
+import example from './examples/cartons.xlsx?url';
+
+const CartonPreview = lazy(() => import('./CartonPreview'));
+
 export function CommercialWorkbench() {
+  const [preview, setPreview] = useState(false);
   return (
-    <>
-      <header>
-        <div className="bar">
+    <WorkbenchFrame
+      title="ALDS 商业化物流智能助手"
+      className="commercial"
+      brand={
+        <>
           <strong>AL</strong>
           <b>ALDS</b>
           <span>商业化物流</span>
-          <a href="/">返回应用门户</a>
+        </>
+      }
+    >
+      <section>
+        <small>Commercial Logistics</small>
+        <h1>商业化物流智能助手</h1>
+        <p>先用示例核对完整外箱数。正式订单导入、拼车测算和运费比价暂未开放。</p>
+        <div className="example-actions">
+          <button className="primary" onClick={() => setPreview(true)}>
+            预览外箱示例
+          </button>
+          <a href={example} download="商业化物流-完整外箱示例.xlsx">
+            下载示例 Excel
+          </a>
         </div>
-      </header>
-      <main>
-        <section>
-          <small>Commercial Logistics</small>
-          <h1>商业化物流智能助手</h1>
-          <p>订单导入、拼车测算和运费比价暂未开放。</p>
-        </section>
-        <figure>
-          <figcaption>同省跨市拼车示意</figcaption>
-          <ol>
-            <li>发货仓</li>
-            <li>第一站</li>
-            <li>第二站</li>
-            <li>第三站</li>
-          </ol>
-          <p>按完整外箱录入。每车最多停靠三个收货点，同一收货点的多张订单只计一站。</p>
-        </figure>
-      </main>
-    </>
+      </section>
+      <figure>
+        <figcaption>同省跨市拼车示意</figcaption>
+        <ol>
+          <li>发货仓</li>
+          <li>第一站</li>
+          <li>第二站</li>
+          <li>第三站</li>
+        </ol>
+        <p>按完整外箱录入。每车最多停靠三个收货点，同一收货点的多张订单只计一站。</p>
+      </figure>
+      {preview && (
+        <Suspense fallback={<p role="status">正在打开示例…</p>}>
+          <CartonPreview onClose={() => setPreview(false)} />
+        </Suspense>
+      )}
+    </WorkbenchFrame>
   );
 }

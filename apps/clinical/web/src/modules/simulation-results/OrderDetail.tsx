@@ -1,4 +1,4 @@
-import { useHeaderFilters } from '@/shared/components/TableFilters';
+import { useHeaderFilters } from '@alds/workbench/table';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { DownOutlined } from '@ant-design/icons';
 import type { OrderResult, SegmentResult } from '@/services/api';

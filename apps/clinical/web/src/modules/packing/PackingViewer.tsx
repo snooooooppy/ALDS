@@ -1,7 +1,7 @@
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
-import { useHeaderFilters } from '@/shared/components/TableFilters';
+import { useHeaderFilters } from '@alds/workbench/table';
 import { LoadingState, PackingLoader } from '@/shared/components/AsyncState';
 import { packingApi, type PackingPlan as Plan } from '@/services/api';
 import { usePreview } from './usePreview';

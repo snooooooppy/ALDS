@@ -1,3 +1,4 @@
+import { adoptLegacyKey, storageKey } from '@alds/workbench/storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
@@ -13,6 +14,8 @@ type WorkbenchState = {
   setSimulation: (id: string, suppliers: string[], origin: string) => void;
   reset: () => void;
 };
+
+const sessionKey = storageKey('clinical', 'workbench');
 
 export const useWorkbenchStore = create<WorkbenchState>()(
   persist(
@@ -39,8 +42,11 @@ export const useWorkbenchStore = create<WorkbenchState>()(
         }),
     }),
     {
-      name: 'alds-workbench',
-      storage: createJSONStorage(() => sessionStorage),
+      name: sessionKey,
+      storage: createJSONStorage(() => {
+        adoptLegacyKey(sessionStorage, sessionKey, 'alds-workbench');
+        return sessionStorage;
+      }),
     },
   ),
 );

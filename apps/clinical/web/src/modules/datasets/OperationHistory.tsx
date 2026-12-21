@@ -1,7 +1,6 @@
-import { Pagination } from 'antd';
+import { FilterTable } from '@alds/workbench/filter-table';
 import { useEffect, useRef, useState } from 'react';
 import { PackingLoader } from '@/shared/components/AsyncState';
-import { useHeaderFilters } from '@/shared/components/TableFilters';
 import { request } from '@/services/httpClient';
 import { columns, keys, tabs, url, type Row, type Tab } from './center';
 import { Icon } from './CenterGrid';
@@ -59,7 +58,6 @@ function Change({ event }: { event: Event }) {
 
 export function OperationHistory({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [page, setPage] = useState(1);
   const [result, setResult] = useState<History>();
   const [error, setError] = useState('');
   useEffect(() => {
@@ -95,16 +93,6 @@ export function OperationHistory({ onClose }: { onClose: () => void }) {
     });
     return () => controller.abort();
   }, []);
-  const table = useHeaderFilters(
-    result?.items ?? [],
-    {
-      created_at: timestamp,
-      business_key: (e) => [e.business_key, tabs[e.kind] ?? e.kind],
-      action: (e) => actions[e.action] ?? e.action,
-      details: (e) => changedFields(e).map((k) => columns[e.kind]?.[k] ?? k),
-    },
-    () => setPage(1),
-  );
   return (
     <dialog ref={dialog} aria-label="操作日志" onCancel={onClose}>
       <div className="mc-head">
@@ -120,51 +108,27 @@ export function OperationHistory({ onClose }: { onClose: () => void }) {
           {result ? '暂无操作记录' : <PackingLoader label="正在加载操作日志…" />}
         </div>
       ) : (
-        <>
-          <div className="mc-scroll">
-            <table className="mc-history">
-              <thead>
-                <tr>
-                  <th>{table.header('created_at', '操作时间')}</th>
-                  <th>{table.header('business_key', '主数据及业务键')}</th>
-                  <th>{table.header('action', '操作')}</th>
-                  <th>{table.header('details', '变更内容')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {!table.rows.length && (
-                  <tr>
-                    <td colSpan={4} className="mc-empty">
-                      没有符合条件的记录
-                    </td>
-                  </tr>
-                )}
-                {table.rows.slice((page - 1) * pageSize, page * pageSize).map((event, index) => (
-                  <Change event={event} key={index} />
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="mc-pager">
-            <span>
-              共 {table.rows.length} 条记录
-              {table.active && (
-                <button className="plain tf-clear" onClick={table.reset}>
-                  清除列筛选和排序
-                </button>
-              )}
-            </span>
-            <Pagination
-              size="small"
-              current={page}
-              pageSize={pageSize}
-              total={table.rows.length}
-              hideOnSinglePage
-              showSizeChanger={false}
-              onChange={setPage}
-            />
-          </div>
-        </>
+        <FilterTable
+          className="mc-history"
+          pageSize={pageSize}
+          rows={result.items}
+          columns={[
+            { key: 'created_at', label: '操作时间', read: timestamp },
+            {
+              key: 'business_key',
+              label: '主数据及业务键',
+              read: (e) => [e.business_key, tabs[e.kind] ?? e.kind],
+            },
+            { key: 'action', label: '操作', read: (e) => actions[e.action] ?? e.action },
+            {
+              key: 'details',
+              label: '变更内容',
+              read: (e) => changedFields(e).map((k) => columns[e.kind]?.[k] ?? k),
+            },
+          ]}
+        >
+          {(event, index) => <Change event={event} key={index} />}
+        </FilterTable>
       )}
     </dialog>
   );

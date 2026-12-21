@@ -5,11 +5,12 @@ requires-python = ">=3.12"
 dependencies = ["alds", "alds-commercial"]
 
 [tool.uv.workspace]
-members = ["apps/clinical/backend", "apps/commercial/backend"]
+members = ["apps/clinical/backend", "apps/commercial/backend", "packages/python/spreadsheet"]
 
 [tool.uv.sources]
 alds = { workspace = true }
 alds-commercial = { workspace = true }
+alds-spreadsheet = { workspace = true }
 
 [project.optional-dependencies]
 dev = [
@@ -43,8 +44,8 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.mypy]
 python_version = "3.12"
-mypy_path = ["apps/clinical/backend/src", "apps/commercial/backend/src"]
-packages = ["alds", "commercial"]
+mypy_path = ["apps/clinical/backend/src", "apps/commercial/backend/src", "packages/python/spreadsheet/src"]
+packages = ["alds", "commercial", "alds_spreadsheet"]
 warn_unused_ignores = true
 warn_redundant_casts = true
 disallow_untyped_defs = true
@@ -66,4 +67,4 @@ testpaths = ["tests", "apps/clinical/tests", "apps/commercial/tests"]
 addopts = "-q"
 
 [tool.ruff.lint.isort]
-known-first-party = ["alds", "commercial"]
+known-first-party = ["alds", "commercial", "alds_spreadsheet"]

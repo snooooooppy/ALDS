@@ -36,9 +36,22 @@ def main() -> int:
         if backend:
             _run(
                 "ruff format",
-                ["uv", "run", "ruff", "format", "--check", "apps", "tests", "scripts"],
+                [
+                    "uv",
+                    "run",
+                    "ruff",
+                    "format",
+                    "--check",
+                    "apps",
+                    "packages/python",
+                    "tests",
+                    "scripts",
+                ],
             )
-            _run("ruff check", ["uv", "run", "ruff", "check", "apps", "tests", "scripts"])
+            _run(
+                "ruff check",
+                ["uv", "run", "ruff", "check", "apps", "packages/python", "tests", "scripts"],
+            )
             _run("mypy", ["uv", "run", "mypy"])
             _run("pytest", ["uv", "run", "pytest"])
         if frontend:

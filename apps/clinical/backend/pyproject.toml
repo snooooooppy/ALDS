@@ -12,7 +12,7 @@ dependencies = [
     "openpyxl>=3.1.5",
     "python-multipart>=0.0.9",
     "packvium==1.13.0",
-    "xlrd>=2.0.1",
+    "alds-spreadsheet",
 ]
 
 [project.scripts]

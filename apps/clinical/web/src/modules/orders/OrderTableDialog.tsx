@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { ORDER_COLUMNS } from '@/config/orderColumns';
 import { getTemperatures, type OrderRow } from '@/services/api';
-import { useHeaderFilters, type ColumnReader } from '@/shared/components/TableFilters';
+import { useHeaderFilters, type ColumnReader } from '@alds/workbench/table';
 import { Modal } from '@/shared/components/Modal';
 
 type OrderTableDialogProps = {
