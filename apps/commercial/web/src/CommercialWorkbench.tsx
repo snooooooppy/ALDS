@@ -27,7 +27,7 @@ export function CommercialWorkbench() {
       <Dispatch />
       <section className="examples">
         <b>独立演示</b>
-        <p>以下示例不加入发运批次。拼车测算与比价将在后续阶段开放。</p>
+        <p>以下示例不加入发运批次。确认批次后可试算冷链车方案。</p>
         <div className="example-actions">
           <button className="primary" onClick={() => setPreview('carton')}>
             预览外箱示例

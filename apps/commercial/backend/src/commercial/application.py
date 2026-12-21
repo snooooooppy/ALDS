@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from .batches import Draft, Masters, database, encode, latest, masters, save, source
 from .catalog import COLUMNS, ORDER, normalize, require
 from .intake import decode, template
+from .planning import Options, plan
 
 
 def create_app(directory: Path | None = None) -> FastAPI:
@@ -121,6 +122,12 @@ def create_app(directory: Path | None = None) -> FastAPI:
     def reopen(key: str, revision: int | None = None) -> dict:
         with database(path) as db:
             return latest(db, key, revision)
+
+    @app.post("/api/v1/batches/{key}/trucks")
+    def trucks(key: str, options: Options) -> dict:
+        with database(path) as db:
+            batch = latest(db, key)
+        return plan(batch, options)
 
     if server:
         app.mount(

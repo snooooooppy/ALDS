@@ -1,6 +1,6 @@
 # ALDS 双工作台架构设计
 
-本设计记录 Q1–Q41 的产品决策和补充确认的共享端口要求。已完成 [P4 共享装载能力](../migration/p4-packing.md)，当前处于 [P5 商业化数据与批次](../migration/p5-commercial.md)。
+本设计记录 Q1–Q41 的产品决策和补充确认的共享端口要求。已完成 [P4 共享装载能力](../migration/p4-packing.md)，[P5 商业化数据与批次](../migration/p5-commercial.md)已完成，当前处于 [P6 冷链车试算](../migration/p6-trucks.md)。
 
 配套文档见[商业化物流规则](../business-rules/commercial-planning.md)和[分阶段迁移与验收](../migration/dual-workbench.md)。
 

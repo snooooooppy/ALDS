@@ -14,9 +14,10 @@ FIELDS = {
     "收货点": "收货点 客户 完整地址 省份 城市",
     "托盘": "托盘编码 长mm 宽mm 底高mm 限高mm 载重g 自重g",
     "车辆": "车型 内长mm 内宽mm 内高mm 载重g 托位 温区",
-    "温控箱": "箱型 温区 内长mm 内宽mm 内高mm 长mm 宽mm 高mm 自重g 载重g",
+    "温控箱": "箱型 温区 内长mm 内宽mm 内高mm 长mm 宽mm 高mm 自重g 载重g "
+    "适用车温区 随车占位 随车单价元",
     "供应商": "供应商 名称 默认省份",
-    "报价": "报价编号 供应商 物理仓 省份 城市组合 方式 规格 基价元 加点费元",
+    "报价": "报价编号 供应商 物理仓 省份 城市组合 方式 规格 基价元 加点费元 附加费元",
     "时效": "时效编号 供应商 物理仓 省份 城市 方式 时效小时",
 }
 COLUMNS = {k: v.split() for k, v in FIELDS.items()}
@@ -39,7 +40,15 @@ def normalize(data: Catalog) -> Catalog:
         for i, source in enumerate(data[kind], 1):
             prefix = f"{kind}第{i}行"
             row = {c: source.get(c, "").strip() for c in cols}
-            optional = {"默认省份", "加点费元", "可承载物料"}
+            optional = {
+                "默认省份",
+                "加点费元",
+                "可承载物料",
+                "适用车温区",
+                "随车占位",
+                "随车单价元",
+                "附加费元",
+            }
             if kind == "产品" and not any(row[k] for k in INNER):
                 optional.update(INNER)
             require(row[cols[0]] not in seen, prefix + "编码重复")
@@ -67,6 +76,7 @@ def normalize(data: Catalog) -> Catalog:
                     prefix + "朝向请用 XYZ、YXZ 等轴顺序，以英文逗号分隔",
                 )
             if kind == "温控箱":
+                require(row["随车占位"] in ("", "单层上托"), prefix + "随车占位须填单层上托或留空")
                 require(
                     all(int(row["内" + k]) <= int(row[k]) for k in ("长mm", "宽mm", "高mm")),
                     prefix + "内尺寸超过外尺寸",

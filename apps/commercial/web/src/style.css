@@ -581,3 +581,62 @@ figure li:not(:last-child)::after {
     padding: 12px;
   }
 }
+.truck-plan {
+  border-top: 1px solid #d6e2ef;
+  margin-block: 20px;
+  padding-top: 10px;
+  overflow-wrap: anywhere;
+}
+.truck-plan h2 {
+  font-size: 19px;
+}
+.truck-plan fieldset {
+  border: 0;
+  min-inline-size: 0;
+  margin: 16px 0;
+  padding: 0;
+}
+.truck-plan label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.truck-plan select {
+  min-width: 0;
+}
+.plan-total,
+.vehicle {
+  padding: 16px;
+  border-radius: 12px;
+  margin-top: 12px;
+}
+.plan-total {
+  background: #103859;
+  color: white;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+}
+.plan-total strong,
+.vehicle b {
+  font-size: 18px;
+}
+.vehicle {
+  border: 1px solid #cfdfeb;
+}
+.vehicle .tools b {
+  margin-left: auto;
+  color: #006ba6;
+}
+.vehicle p {
+  line-height: 1.65;
+  color: #455e76;
+  margin: 9px 0;
+}
+.vehicle .truck {
+  margin-top: 16px;
+}

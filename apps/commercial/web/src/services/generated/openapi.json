@@ -113,6 +113,41 @@
         "title": "Masters",
         "type": "object"
       },
+      "Options": {
+        "properties": {
+          "approved": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Approved",
+            "type": "array"
+          },
+          "mix": {
+            "default": true,
+            "title": "Mix",
+            "type": "boolean"
+          },
+          "multi_supplier": {
+            "default": false,
+            "title": "Multi Supplier",
+            "type": "boolean"
+          },
+          "pallet": {
+            "title": "Pallet",
+            "type": "string"
+          },
+          "zone": {
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pallet",
+          "zone"
+        ],
+        "title": "Options",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -284,6 +319,57 @@
           }
         },
         "summary": "Reopen"
+      }
+    },
+    "/api/v1/batches/{key}/trucks": {
+      "post": {
+        "operationId": "trucks_api_v1_batches__key__trucks_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Options"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Trucks Api V1 Batches  Key  Trucks Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Trucks"
       }
     },
     "/api/v1/health": {

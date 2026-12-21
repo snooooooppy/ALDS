@@ -1,3 +1,4 @@
+import { TruckPlan } from './TruckPlan';
 import { useEffect, useState } from 'react';
 import type { components } from './services/generated/api-types';
 
@@ -433,6 +434,16 @@ function Desk({ initial }: { initial: Workspace }) {
               </div>
             </>
           )}
+          {batch.confirmed && batch.id && (
+            <TruckPlan
+              key={batch.id}
+              tables={tables}
+              lines={batch.lines}
+              solve={(options) =>
+                request('batches/' + batch.id + '/trucks', initial.token, options)
+              }
+            />
+          )}
           {batch.groups?.map((g) => (
             <p className="notice" key={g.lines[0]}>
               {g.warehouse} · {g.province} · {g.temperature} · 共 {g.lines.length} 行 /{' '}
@@ -518,6 +529,16 @@ function Desk({ initial }: { initial: Workspace }) {
               ? '新建批次可返回当前主数据。'
               : '首次初始化为合成示例，请先维护业务数据。尺寸用毫米，重量用克，朝向以英文逗号分隔。'}
           </p>
+          {kind === '温控箱' && (
+            <p>
+              随车使用须填写适用车温区、随车占位（单层上托）及每箱随车单价。留空不参与随车选箱。
+            </p>
+          )}
+          {kind === '报价' && (
+            <p>
+              城市组合用英文逗号分隔。加点费从第二点起逐点收取，免费请填 0。附加费按车收取，选填。
+            </p>
+          )}
           <div className="sheet">
             <table>
               <thead>

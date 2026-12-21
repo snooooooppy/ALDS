@@ -28,6 +28,13 @@ test('商业化按原单核对外箱，锁定后重开并保留主数据快照',
   await page.getByRole('button', { name: '历史版本', exact: false }).click();
   await page.getByRole('button', { name: '查看快照', exact: true }).first().click();
   await expect(page.getByLabel('数量', { exact: true })).toBeDisabled();
+  await page.getByText('生成冷链车方案').click();
+  await expect(page.getByText('当前可行方案 · ¥ 1080.00')).toBeVisible();
+  await page.getByText('查看 3D 装车图').click();
+  await page.getByLabel('查看装载对象').selectOption({ index: 1 });
+  await page.getByText('查看托内明细').click();
+  await page.getByLabel('查看装载对象').selectOption({ index: 1 });
+  await expect(page.getByText(/原单第 .*DEMO-01/)).toBeVisible();
   await page.getByRole('button', { name: '查看主数据快照', exact: false }).click();
   await expect(page.getByLabel('物料编码 第1行')).toBeDisabled();
 });
