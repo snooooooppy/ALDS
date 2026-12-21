@@ -1,3 +1,5 @@
+> 历史资料。P2 起停止 Windows 免安装包发布，现使用 Docker 部署。
+
 # Windows 打包与发布
 
 ## 产物

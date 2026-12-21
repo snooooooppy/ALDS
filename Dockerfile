@@ -1,9 +1,12 @@
+ARG APP=clinical
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS deps
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY apps/clinical/backend/pyproject.toml apps/clinical/backend/
 COPY apps/commercial/backend/pyproject.toml apps/commercial/backend/
-RUN uv sync --package alds --frozen --no-install-workspace --no-dev --no-cache
+ARG APP
+RUN case "$APP" in clinical) pkg=alds ;; commercial) pkg=alds-commercial ;; *) exit 1 ;; esac && \
+    uv sync --package "$pkg" --frozen --no-install-workspace --no-dev --no-cache
 
 FROM node:22-alpine AS frontend
 WORKDIR /web
@@ -13,23 +16,30 @@ COPY apps/commercial/web/package.json apps/commercial/web/
 COPY apps/portal/package.json apps/portal/
 COPY packages/frontend/release-notes/package.json packages/frontend/release-notes/
 RUN npm ci --no-audit --no-fund
-COPY web/ web/
-COPY apps/clinical/web/ apps/clinical/web/
-COPY apps/commercial/web/ apps/commercial/web/
-COPY apps/portal/ apps/portal/
+ARG APP
+COPY web/tsconfig.react.json web/
 COPY packages/frontend/ packages/frontend/
-RUN npm run build
+COPY apps/${APP}/web/ apps/${APP}/web/
+RUN VITE_ALDS_SERVER=1 npm run build -w "@alds/$APP"
 
-FROM python:3.12-slim
+FROM python:3.12-slim AS runtime
+ARG APP
 WORKDIR /app
-ENV PATH="/app/.venv/bin:$PATH" PYTHONPATH=/app/apps/clinical/backend/src PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 ALDS_DATA_DIR=/var/lib/alds ALDS_PRODUCTION=1
-RUN mkdir -p /var/lib/alds && chown 10001:10001 /var/lib/alds
+ENV PATH="/app/.venv/bin:$PATH" PYTHONPATH=/app/apps/${APP}/backend/src PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 ALDS_PRODUCTION=1 ALDS_SERVER=1
 COPY --from=deps /app/.venv .venv
-COPY --from=frontend /web/web/dist web/dist
-COPY apps/clinical/backend/src/ apps/clinical/backend/src/
+COPY --from=frontend /web/apps/${APP}/web/dist web/dist/${APP}/
+COPY apps/${APP}/backend/src/ apps/${APP}/backend/src/
+RUN mkdir -p /var/lib/alds /var/lib/commercial && chown 10001:10001 /var/lib/alds /var/lib/commercial
 USER 10001:10001
 EXPOSE 18765
-HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=3 \
+HEALTHCHECK --interval=10s --timeout=4s --start-period=10s --retries=5 \
     CMD ["python", "-c", "import json, urllib.request as u; exit(json.load(u.urlopen('http://127.0.0.1:18765/api/v1/health', timeout=3))['status'] != 'ok')"]
-CMD ["python", "-m", "alds.bootstrap.launcher", "--no-browser", "--host", "0.0.0.0", "--port", "18765"]
+
+FROM runtime AS clinical
+CMD ["python", "-m", "uvicorn", "alds.bootstrap.application:create_app", "--factory", "--host", "0.0.0.0", "--port", "18765", "--no-proxy-headers"]
+
+FROM runtime AS commercial
+CMD ["python", "-m", "uvicorn", "commercial.application:create_app", "--factory", "--host", "0.0.0.0", "--port", "18765", "--no-proxy-headers"]
+
+FROM ${APP}

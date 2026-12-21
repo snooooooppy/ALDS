@@ -1,10 +1,10 @@
 # ALDS · 物流智能决策工作台
 
-[统一首页](http://127.0.0.1:18765/)提供两个入口。[临床工作台](http://127.0.0.1:18765/clinical/)支持订单导入、温区装箱、多供应商比价、人工调整、校验和导出。[商业化工作台](http://127.0.0.1:18765/commercial/)目前仅展示规划范围，尚未开放业务操作。
+[统一首页](http://127.0.0.1:8501/)提供两个入口。[临床工作台](http://127.0.0.1:8501/clinical/)支持订单导入、温区装箱、多供应商比价、人工调整、校验和导出。[商业化工作台](http://127.0.0.1:8501/commercial/)目前仅展示规划范围，尚未开放业务操作。
 
 仓库开发和测试使用合成订单与模拟报价。查看[临床产品总览](docs/product-guide.md)、[商业化规则](docs/business-rules/commercial-planning.md)与[双工作台架构](docs/architecture/dual-workbench.md)。
 
-当前处于 [P1 工作区迁移](docs/migration/p1-workspace.md)，本机默认端口仍为 18765。[P2 部署](docs/migration/dual-workbench.md)将由 Nginx 统一发布 8501。
+[P2 部署与恢复](docs/migration/p2-docker.md)使用独立应用镜像和数据卷。Docker 默认入口为 `127.0.0.1:8501`，本机开发启动器仍使用 `127.0.0.1:18765`。
 
 ## 目录
 
@@ -18,31 +18,18 @@
 | `tests/` | 接口及恢复测试、工作区检查、夹具和总测试入口 |
 | `docs/` | 业务规则、数据契约、迁移与验收文档 |
 
-## Docker 快速部署（本机）
+## Docker 部署
 
-在仓库根目录执行以下命令，首次构建需联网下载依赖。
+在仓库根目录执行。首次构建需联网下载依赖。显式指定配置文件可避免加载旧版覆盖配置。
 
 ```bash
 docker compose -f compose.yaml up -d --build --wait
-```
-
-打开 [ALDS 工作台](http://127.0.0.1:18765/)。端口占用时，在根目录 `.env` 中设置 `ALDS_PORT=18766` 后重新执行，访问对应端口。若 Docker 缺少 Buildx 且支持传统构建器，可改用以下命令。
-
-```bash
-DOCKER_BUILDKIT=0 docker build -t alds:local .
-docker compose -f compose.yaml up -d --no-build --wait
-```
-
-- 容器内由一个进程托管前端和 API，宿主机只绑定 `127.0.0.1`。应用无账号鉴权，请勿直接暴露到公网。
-- 命名卷 `alds-data` 挂载到 `/var/lib/alds`，保存数据库、备份和日志。首次启动从内置的业务模板快照初始化主数据，开发数据库与容器数据相互独立。
-- 更新前先导出需要保留的订单与模拟结果，重启会清空本次会话。重新执行构建启动命令即可更新。容器配置了自动重启，需停服时使用 `docker compose -f compose.yaml down`，不要加 `-v`，以免删除数据卷。
-
-```bash
 docker compose -f compose.yaml ps
-docker compose -f compose.yaml logs --tail 100 alds
-docker compose -f compose.yaml exec alds python -c 'from alds.ops.backup import main; main()'
-docker compose -f compose.yaml cp alds:/var/lib/alds/backups ./alds-backups
 ```
+
+打开[统一首页](http://127.0.0.1:8501/)。只有网关发布端口。临床和商业化可以单独更新，例如 `docker compose -f compose.yaml up -d --build --wait commercial`。停服使用 `docker compose -f compose.yaml down`，保留数据卷。重启临床前先导出当前订单和模拟结果。
+
+**首次部署使用新卷与按箱型计价的初始模板。** 旧版按体积区间计价的数据库不自动迁移。内网地址、端口覆盖、缺少 Buildx 的构建方法、备份和恢复见[部署手册](docs/migration/p2-docker.md)。
 
 ## 快速开始（开发）
 
@@ -118,9 +105,9 @@ npm run test:e2e
 
 备份/恢复：`alds-backup`、`alds-backup --restore <文件>`。
 
-## 打包
+## 交付
 
-见 [`packaging/windows/README.md`](packaging/windows/README.md) 与 [`docs/delivery/windows-packaging.md`](docs/delivery/windows-packaging.md)。PyInstaller 必须在 Windows 上执行，CI 会在 `windows-latest` 生成免安装 zip、SHA-256 与第三方依赖清单。
+当前交付渠道为 Docker。Windows 免安装包已停止发布，旧打包资料仅作历史参考。
 
 ## 文档索引
 

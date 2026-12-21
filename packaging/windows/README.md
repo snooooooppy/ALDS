@@ -1,3 +1,5 @@
+> 历史资料。P2 起停止 Windows 免安装包发布，现使用 Docker 部署。
+
 # Windows 免安装打包
 
 PyInstaller 不能跨平台生成 Windows exe，必须在 Windows 或 GitHub Actions 上执行。

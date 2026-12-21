@@ -105,15 +105,17 @@ export function WorkbenchLayout() {
               >
                 主数据维护
               </NavLink>
-              <button
-                disabled={busy}
-                onClick={() => {
-                  if (operator.current) operator.current.open = false;
-                  void shutdown();
-                }}
-              >
-                退出应用
-              </button>
+              {import.meta.env.VITE_ALDS_SERVER !== '1' && (
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    if (operator.current) operator.current.open = false;
+                    void shutdown();
+                  }}
+                >
+                  退出应用
+                </button>
+              )}
             </div>
           </details>
         </div>

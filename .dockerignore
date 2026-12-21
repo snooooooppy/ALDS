@@ -5,12 +5,13 @@
 !package-lock.json
 !apps/clinical/backend/pyproject.toml
 !apps/commercial/backend/pyproject.toml
+!infrastructure/nginx/**
+!apps/commercial/backend/src/**
 !apps/clinical/backend/src/**
 !apps/clinical/web/**
 !apps/commercial/web/**
 !apps/portal/**
 !packages/frontend/**
-!web/scripts/assemble.mjs
 !web/tsconfig.react.json
 **/node_modules/
 **/dist/

@@ -1,12 +1,60 @@
+name: alds-p2
+
+x-application: &application
+  restart: unless-stopped
+  init: true
+  stop_grace_period: 45s
+
 services:
-  alds:
-    image: alds:local
-    build: .
+  gateway:
+    image: alds-p2-gateway:local
+    build:
+      context: .
+      dockerfile: infrastructure/nginx/Dockerfile
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${ALDS_PORT:-18765}:18765"
+      - "${ALDS_BIND_IP:-127.0.0.1}:${ALDS_PORT:-8501}:80"
+    environment:
+      ALDS_PUBLIC_HOST: "${ALDS_PUBLIC_HOST:-alds.local}"
+      ALDS_PUBLIC_PORT: "${ALDS_PORT:-8501}"
+    networks: [clinical-net, commercial-net]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/gateway-health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  clinical:
+    <<: *application
+    image: alds-p2-clinical:local
+    build:
+      context: .
+      args:
+        APP: clinical
+    environment:
+      ALDS_PUBLIC_HOST: "${ALDS_PUBLIC_HOST:-alds.local}"
+      ALDS_PUBLIC_PORT: "${ALDS_PORT:-8501}"
+      ALDS_DATA_DIR: /var/lib/alds
     volumes:
-      - alds-data:/var/lib/alds
+      - clinical-data:/var/lib/alds
+    networks: [clinical-net]
+
+  commercial:
+    <<: *application
+    image: alds-p2-commercial:local
+    build:
+      context: .
+      args:
+        APP: commercial
+    volumes:
+      - commercial-data:/var/lib/commercial
+    networks: [commercial-net]
+
+networks:
+  clinical-net:
+  commercial-net:
 
 volumes:
-  alds-data:
+  clinical-data:
+  commercial-data:

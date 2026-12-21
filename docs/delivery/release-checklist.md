@@ -3,44 +3,22 @@
 ## 自动化
 
 ```bash
-uv run ruff format --check src tests
-uv run ruff check src tests
-uv run mypy src/alds
-uv run pytest
-
-cd web
-npm run format:check
-npm run lint
-npm run typecheck
-npm test
-npm run build
-npm run api:check
+uv run pytest tests/api/test_full_flow.py
+uv run python tests/run_all.py
+(cd web && npm run test:e2e)
+docker compose -f compose.yaml build
+uv run pytest tests/api/docker_check.py
 ```
 
 运行 `uv run python scripts/benchmark_simulation.py` 复核 50 票内置示例。打开「3D 预览 → 校验明细」，确认装箱引擎显示 `Packvium 1.13.0`。
 
-## 打包（Windows / CI）
+## Docker 验收
 
-```powershell
-uv sync --extra dev --extra packaging
-cd web; npm ci; npm run build; cd ..
-uv run pytest
-uv run python packaging/windows/build.py --skip-web-build
-```
-
-产物：
-
-- `dist/release/ALDS-v<版本>-windows-x64.zip`
-- `dist/release/ALDS-v<版本>-windows-x64.zip.sha256`
-
-## 离线冒烟（Windows 干净环境）
-
-1. 解压 zip，双击 `ALDS.exe`；浏览器自动打开 `127.0.0.1:18765`。
-2. 在新工作区核对 209 个可用产品、15 条可用箱型规格和 2,280 条可用报价。确认缺少线路时效或对应箱型的报价显示待补，再导入 35 列订单。
-3. 运行模拟 → 调整一票 → 校验 → 提交 → 下载两类 Excel。
-4. 关闭应用，重新启动：基础数据与列偏好仍在，订单与模拟结果已清空。
-5. 再次双击：应打开已运行实例，而不是启动第二个进程。
-6. 断网、非管理员、中文路径下重复 1–5。
+1. 按[部署手册](../migration/p2-docker.md)核对项目名、端口、卷和库版本。更新前导出当前临床任务，保存并验证卷外备份。
+2. 从首页进入两个工作台，刷新临床深链接，确认静态资源、健康检查和返回入口可用。
+3. 在隔离环境使用合成订单完成测算、三维预览、调整、校验、提交及两类 Excel 下载。检查跨来源写入及错误令牌均被拒绝。
+4. 单独重建一个应用，确认门户与另一个工作台仍可用。临床重启后主数据与列偏好仍在，临时任务清空。
+5. 在副本上演练备份恢复，确认版本不兼容时启动中止。
 
 ## 人工确认（试点前）
 
@@ -48,5 +26,5 @@ uv run python packaging/windows/build.py --skip-web-build
 - 供应商、线路、运输温区与箱型匹配，报价的线路时效为正数
 - 人工单价、异常放行与成本统计口径
 - 真实脱敏订单推荐结果对照
-- Windows 终端兼容性与签名
+- 内网访问范围、浏览器兼容性和容器健康状态
 - 本地备份与保留要求

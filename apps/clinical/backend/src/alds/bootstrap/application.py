@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 
 from alds import __version__
-from alds.adapters.persistence.db import Database
+from alds.adapters.persistence.db import Database, check_server_database
 from alds.adapters.persistence.repositories import DatasetRepository, PreferencesRepository
 from alds.api.exception_handlers import register_exception_handlers
 from alds.api.router import router as api_router
@@ -43,7 +43,7 @@ def _error(code: str, message: str, status_code: int) -> JSONResponse:
 def _mount_web(app: FastAPI) -> None:
     web_dist = resource_root() / "web" / "dist"
     index = web_dist / "index.html"
-    if not index.is_file():
+    if not index.is_file() and not (web_dist / "clinical/index.html").is_file():
         return
     for prefix in ("", "clinical/", "commercial/"):
         assets = web_dist / prefix / "assets"
@@ -76,13 +76,19 @@ def _mount_web(app: FastAPI) -> None:
                 return FileResponse(web_dist / full_path)
             if entry.is_file():
                 return FileResponse(entry)
-        if full_path in {"", "index.html"}:
+        if full_path in {"", "index.html"} and index.is_file():
             return FileResponse(index)
         raise HTTPException(status_code=404, detail="Not Found")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     app_settings = settings or Settings.from_env()
+    server = os.getenv("ALDS_SERVER") == "1"
+    public_port = os.getenv("ALDS_PUBLIC_PORT", "8501")
+    public_host = os.getenv("ALDS_PUBLIC_HOST", "alds.local").lower()
+    authorities = {f"{host}:{public_port}" for host in (*_ALLOWED_HOSTS, public_host)}
+    if server:
+        check_server_database(app_settings.paths.database_path)
     app_settings.paths.ensure()
     configure_logging(app_settings.paths.log_dir, app_settings.log_level)
 
@@ -98,7 +104,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         _app.state.workspaces.close()
         database.close()
 
-    production = bool(getattr(sys, "frozen", False)) or os.getenv("ALDS_PRODUCTION") == "1"
+    production = (
+        server or bool(getattr(sys, "frozen", False)) or os.getenv("ALDS_PRODUCTION") == "1"
+    )
     app = FastAPI(
         title=APP_DISPLAY_NAME,
         version=__version__,
@@ -123,7 +131,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request.state.workspace = request.app.state.workspaces.current
         host_header = request.headers.get("host", "")
         host = host_header.split(":", 1)[0].lower()
-        if host not in _ALLOWED_HOSTS:
+        if server:
+            # The gateway passes Host unchanged. Only the container probe uses the internal port.
+            probe = request.url.path == f"{API_PREFIX}/health" and host_header == "127.0.0.1:18765"
+            if not probe and host_header.lower() not in authorities:
+                return _error("INVALID_HOST", "访问地址未配置", 400)
+            if request.url.path.rstrip("/") == f"{API_PREFIX}/shutdown":
+                return _error("SERVER_MODE", "服务由容器管理", 403)
+        elif host not in _ALLOWED_HOSTS:
             return _error("INVALID_HOST", "仅允许通过本机回环地址访问", 400)
 
         request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
@@ -134,11 +149,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if not token or not secrets.compare_digest(token, app.state.session_token):
                 return _error("INVALID_SESSION_TOKEN", "会话令牌无效", 403)
             origin = request.headers.get("origin")
-            allowed = {
-                f"http://{host_header}",
-                f"https://{host_header}",
-            }
-            if not production:
+            allowed = {f"http://{host_header}"}
+            if not server:
+                allowed.add(f"https://{host_header}")
+            if not production and not server:
                 allowed.update(_DEV_ORIGINS)
             if origin and origin not in allowed:
                 return _error("INVALID_ORIGIN", "请求来源不合法", 403)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,30 @@ def _read_schema_version(path: Path) -> int | None:
         return int(row[0]) if row else None
     finally:
         connection.close()
+
+
+def check_server_database(path: Path) -> None:
+    """Reject incompatible volumes before any schema creation or master-data seeding."""
+    from alds.adapters.persistence.repositories import MASTER_BASELINE
+
+    if not path.exists():
+        if path.parent.exists():
+            raise RuntimeError("数据目录已存在但缺少临床数据库，请检查挂载或恢复备份")
+        return
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        if conn.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+            raise RuntimeError("临床数据库完整性检查未通过")
+        metadata = dict(conn.execute("SELECT key, value FROM schema_meta"))
+        if (metadata.get("schema_version"), metadata.get("master_data_initialized")) != (
+            str(SCHEMA_VERSION),
+            MASTER_BASELINE,
+        ):
+            raise RuntimeError("临床数据库版本不兼容，请使用独立新卷或先完成数据迁移")
+        tables = {
+            row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+        if not set(Base.metadata.tables).issubset(tables):
+            raise RuntimeError("临床数据库缺少业务表，请检查备份")
 
 
 def _configure_sqlite(engine: Engine) -> None:

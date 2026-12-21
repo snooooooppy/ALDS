@@ -67,3 +67,12 @@ jobs:
       - run: cd web && npm ci
       - run: cd web && npm run api:check
       - run: git diff --exit-code
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --extra dev --locked
+      - run: docker compose -f compose.yaml build
+      - run: uv run pytest tests/api/docker_check.py

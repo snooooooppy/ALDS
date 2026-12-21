@@ -1,30 +1,18 @@
-# 本机安全约束
+# 访问范围与数据保护
 
-## 监听范围
+## Docker
 
-- 仅监听 `127.0.0.1`；启动器默认端口 18765，被占用时顺延。
-- Host 头只接受 `127.0.0.1` / `localhost`，其他值返回 400。
-- 正式打包版关闭 `/docs`、`/redoc`、`/openapi.json`。
+仅 Nginx 映射宿主机端口，默认监听 `127.0.0.1:8501`。内网发布需同时设置监听地址与允许访问的主机名，见[部署手册](../migration/p2-docker.md)。网关按 Host 和端口检查访问，允许回环地址、localhost 与配置的主机。应用分属两张网络，挂载各自的卷。容器模式禁用 API 文档以及临床的网页关机操作。
 
-## 写请求防护
+当前部署使用 HTTP。仅限受控网络，避免暴露到公网。没有账号、数据权限和多人任务隔离，同一临床服务共享一个活动工作区。Host 校验和临床会话令牌均不提供身份认证。商业化服务目前只提供静态页面和健康检查。
 
-- 应用启动时生成随机会话令牌；`GET /api/v1/session` 返回。
-- 所有 `POST / PUT / PATCH / DELETE` 的 `/api/v1` 请求必须带 `X-ALDS-Token`，否则 403。
-- 若请求带 `Origin`，必须与当前 Host 同源（开发额外允许 5173）；否则 403。
-- 前端 `httpClient` 在首次写请求前自动获取并缓存令牌。
+## 临床写请求
 
-说明：首版无账号体系，令牌用于阻断浏览器跨站伪造，不是多用户鉴权。
+- Docker 外部 API 前缀为 `/clinical/api/v1`，开发模式为 `/api/v1`。
+- 前端首次写入前调用前缀下的 `/session`。应用每次启动生成随机令牌，写请求必须带 `X-ALDS-Token`。
+- 网关保留 Host 和 Origin。容器模式下有 Origin 的写请求必须与实际 HTTP 地址同源，端口也要匹配。无效来源或令牌返回 403。
+- 本机启动器继续仅监听回环地址，默认 18765。开发模式额外允许本机 5173 的来源。
 
-## 响应头
+## 响应与备份
 
-- `X-Content-Type-Options: nosniff`
-- `X-Frame-Options: DENY`
-- `Referrer-Policy: no-referrer`
-- `Content-Security-Policy: default-src 'self'; ...`
-- API 响应 `Cache-Control: no-store`
-
-## 日志与隐私
-
-- 日志只记录级别、模块、request_id 与操作摘要，不记录订单内容、个人信息或原始报价。
-- 日志文件按 5MB × 5 轮转，位于本地数据目录。
-- 运行时配置全部由后端读取；前端不包含密钥或外部服务地址。
+网关设置 Content-Security-Policy、X-Content-Type-Options、X-Frame-Options 和 Referrer-Policy。临床 API 与 HTML 响应禁止缓存。网关关闭访问日志，临床业务日志在独立卷内。限制日志和卷外备份的访问权限，不将运行数据提交到仓库。

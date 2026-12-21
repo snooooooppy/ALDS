@@ -1,0 +1,64 @@
+# Validate the external authority before proxying the original Host to the app.
+map $http_host $configured_host {
+    default 0;
+    "${ALDS_PUBLIC_HOST}:${ALDS_PUBLIC_PORT}" 1;
+}
+map $http_host $known_host {
+    default $configured_host;
+    "127.0.0.1:${ALDS_PUBLIC_PORT}" 1;
+    "localhost:${ALDS_PUBLIC_PORT}" 1;
+}
+
+# Only APIs lose the prefix. Keep encoded order IDs and query strings intact.
+map $request_uri $backend_uri {
+    ~^/(?:clinical|commercial)(/api(?:/.*|\?.*|$))$ $1;
+    default $request_uri;
+}
+
+server {
+    listen 80 default_server;
+    server_name _;
+    root /usr/share/nginx/html;
+    access_log off;
+    absolute_redirect off;
+    resolver 127.0.0.11 valid=3s ipv6=off;
+    resolver_timeout 3s;
+    client_max_body_size 64m;
+    proxy_read_timeout 150s;
+    proxy_connect_timeout 4s;
+    proxy_set_header Host $http_host;
+    proxy_set_header Origin $http_origin;
+    proxy_hide_header X-Content-Type-Options;
+    proxy_hide_header X-Frame-Options;
+    proxy_hide_header Referrer-Policy;
+    proxy_hide_header Content-Security-Policy;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy no-referrer always;
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'" always;
+
+    location = /gateway-health {
+        allow 127.0.0.1;
+        deny all;
+        try_files /index.html =503;
+    }
+    location / {
+        if ($known_host = 0) { return 400; }
+        expires -1;
+        try_files $uri $uri/ =404;
+    }
+    location ~ ^/(master-data|data-preparation|order-verification|simulation-settings|simulation-results|validation-export)$ {
+        if ($known_host = 0) { return 400; }
+        return 307 /clinical$request_uri;
+    }
+    location ~ ^/(clinical|commercial)$ {
+        if ($known_host = 0) { return 400; }
+        return 307 $uri/$is_args$args;
+    }
+    location = /clinical/api/v1/shutdown { return 403; }
+    location ~ ^/(?<service>clinical|commercial)/ {
+        if ($known_host = 0) { return 400; }
+        proxy_redirect http://$http_host/api/ /$service/api/;
+        proxy_pass http://$service:18765$backend_uri;
+    }
+}
