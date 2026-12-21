@@ -28,9 +28,16 @@ type Batch = Draft & {
   issues?: string[];
 };
 const api = '/commercial/api/v1/';
-async function request<T>(path: string, token = '', data?: object): Promise<T> {
+function endpoint(path: string, id = '') {
+  return (
+    api +
+    path +
+    (id ? (path.includes('?') ? '&' : '?') + 'sample_id=' + encodeURIComponent(id) : '')
+  );
+}
+async function send<T>(id: string, path: string, token = '', data?: object): Promise<T> {
   const form = data instanceof FormData;
-  const response = await fetch(api + path, {
+  const response = await fetch(endpoint(path, id), {
     method: data ? (path === 'masters' ? 'PUT' : 'POST') : 'GET',
     headers: data
       ? { 'X-Commercial-Token': token, ...(form ? {} : { 'Content-Type': 'application/json' }) }
@@ -60,29 +67,104 @@ function fresh(version: number): Batch {
   };
 }
 
+const sampleKey = 'alds.commercial.sample';
+type Demo = { id: string; workspace: Workspace; batch: Batch };
+async function readDemo(id: string): Promise<Demo> {
+  const workspace = await send<Workspace>(id, 'workspace');
+  const latest = workspace.history[0];
+  const batch = await send<Batch>(id, 'batches/' + latest.id);
+  return { id, workspace, batch };
+}
+
 export function Dispatch() {
   const [data, setData] = useState<Workspace>();
+  const [demo, setDemo] = useState<Demo>();
   const [error, setError] = useState('');
   useEffect(() => {
-    request<Workspace>('workspace')
-      .then(setData)
-      .catch((e) => setError(e.message));
+    let active = true;
+    async function init() {
+      const real = await send<Workspace>('', 'workspace');
+      const id = sessionStorage.getItem(sampleKey);
+      if (id) {
+        try {
+          const restored = await readDemo(id);
+          if (active) setDemo(restored);
+        } catch {
+          if (active) {
+            sessionStorage.removeItem(sampleKey);
+            setError('示例未能恢复，已返回原工作区。');
+          }
+        }
+      }
+      if (active) setData(real);
+    }
+    init().catch((e) => {
+      if (active) setError(e.message);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
-  return data ? (
-    <Desk initial={data} />
-  ) : (
-    <p className="service-state">
-      {error ? '批次服务未连接，请使用 Docker 8501 入口。下方示例可独立使用。' : '正在读取批次…'}
-    </p>
+  if (!data)
+    return (
+      <p className="service-state">
+        {error ? '批次服务未连接，请使用 Docker 8501 入口。下方示例可独立使用。' : '正在读取批次…'}
+      </p>
+    );
+  async function switchDemo(exit = false) {
+    setError('');
+    if (exit) {
+      try {
+        if (demo) await send(demo.id, 'sample/exit', demo.workspace.token, {});
+      } catch {
+        setError('已返回原工作区。未连接的示例会自动过期。');
+      }
+      sessionStorage.removeItem(sampleKey);
+      setDemo(undefined);
+      return;
+    }
+    const { id } = await send<{ id: string }>(
+      demo?.id ?? '',
+      'sample',
+      demo?.workspace.token ?? data!.token,
+      {},
+    );
+    const next = await readDemo(id);
+    sessionStorage.setItem(sampleKey, id);
+    setDemo(next);
+  }
+  return (
+    <>
+      {error && (
+        <p className="notice" role="status">
+          {error}
+        </p>
+      )}
+      <Desk initial={data} inactive={!!demo} switchDemo={switchDemo} />
+      {demo && <Desk key={demo.id} initial={demo.workspace} demo={demo} switchDemo={switchDemo} />}
+    </>
   );
 }
 
-function Desk({ initial }: { initial: Workspace }) {
+function Desk({
+  initial,
+  inactive,
+  demo,
+  switchDemo,
+}: {
+  initial: Workspace;
+  inactive?: boolean;
+  demo?: Demo;
+  switchDemo: (exit?: boolean) => Promise<void>;
+}) {
+  function request<T>(path: string, token = '', data?: object) {
+    return send<T>(demo?.id ?? '', path, token, data);
+  }
   const [tab, open] = useState('发运批次');
   const [masters, setMasters] = useState(initial.masters);
   const [history, setHistory] = useState(initial.history);
-  const [batch, setBatch] = useState<Batch>(() => fresh(masters.version));
-  const [locked, lock] = useState(false);
+  const [batch, setBatch] = useState<Batch>(() => demo?.batch ?? fresh(masters.version));
+  const [locked, lock] = useState(!!demo?.batch.confirmed);
   const [dirty, mark] = useState(false);
   const [changed, edit] = useState(false);
   const [busy, wait] = useState(false);
@@ -198,6 +280,7 @@ function Desk({ initial }: { initial: Workspace }) {
   const numbers = batch.lines
     .map((_, i) => i)
     .filter((i) => !issueOnly || unresolved(batch.lines[i]) || i === index);
+  if (inactive) return null;
   return (
     <fieldset className="operations" disabled={busy}>
       <div className="tabs">
@@ -214,10 +297,94 @@ function Desk({ initial }: { initial: Workspace }) {
             {t === '历史版本' ? ' · ' + history.length : ''}
           </button>
         ))}
+        {!demo && (
+          <button className="plain load-demo" onClick={() => run(() => switchDemo())}>
+            载入示例
+          </button>
+        )}
         <button className="primary" disabled={changed} onClick={newBatch}>
           ＋ 新建批次
         </button>
       </div>
+      {demo && (
+        <div className="demo-banner">
+          <div>
+            <strong>示例模式</strong>
+            <span>临时数据与正式工作区隔离。重新载入或退出将清除示例修改。</span>
+          </div>
+          <div className="tools">
+            <button className="plain" onClick={() => run(() => switchDemo())}>
+              重新载入示例
+            </button>
+            <button className="plain" onClick={() => run(() => switchDemo(true))}>
+              退出示例
+            </button>
+          </div>
+          <div className="tools">
+            {demo.workspace.history.slice(-4).map((v) => (
+              <button
+                className={batch.id === v.id ? 'primary' : 'plain'}
+                aria-pressed={batch.id === v.id}
+                disabled={changed}
+                key={v.id}
+                onClick={() =>
+                  run(async () => {
+                    if (dirty && !window.confirm('放弃未保存的明细并切换示例？')) return;
+                    const next = await request<Batch>('batches/' + v.id);
+                    replaceBatch(next, !!next.confirmed);
+                    if (!next.confirmed && next.catalog_version !== masters.version) {
+                      setBatch({
+                        ...next,
+                        lines: next.lines.map((r) => ({ ...r, 核对: '' })),
+                        groups: [],
+                      });
+                      mark(true);
+                    }
+                  })
+                }
+              >
+                {v.name}
+              </button>
+            ))}
+          </div>
+          {tab === '发运批次' && batch.confirmed && (
+            <button
+              className="plain"
+              disabled={changed}
+              onClick={() => {
+                replaceBatch(
+                  {
+                    ...fresh(masters.version),
+                    name: batch.name + ' · 副本',
+                    sources: batch.sources,
+                    lines: batch.lines.map((r) => ({
+                      ...r,
+                      核对: batch.catalog_version === masters.version ? r.核对 : '',
+                    })),
+                  },
+                  false,
+                );
+                mark(true);
+              }}
+            >
+              复制为可编辑草稿
+            </button>
+          )}
+          {tab === '发运批次' && batch.confirmed && (
+            <button
+              className="primary"
+              onClick={(e) =>
+                e.currentTarget
+                  .closest('fieldset')
+                  ?.querySelector('.truck-plan')
+                  ?.scrollIntoView({ block: 'start' })
+              }
+            >
+              前往冷链车试算
+            </button>
+          )}
+        </div>
+      )}
       {busy && <p role="status">正在处理，请稍候…</p>}
       {message && (
         <p role="status" className="notice">
@@ -340,7 +507,7 @@ function Desk({ initial }: { initial: Workspace }) {
                   <div className="editor">
                     <div className="source">
                       {line.ref ? (
-                        <a href={api + 'sources/' + line.ref.split(':')[0]} download>
+                        <a href={endpoint('sources/' + line.ref.split(':')[0], demo?.id)} download>
                           {line.文件}
                         </a>
                       ) : (

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sqlite3
 from collections.abc import Iterator
@@ -61,6 +62,16 @@ def source(db: sqlite3.Connection, key: str) -> sqlite3.Row:
     if row is None:
         raise HTTPException(404, "找不到原文件")
     return row
+
+
+def record_file(db: sqlite3.Connection, name: str, data: bytes, rows: list[Row]) -> dict:
+    sid = hashlib.sha256(data).hexdigest()
+    db.execute("INSERT OR IGNORE INTO sources VALUES(?,?,?,?)", (sid, name, data, encode(rows)))
+    record = source(db, sid)
+    return dict(
+        id=sid,
+        lines=[{**row, "ref": f"{sid}:{i}", "文件": record["name"]} for i, row in enumerate(rows)],
+    )
 
 
 def latest(db: sqlite3.Connection, key: str, revision: int | None = None) -> dict:

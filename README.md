@@ -1,6 +1,6 @@
 # ALDS · 物流智能决策工作台
 
-[统一首页](http://127.0.0.1:8501/)提供两个入口。[临床工作台](http://127.0.0.1:8501/clinical/)支持订单导入、温区装箱、多供应商比价、人工调整、校验和导出。[商业化工作台](http://127.0.0.1:8501/commercial/)支持[主数据、订单复核和发运批次](docs/migration/p5-commercial.md)。确认批次后可[生成冷链车方案](docs/migration/p6-trucks.md)，查看逐车费用和实际装车图。[3D 装车示例](docs/migration/p4-packing.md)仍可独立使用。
+[统一首页](http://127.0.0.1:8501/)提供两个入口。[临床工作台](http://127.0.0.1:8501/clinical/)支持订单导入、温区装箱、多供应商比价、人工调整、校验和导出。[商业化工作台](http://127.0.0.1:8501/commercial/)支持[主数据、订单复核和发运批次](docs/migration/p5-commercial.md)。可直接点击[载入示例](docs/migration/p6-trucks.md#一键载入示例)体验四种场景。确认批次后可[生成冷链车方案](docs/migration/p6-trucks.md)，查看逐车费用和实际装车图。[3D 装车示例](docs/migration/p4-packing.md)仍可独立使用。
 
 仓库开发和测试使用合成订单与模拟报价。查看[临床产品总览](docs/product-guide.md)、[商业化规则](docs/business-rules/commercial-planning.md)与[双工作台架构](docs/architecture/dual-workbench.md)。
 

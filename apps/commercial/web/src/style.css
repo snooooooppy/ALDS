@@ -640,3 +640,51 @@ figure li:not(:last-child)::after {
 .vehicle .truck {
   margin-top: 16px;
 }
+.operations .tabs .load-demo {
+  margin-left: auto;
+  color: #006ba6;
+  font-weight: 600;
+}
+.operations .tabs .load-demo + .primary {
+  margin-left: 0;
+}
+.demo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  margin-bottom: 18px;
+  background: #edf7ff;
+  border: 1px solid #b9dbf3;
+  border-radius: 12px;
+  color: #28516f;
+  line-height: 1.65;
+}
+.demo-banner > div:first-child {
+  flex: 1;
+  min-width: 200px;
+}
+.demo-banner strong {
+  color: #005f94;
+  margin-right: 10px;
+}
+.demo-banner .tools {
+  gap: 8px;
+}
+.demo-banner .tools:nth-child(3) {
+  width: 100%;
+  padding-top: 12px;
+  border-top: 1px solid #c9dff0;
+}
+.demo-banner .plain {
+  background: white;
+  border: 1px solid #c1d9e9;
+}
+.demo-banner button {
+  max-width: 100%;
+  white-space: normal;
+}
+.truck-plan {
+  scroll-margin-top: 80px;
+}

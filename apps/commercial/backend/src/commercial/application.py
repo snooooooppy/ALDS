@@ -1,7 +1,6 @@
 """Independent commercial workbench. Only this service opens the commercial volume."""
 
 import hashlib
-import json
 import os
 import secrets
 from collections.abc import Awaitable, Callable
@@ -12,10 +11,11 @@ from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .batches import Draft, Masters, database, encode, latest, masters, save, source
+from .batches import Draft, Masters, database, encode, latest, masters, record_file, save, source
 from .catalog import COLUMNS, ORDER, normalize, require
 from .intake import decode, template
 from .planning import Options, plan
+from .samples import Samples
 
 
 def create_app(directory: Path | None = None) -> FastAPI:
@@ -30,15 +30,26 @@ def create_app(directory: Path | None = None) -> FastAPI:
     app = FastAPI(title="ALDS 商业化物流", openapi_url=None if server else "/openapi.json")
     token = secrets.token_urlsafe(32)
 
+    samples = Samples()
+
     @app.middleware("http")
     async def guard(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
+        key = request.query_params.get("sample_id")
+        try:
+            sample = samples.lookup(key)
+        except HTTPException as exc:
+            return JSONResponse({"detail": exc.detail}, exc.status_code)
+        request.state.path = sample.path if sample else path
+        request.state.token = hashlib.sha256((token + key).encode()).hexdigest() if key else token
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             origin = request.headers.get("origin")
             if (
                 origin and origin != f"http://{request.headers.get('host')}"
-            ) or not secrets.compare_digest(request.headers.get("X-Commercial-Token", ""), token):
+            ) or not secrets.compare_digest(
+                request.headers.get("X-Commercial-Token", ""), request.state.token
+            ):
                 return JSONResponse({"detail": "请刷新工作台后重试"}, 403)
         response = await call_next(request)
         if request.url.path.startswith("/api/"):
@@ -49,9 +60,18 @@ def create_app(directory: Path | None = None) -> FastAPI:
     def health() -> dict[str, str]:
         return {"status": "ok", "service": "commercial"}
 
+    @app.post("/api/v1/sample")
+    def load_sample(sample_id: str | None = None) -> dict:
+        return dict(id=samples.create(sample_id))
+
+    @app.post("/api/v1/sample/exit")
+    def exit_sample(sample_id: str) -> dict:
+        samples.discard(sample_id)
+        return {"ok": True}
+
     @app.get("/api/v1/workspace")
-    def workspace() -> dict:
-        with database(path) as db:
+    def workspace(request: Request) -> dict:
+        with database(request.state.path) as db:
             batches = [
                 dict(r)
                 for r in db.execute(
@@ -60,13 +80,17 @@ def create_app(directory: Path | None = None) -> FastAPI:
                 )
             ]
             return dict(
-                token=token, columns=COLUMNS, fields=ORDER, masters=masters(db), history=batches
+                token=request.state.token,
+                columns=COLUMNS,
+                fields=ORDER,
+                masters=masters(db),
+                history=batches,
             )
 
     @app.put("/api/v1/masters")
-    def update(value: Masters) -> Masters:
+    def update(request: Request, value: Masters) -> Masters:
         tables = normalize(value.tables)
-        with database(path, True) as db:
+        with database(request.state.path, True) as db:
             if value.version != masters(db).version:
                 raise HTTPException(409, "主数据已更新，请刷新")
             db.execute("INSERT INTO catalog(data) VALUES(?)", (encode(tables),))
@@ -81,28 +105,17 @@ def create_app(directory: Path | None = None) -> FastAPI:
         )
 
     @app.post("/api/v1/sources")
-    def upload(file: UploadFile) -> dict:
+    def upload(request: Request, file: UploadFile) -> dict:
         data = file.file.read(12 * 1024**2 + 1)
         require(0 < len(data) <= 12 * 1024**2, "请选择 12 MB 以内的非空文件")
         name = Path(file.filename or "").name
-        sid = hashlib.sha256(data).hexdigest()
         rows = decode(name, data)
-        with database(path, True) as db:
-            db.execute(
-                "INSERT OR IGNORE INTO sources VALUES(?,?,?,?)", (sid, name, data, encode(rows))
-            )
-            record = source(db, sid)
-            return dict(
-                id=sid,
-                lines=[
-                    {**row, "ref": f"{sid}:{i}", "文件": record["name"]}
-                    for i, row in enumerate(json.loads(record["raw"]))
-                ],
-            )
+        with database(request.state.path, True) as db:
+            return record_file(db, name, data, rows)
 
     @app.get("/api/v1/sources/{sid}")
-    def original(sid: str) -> Response:
-        with database(path) as db:
+    def original(request: Request, sid: str) -> Response:
+        with database(request.state.path) as db:
             record = source(db, sid)
             return Response(
                 record["data"],
@@ -114,18 +127,20 @@ def create_app(directory: Path | None = None) -> FastAPI:
             )
 
     @app.post("/api/v1/batches")
-    def persist(draft: Draft, key: str | None = None, confirm: bool = False) -> dict:
-        with database(path, True) as db:
+    def persist(
+        request: Request, draft: Draft, key: str | None = None, confirm: bool = False
+    ) -> dict:
+        with database(request.state.path, True) as db:
             return save(db, draft, key, confirm)
 
     @app.get("/api/v1/batches/{key}")
-    def reopen(key: str, revision: int | None = None) -> dict:
-        with database(path) as db:
+    def reopen(request: Request, key: str, revision: int | None = None) -> dict:
+        with database(request.state.path) as db:
             return latest(db, key, revision)
 
     @app.post("/api/v1/batches/{key}/trucks")
-    def trucks(key: str, options: Options) -> dict:
-        with database(path) as db:
+    def trucks(request: Request, key: str, options: Options) -> dict:
+        with database(request.state.path) as db:
             batch = latest(db, key)
         return plan(batch, options)
 

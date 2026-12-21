@@ -38,3 +38,33 @@ test('商业化按原单核对外箱，锁定后重开并保留主数据快照',
   await page.getByRole('button', { name: '查看主数据快照', exact: false }).click();
   await expect(page.getByLabel('物料编码 第1行')).toBeDisabled();
 });
+
+test('商业化示例可试算、重置、退出并恢复原来的未保存批次', async ({ page }) => {
+  await page.goto('/commercial/');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const name = page.getByLabel('批次名称');
+  await name.fill('未提交的批次');
+  await button('载入示例').click();
+  await expect(name).toHaveValue('跨市拼车 · 三点八托');
+  await button('前往冷链车试算').click();
+  await button('生成冷链车方案').click();
+  await expect(page.getByText('当前可行方案 · ¥ 1160.00')).toBeVisible();
+  await expect(page.getByText(/1 车 · 8 托 · 64 箱/)).toBeVisible();
+  await button('四点分车 · 随车保温').click();
+  await button('生成冷链车方案').click();
+  await expect(page.getByText(/2 车 · 4 托/)).toBeVisible();
+  await button('整单超限 · 13 托拆单审批').click();
+  await button('生成冷链车方案').click();
+  await button('批准以上拆单并试算').click();
+  await expect(page.getByText(/2 车 · 13 托/)).toBeVisible();
+  await button('复制为可编辑草稿').click();
+  await name.fill('测试副本');
+  await button('保存草稿并校验').click();
+  await expect(page.getByText(/草稿校验通过/)).toBeVisible();
+  await button('重新载入示例').click();
+  await expect(name).toHaveValue('跨市拼车 · 三点八托');
+  await button('外箱复核 · 待确认').click();
+  await expect(button('确认并锁定批次')).toBeDisabled();
+  await button('退出示例').click();
+  await expect(name).toHaveValue('未提交的批次');
+});
