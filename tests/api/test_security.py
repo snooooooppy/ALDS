@@ -43,6 +43,23 @@ def test_non_loopback_host_rejected(tmp_path: Path) -> None:
         assert response.json()["code"] == "INVALID_HOST"
 
 
+def test_office_ip_is_explicit_and_still_checks_origin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = "http://192.0.2.10:8501"
+    monkeypatch.setenv("ALDS_SERVER_IP", "192.0.2.10")
+    with TestClient(create_app(_settings(tmp_path)), base_url=url) as client:
+        assert client.get("/api/v1/health", headers={"Host": "192.0.2.11"}).status_code == 400
+        token = client.get("/api/v1/session").json()["token"]
+        for origin, status in [(url, 200), ("http://192.0.2.11:8501", 403)]:
+            response = client.put(
+                "/api/v1/preferences",
+                json={"hidden_order_columns": []},
+                headers={"X-ALDS-Token": token, "Origin": origin},
+            )
+            assert response.status_code == status
+
+
 def test_cross_origin_write_rejected(tmp_path: Path) -> None:
     with TestClient(create_app(_settings(tmp_path)), base_url="http://127.0.0.1") as client:
         token = client.get("/api/v1/session").json()["token"]

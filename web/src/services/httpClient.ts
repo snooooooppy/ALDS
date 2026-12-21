@@ -1,6 +1,6 @@
 import { ApiError, parseErrorPayload, toApiError } from '@/services/apiError';
 
-export const API_PREFIX = '/api/v1';
+export const API_PREFIX = import.meta.env.BASE_URL + 'api/v1';
 export const DEFAULT_TIMEOUT_MS = 15_000;
 export const LONG_TIMEOUT_MS = 120_000;
 

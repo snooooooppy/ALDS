@@ -19,6 +19,7 @@ class Settings:
     port: int
     log_level: str
     paths: RuntimePaths
+    commercial_port: int = 8501
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -42,9 +43,11 @@ class Settings:
             data_path = (env_dir / Path(file_data_dir).expanduser()).resolve()
         else:
             data_path = None
+        commercial_port = setting("ALDS_COMMERCIAL_PORT", "8501")
         return cls(
             host=setting("ALDS_HOST", DEFAULT_HOST),
             port=int(setting("ALDS_PORT", str(DEFAULT_PORT))),
             log_level=setting("ALDS_LOG_LEVEL", "INFO").upper(),
             paths=RuntimePaths.resolve(data_path),
+            commercial_port=int(commercial_port) if commercial_port.isdecimal() else 0,
         )

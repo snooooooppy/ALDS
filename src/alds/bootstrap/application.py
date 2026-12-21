@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 
@@ -22,6 +22,7 @@ from alds.api.exception_handlers import register_exception_handlers
 from alds.api.router import router as api_router
 from alds.application.initial_data import load_initial_master_data
 from alds.application.preferences import PreferencesService
+from alds.bootstrap.commercial import CommercialService
 from alds.bootstrap.workspace import Workspaces
 from alds.config.constants import API_PREFIX, APP_DISPLAY_NAME
 from alds.config.runtime_paths import resource_root
@@ -41,6 +42,20 @@ def _error(code: str, message: str, status_code: int) -> JSONResponse:
 
 
 def _mount_web(app: FastAPI) -> None:
+    @app.api_route("/commercial/", methods=["GET", "HEAD"], include_in_schema=False)
+    def commercial_entry(request: Request) -> Response:
+        service: CommercialService | None = app.state.commercial
+        headers = {"Cache-Control": "no-store"}
+        if service is None or not service.ready():
+            return PlainTextResponse(
+                "商业化服务暂不可用，请返回首页稍后重试。", status_code=503, headers=headers
+            )
+        if request.method == "HEAD":
+            return Response(status_code=204, headers=headers)
+        return RedirectResponse(
+            f"http://127.0.0.1:{service.port}/", status_code=302, headers=headers
+        )
+
     web_dist = resource_root() / "web" / "dist"
     index = web_dist / "index.html"
     if not index.is_file():
@@ -60,8 +75,15 @@ def _mount_web(app: FastAPI) -> None:
         return FileResponse(index)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    start_commercial: Callable[[Settings], CommercialService | None] | None = None,
+) -> FastAPI:
     app_settings = settings or Settings.from_env()
+    allowed_hosts = _ALLOWED_HOSTS.copy()
+    if public_ip := os.getenv("ALDS_SERVER_IP"):
+        allowed_hosts.add(public_ip)
     app_settings.paths.ensure()
     configure_logging(app_settings.paths.log_dir, app_settings.log_level)
 
@@ -73,9 +95,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        yield
-        _app.state.workspaces.close()
-        database.close()
+        commercial = start_commercial(app_settings) if start_commercial else None
+        _app.state.commercial = commercial
+        try:
+            yield
+        finally:
+            _app.state.workspaces.close()
+            database.close()
+            if commercial is not None:
+                commercial.stop()
 
     production = bool(getattr(sys, "frozen", False)) or os.getenv("ALDS_PRODUCTION") == "1"
     app = FastAPI(
@@ -87,6 +115,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=None if production else "/openapi.json",
     )
     app.state.settings = app_settings
+    app.state.commercial = None
     app.state.database = database
     app.state.workspaces = Workspaces(dataset_repository)
     app.state.session_token = secrets.token_urlsafe(32)
@@ -102,8 +131,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request.state.workspace = request.app.state.workspaces.current
         host_header = request.headers.get("host", "")
         host = host_header.split(":", 1)[0].lower()
-        if host not in _ALLOWED_HOSTS:
-            return _error("INVALID_HOST", "仅允许通过本机回环地址访问", 400)
+        if host not in allowed_hosts:
+            return _error("INVALID_HOST", "请求主机不在允许范围内", 400)
 
         request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
         request.state.request_id = request_id

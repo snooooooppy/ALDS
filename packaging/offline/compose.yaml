@@ -1,0 +1,61 @@
+name: alds-intranet
+x-app: &app
+  platform: linux/amd64
+  restart: unless-stopped
+  pull_policy: never
+  logging:
+    driver: local
+  networks: [backend]
+
+services:
+  gateway:
+    <<: *app
+    image: alds-gateway:offline-ip-v1
+    networks: [frontend, backend]
+    environment:
+      ALDS_SERVER_IP: "${ALDS_SERVER_IP:?Run deploy.sh with the server IPv4 address}"
+    ports:
+      - "${ALDS_SERVER_IP}:8501:8080"
+    healthcheck:
+      test: ["CMD-SHELL", 'wget --header="Host: ${ALDS_SERVER_IP}" -qO /dev/null http://127.0.0.1:8080/' ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+  clinical:
+    <<: *app
+    image: alds-clinical:offline-ip-v1
+    environment:
+      ALDS_SERVER_IP: "${ALDS_SERVER_IP}"
+      ALDS_PRODUCTION: "1"
+      ALDS_DATA_DIR: /var/lib/alds
+    command: ["python", "-m", "uvicorn", "alds.bootstrap.application:create_app", "--factory", "--host", "0.0.0.0", "--port", "18765"]
+    volumes:
+      - clinical-data:/var/lib/alds
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:18765/api/v1/health',timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+  commercial:
+    <<: *app
+    image: alds-commercial:offline-ip-v1
+    command: ["python", "-m", "streamlit", "run", "src/transport_optimizer/web_app.py", "--global.developmentMode=false", "--server.address=0.0.0.0", "--server.port=8501", "--server.baseUrlPath=commercial", "--server.headless=true", "--browser.gatherUsageStats=false"]
+    volumes:
+      - type: bind
+        source: ./config/user_config.json
+        target: /app/user_config.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./input_tables:/app/input_tables:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8501/commercial/_stcore/health',timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+networks:
+  frontend: {}
+  backend:
+    internal: true
+volumes:
+  clinical-data:

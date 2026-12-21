@@ -3,10 +3,20 @@ services:
     image: alds:local
     build: .
     restart: unless-stopped
+    environment:
+      ALDS_COMMERCIAL_MODE: compose
+      ALDS_COMMERCIAL_PORT: "${ALDS_COMMERCIAL_PORT:-8501}"
     ports:
       - "127.0.0.1:${ALDS_PORT:-18765}:18765"
     volumes:
       - alds-data:/var/lib/alds
+
+  commercial:
+    image: alds-commercial:local
+    build: ./commercial-logistics
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ALDS_COMMERCIAL_PORT:-8501}:8501"
 
 volumes:
   alds-data:

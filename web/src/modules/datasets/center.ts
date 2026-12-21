@@ -114,7 +114,7 @@ export function volume(r: Row, tab: Tab) {
   return liters > 0 ? liters.toLocaleString('en-US', { maximumFractionDigits: 12 }) : '—';
 }
 export function blank(tab: Tab, r: Row = {}): Row {
-  const row: Row = { ...r, id: crypto.randomUUID() };
+  const row: Row = { ...r, id: crypto.getRandomValues(new Uint32Array(4)).join('-') };
   if (tab === 'zones') row.enabled = '1';
   return row;
 }

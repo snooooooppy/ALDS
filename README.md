@@ -6,12 +6,17 @@
 
 查看 [ALDS 产品功能总览](docs/product-guide.md)，或下载 [PDF 版](docs/ALDS-product-guide.pdf)。
 
+Ubuntu 24.04 x86_64 服务器请参阅[内网离线部署](packaging/offline/README.md)。办公电脑直接访问 `http://服务器IP:8501/`。离线包包含本机四个测试账号的明文配置，仅限受控内网。在装有 Docker、uv 和 npm 且能联网的构建机上可用 `bash packaging/offline/build.sh` 重新打包。
+
+本地源码和 Docker Compose 都可一次启动两个应用。打开 [智能物流门户](http://127.0.0.1:18765/)，点击「商业化物流智能助手」进入原 Streamlit 登录页。浏览器后退即可返回门户。商业化服务就绪后入口自动启用，等待期间可使用临床工作台。
+
 ## 目录
 
 | 路径 | 说明 |
 |---|---|
 | `src/alds/` | 后端：`domain`（纯算法）、`application`（用例）、`adapters`（Packvium、表格、SQLite）、`api`（FastAPI）、`bootstrap`（启动/装配）、`ops`（备份） |
 | `web/` | React 19 + TypeScript + Vite 前端 |
+| `commercial-logistics/` | 独立运行的商业化物流智能助手（Streamlit） |
 | `tests/` | pytest 覆盖装箱、业务规则、契约、数据导入、模拟/调整/导出、安全 |
 | `docs/` | 架构、业务规则、数据契约、迁移与交付文档 |
 | `packaging/windows/` | PyInstaller 免安装打包与 Windows CI |
@@ -24,14 +29,14 @@
 docker compose up -d --build --wait
 ```
 
-打开 [ALDS 工作台](http://127.0.0.1:18765/)。端口占用时，在根目录 `.env` 中设置 `ALDS_PORT=18766` 后重新执行，访问对应端口。若 Docker 缺少 Buildx 且支持传统构建器，可改用以下命令。
+在运行 Docker 的电脑上打开门户。默认端口为 `ALDS_PORT=18765` 和 `ALDS_COMMERCIAL_PORT=8501`。如有冲突，在仓库根目录的 `.env` 中修改对应端口，再运行启动命令。若 Docker 缺少 Buildx 且支持传统构建器，可改用以下命令。
 
 ```bash
-DOCKER_BUILDKIT=0 docker build -t alds:local .
-docker compose up -d --no-build --wait
+DOCKER_BUILDKIT=0 docker compose up -d --build --wait
 ```
 
-- 容器内由一个进程托管前端和 API，宿主机只绑定 `127.0.0.1`。应用无账号鉴权，请勿直接暴露到公网。
+- `alds` 容器托管门户、临床前端和 API，`commercial` 容器运行商业化应用。两者只绑定宿主机的 `127.0.0.1`。临床应用无账号鉴权，请勿直接暴露到公网。
+- 如商业化容器启动失败，可用 `docker compose logs --tail 100 commercial` 排查，单独启动临床服务可用 `docker compose up -d --build --wait alds`。
 - 命名卷 `alds-data` 挂载到 `/var/lib/alds`，保存数据库、备份和日志。首次启动从内置的业务模板快照初始化主数据，开发数据库与容器数据相互独立。
 - 更新前先导出需要保留的订单与模拟结果，重启会清空本次会话。重新执行构建启动命令即可更新。容器配置了自动重启，需停服时使用 `docker compose down`，不要加 `-v`，以免删除数据卷。
 
@@ -44,23 +49,25 @@ docker compose cp alds:/var/lib/alds/backups ./alds-backups
 
 ## 快速开始（开发）
 
+首次使用先准备前端。更新前端后需重新构建 `web/dist`。
+
 ```bash
 uv sync --extra dev
-uv run alds                      # 启动本机工作台，默认 127.0.0.1:18765
+(cd web && npm ci && npm run build)
+uv run alds
 ```
 
-前端开发：
+日常在仓库根目录运行 `uv run alds` 即可。启动器在独立的 uv 环境中运行商业化项目，首次准备依赖需要联网。按 Ctrl+C 或点击「调度员 → 退出应用」会一并关闭本次启动的商业化服务。若商业化端口被占用，修改 `ALDS_COMMERCIAL_PORT` 后重启。Windows 免安装包仍只包含临床工作台。
+
+商业化登录使用 `commercial-logistics/user_config.json`。本机的 `compose.override.yaml` 将该文件只读挂载到商业化容器的 `/app/user_config.json`，通过默认的 `docker compose up` 命令自动加载。两个文件均不纳入 Git，新克隆的仓库不包含本机测试账号。
+
+仓库未附带 `commercial-logistics/input_tables/detailer_config.yaml` 等默认输入文件，执行运输优化前需另行准备路线配置和模拟数据。
+
+需要前端热更新时，在另一个终端运行以下命令。
 
 ```bash
 cd web
-npm ci
-npm run dev                      # 5173，/api 代理到 18765
-```
-
-生产构建（由 FastAPI 同源托管 `web/dist`）：
-
-```bash
-cd web && npm run build
+npm run dev                      # 5173，/api 和 /commercial/ 代理到 ALDS
 ```
 
 本地开发将根目录 `.env.example` 复制为 `.env` 即可。从仓库任意子目录启动都会读取**根目录的 `.env`**（当前目录另有 `.env` 时优先使用当前目录）；打包版读取可执行文件旁的 `.env`。`.env` 中的相对 `ALDS_DATA_DIR` 按 `.env` 所在目录解析；系统环境变量中的相对路径按当前目录解析。命令行参数优先于系统环境变量，系统环境变量优先于文件配置。Vite 使用根目录的 `ALDS_PORT`，如端口被占用，请为前后端指定同一可用端口并重启。

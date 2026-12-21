@@ -72,9 +72,9 @@
   align-items: center;
   border-radius: 24px;
   overflow: hidden;
+  text-decoration: none;
 }
 .clinical-entry {
-  text-decoration: none;
   color: var(--ink);
   grid-template-columns: 1fr 1fr;
   min-height: clamp(380px, 56dvh, 552px);
@@ -193,6 +193,16 @@
 }
 .commercial-entry .anticon {
   font-size: 17px;
+}
+.commercial-entry[href] h2 {
+  color: var(--ink);
+}
+.commercial-entry[href] span {
+  color: var(--accent);
+  font-weight: 600;
+}
+.commercial-entry[href]:is(:hover, :focus-visible) {
+  border-color: var(--accent);
 }
 
 @keyframes hub-in {

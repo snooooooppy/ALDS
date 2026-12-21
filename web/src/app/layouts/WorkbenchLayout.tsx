@@ -38,7 +38,8 @@ export function WorkbenchLayout() {
   const { pathname } = useLocation();
   const navigation = useNavigation();
   const changingPage = navigation.location && navigation.location.pathname !== pathname;
-  const portal = pathname === '/';
+  const gateway = import.meta.env.BASE_URL === '/clinical/';
+  const portal = pathname === '/' && (!gateway || window.location.pathname === '/');
   const operator = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     function dismiss(event: PointerEvent) {
@@ -84,47 +85,51 @@ export function WorkbenchLayout() {
                   示例模式
                 </NavLink>
               )}
-              <NavLink className="hub-return" to="/" title="返回应用门户" aria-label="返回应用门户">
+              <a className="hub-return" href="/" title="返回应用门户" aria-label="返回应用门户">
                 <AppstoreOutlined aria-hidden />
                 <span>应用门户</span>
-              </NavLink>
+              </a>
             </>
           )}
           <ReleaseNotes />
-          <details
-            className="operator"
-            ref={operator}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                e.currentTarget.open = false;
-                e.currentTarget.querySelector('summary')?.focus();
-              }
-            }}
-          >
-            <summary>
-              <span>调度员：</span>
-              {import.meta.env.VITE_OPERATOR || '测试001'}
-            </summary>
-            <div className="operator-menu">
-              <NavLink
-                to="/master-data"
-                onClick={() => {
-                  if (operator.current) operator.current.open = false;
-                }}
-              >
-                主数据维护
-              </NavLink>
-              <button
-                disabled={busy}
-                onClick={() => {
-                  if (operator.current) operator.current.open = false;
-                  void shutdown();
-                }}
-              >
-                退出应用
-              </button>
-            </div>
-          </details>
+          {(!gateway || !portal) && (
+            <details
+              className="operator"
+              ref={operator}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.currentTarget.open = false;
+                  e.currentTarget.querySelector('summary')?.focus();
+                }
+              }}
+            >
+              <summary>
+                <span>调度员：</span>
+                {import.meta.env.VITE_OPERATOR || '测试001'}
+              </summary>
+              <div className="operator-menu">
+                <NavLink
+                  to="/master-data"
+                  onClick={() => {
+                    if (operator.current) operator.current.open = false;
+                  }}
+                >
+                  主数据维护
+                </NavLink>
+                {!gateway && (
+                  <button
+                    disabled={busy}
+                    onClick={() => {
+                      if (operator.current) operator.current.open = false;
+                      void shutdown();
+                    }}
+                  >
+                    退出应用
+                  </button>
+                )}
+              </div>
+            </details>
+          )}
         </div>
       </header>
       {(busy || changingPage) && (

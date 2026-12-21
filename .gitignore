@@ -27,6 +27,8 @@ dist/
 .venv/
 .env
 /alds-backups/
+/commercial-logistics/user_config.json
+/compose.override.yaml
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
