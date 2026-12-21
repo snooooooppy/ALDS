@@ -5,7 +5,7 @@ from unittest.mock import patch
 from packvium import Container, Dimensions, Item, Placement, Point, Rotation
 from packvium.packing_sequence import replay_loading_order
 
-from alds.adapters.solvers.packvium_loading import verifies_top_loading
+from alds_packing.packvium_loading import verifies_top_loading
 
 
 def _boxes(sap: str, *points: tuple[int, int, int]) -> list[Placement]:
@@ -30,7 +30,7 @@ def test_native_replay_uses_actual_step_order_and_top_opening() -> None:
     carton = Container.create("box", Dimensions.mm(2, 2, 2))
     placements = _boxes("A", (1, 0, 1), (0, 1, 0), (1, 0, 0), (0, 0, 0))
     with patch(
-        "alds.adapters.solvers.packvium_loading.replay_loading_order", wraps=replay_loading_order
+        "alds_packing.packvium_loading.replay_loading_order", wraps=replay_loading_order
     ) as replay:
         assert verifies_top_loading(placements, carton)
     replay.assert_called_once_with(
@@ -55,7 +55,7 @@ def test_loading_rejects_bad_geometry_and_stack_rules() -> None:
 def test_large_vertical_grid_has_no_quadratic_replay_or_gaps() -> None:
     carton = Container.create("box", Dimensions.mm(1, 1, 5000))
     stack = _boxes("A", *((0, 0, i) for i in range(5000)))
-    with patch("alds.adapters.solvers.packvium_loading.replay_loading_order") as replay:
+    with patch("alds_packing.packvium_loading.replay_loading_order") as replay:
         assert verifies_top_loading(stack[::-1], carton)
         assert not verifies_top_loading(stack[1:], carton)
     replay.assert_not_called()
@@ -65,7 +65,7 @@ def test_medium_stack_retains_native_geometry_and_rejects_missing_base() -> None
     carton = Container.create("box", Dimensions.mm(1, 1, 200))
     stack = _boxes("A", *((0, 0, i) for i in range(200)))
     with patch(
-        "alds.adapters.solvers.packvium_loading.replay_loading_order", wraps=replay_loading_order
+        "alds_packing.packvium_loading.replay_loading_order", wraps=replay_loading_order
     ) as replay:
         assert verifies_top_loading(stack, carton)
         replay.assert_called_once()

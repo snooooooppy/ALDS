@@ -8,7 +8,7 @@ from packvium import EffortBudget, Packer, SolverProfile
 from packvium.extensions import OBJECTIVE_SCORERS
 
 from alds.adapters.solvers.packvium_adapter import pack_containers
-from alds.domain.packing3d.geometry import Row
+from alds_packing.geometry import Row
 
 
 def _box(name: str, length: int, price: int, quantity: int = 5) -> Row:

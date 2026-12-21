@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 
-from alds.domain.packing3d.geometry import Row, Size
+from alds_packing.geometry import Row, Size
 
 
 def lateral_metrics(box: Size, rows: list[Row]) -> Row:

@@ -5,8 +5,8 @@ import pytest
 
 from alds.adapters.solvers.packvium_adapter import ENGINE, pack_variants
 from alds.application.packing_service import solve
-from alds.domain.packing3d.geometry import Row, validate
 from alds.domain.packing3d.layouts import preview_layouts
+from alds_packing.geometry import Row, validate
 
 
 @pytest.mark.parametrize(
@@ -346,7 +346,7 @@ def test_large_grid_and_prohibited_stacking() -> None:
 
 
 def test_maximum_weight_above_checks_entire_support_chain() -> None:
-    from alds.domain.packing3d.geometry import load_ok
+    from alds_packing.geometry import load_ok
 
     rows = [dict(type=0, supports=[]), dict(type=1, supports=[0]), dict(type=2, supports=[1])]
     assert not load_ok(rows, [{"max_above_g": 19}, {}, {}], [10, 10, 10])

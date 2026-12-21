@@ -6,7 +6,9 @@ from math import hypot, prod
 from time import monotonic
 from typing import Protocol
 
-from alds.domain.packing3d.geometry import (
+from alds.domain.packing3d.layers import DEFAULT_ROTATIONS, groups, regions
+from alds.domain.packing3d.stability import lateral_metrics, search_depth, stability_rank
+from alds_packing.geometry import (
     Row,
     Size,
     load_ok,
@@ -16,8 +18,6 @@ from alds.domain.packing3d.geometry import (
     validate,
     within_offset,
 )
-from alds.domain.packing3d.layers import DEFAULT_ROTATIONS, groups, regions
-from alds.domain.packing3d.stability import lateral_metrics, search_depth, stability_rank
 
 MAX_LAYOUTS = 10
 LayoutSignature = tuple[tuple[str, Size, int, int, int], ...]

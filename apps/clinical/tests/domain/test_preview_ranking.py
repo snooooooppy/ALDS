@@ -5,9 +5,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from alds.domain.packing3d.geometry import Row
 from alds.domain.packing3d.layouts import preview_layouts
 from alds.domain.packing3d.stability import stability_rank
+from alds_packing.geometry import Row
 
 
 def _columns(columns: str, rotation: str = "XYZ") -> list[Row]:

@@ -3,7 +3,7 @@
 from collections import Counter, defaultdict
 from typing import Literal
 
-from alds.domain.packing3d.geometry import Row
+from alds_packing.geometry import Row
 
 RotationCode = Literal["XYZ", "YXZ", "XZY", "ZXY", "YZX", "ZYX"]
 UPRIGHT: tuple[RotationCode, ...] = ("XYZ", "YXZ")

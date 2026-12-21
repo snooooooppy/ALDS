@@ -18,9 +18,9 @@ from typing import Any
 from alds.adapters.solvers.packvium_adapter import pack_variants
 from alds.application.packing_service import failure, minimum_cost_confirmed, solve
 from alds.config.constants import PACKING_CACHE_ENTRIES, PACKING_CACHE_PLACEMENTS
-from alds.domain.packing3d.geometry import Row
 from alds.domain.packing3d.layouts import preview_layouts
 from alds.shared.errors import AppError
+from alds_packing.geometry import Row
 
 Candidate = tuple[str, str]  # unit_id, supplier
 Problem = tuple[Candidate, Row]

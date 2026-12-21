@@ -12,7 +12,8 @@ from typing import Any
 from alds.adapters.solvers.packvium_adapter import ENGINE, pack_containers
 from alds.config.constants import PACKING_ITEM_LIMIT
 from alds.domain import engine, master
-from alds.domain.packing3d.geometry import (
+from alds.domain.packing3d.layers import DEFAULT_ROTATIONS, UPRIGHT
+from alds_packing.geometry import (
     Row,
     Size,
     box_requires_weight,
@@ -25,7 +26,6 @@ from alds.domain.packing3d.geometry import (
     validate,
     within_offset,
 )
-from alds.domain.packing3d.layers import DEFAULT_ROTATIONS, UPRIGHT
 
 
 def _ordered_lines(unit: Row) -> list[Row]:

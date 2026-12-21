@@ -157,7 +157,7 @@ function Contents(p: BoxProps) {
   useLayoutEffect(() => {
     shadowMap.needsUpdate = true;
     invalidate();
-  }, [shadowMap, items, settled, playing, planes, p.layer, p.isolate, p.sku, invalidate]);
+  }, [shadowMap, items, settled, playing, planes, p.layer, p.isolate, p.highlight, invalidate]);
   useLayoutEffect(() => {
     const mesh = ref.current!;
     const obj = new Object3D();
@@ -165,20 +165,22 @@ function Contents(p: BoxProps) {
       obj.position.set(...pos(i.position_mm, i.oriented_size_mm, size));
       obj.scale
         .set(...scale(i.oriented_size_mm))
-        .multiplyScalar(show(i, { layer: p.layer, sku: p.sku, isolate: p.isolate }) ? 0.999 : 0);
+        .multiplyScalar(
+          show(i, { layer: p.layer, highlight: p.highlight, isolate: p.isolate }) ? 0.999 : 0,
+        );
       obj.updateMatrix();
       mesh.setMatrixAt(k, obj.matrix);
       const color = new Color(
-        i.instance_id === p.selected ? '#ffb12e' : (p.colors.get(i.sap_code) ?? defaultCargoColor),
+        i.instance_id === p.selected ? '#ffb12e' : (p.colors.get(i.group) ?? defaultCargoColor),
       );
-      if (p.sku && p.sku !== i.sap_code) color.lerp(new Color('#bac6d1'), 0.85);
+      if (p.highlight && p.highlight !== i.group) color.lerp(new Color('#bac6d1'), 0.85);
       mesh.setColorAt(k, color);
     });
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.boundingSphere = null;
     invalidate();
-  }, [items, size, p.sku, p.isolate, p.selected, p.layer, p.colors, invalidate]);
+  }, [items, size, p.highlight, p.isolate, p.selected, p.layer, p.colors, invalidate]);
   useLayoutEffect(() => {
     ref.current!.count = settled;
     ref.current!.boundingSphere = null;

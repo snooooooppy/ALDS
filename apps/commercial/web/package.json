@@ -10,6 +10,7 @@
     "test": "vitest run --environment jsdom"
   },
   "dependencies": {
+    "@alds/packing": "*",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "@alds/workbench": "*"

@@ -8,7 +8,7 @@ import { usePreview } from './usePreview';
 import { belowCut, originalSize, show } from './sceneModel';
 import { previewLayouts, timeline } from './layouts';
 import type { OrderResult } from '@/services/api';
-import { materialColors } from './colors';
+import { materialColors } from '@alds/packing/colors';
 import Scene, { type Bin } from './Scene';
 import './packing.css';
 

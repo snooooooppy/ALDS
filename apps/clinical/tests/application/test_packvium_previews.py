@@ -6,8 +6,8 @@ from unittest.mock import patch
 from packvium import Packer, PackingStatus
 
 from alds.adapters.solvers.packvium_adapter import pack_variants
-from alds.domain.packing3d.geometry import Row, validate
 from alds.domain.packing3d.layers import ROTATIONS
+from alds_packing.geometry import Row, validate
 
 
 def test_failed_native_loading_replay_blocks_billing_and_preview() -> None:
@@ -16,7 +16,7 @@ def test_failed_native_loading_replay_blocks_billing_and_preview() -> None:
     size = (10000,) * 3
     items = [dict(sap_code="A", line="1", size=(1000,) * 3, qty=2, rotations=["XYZ"])]
     box = dict(box_type="box", size=size, limits={}, rule={})
-    with patch("alds.adapters.solvers.packvium_loading.verifies_top_loading", return_value=False):
+    with patch("alds_packing.packvium_loading.verifies_top_loading", return_value=False):
         answer = solve(dict(items=items, bins=[box], alpha="1", temperature="T"))
         assert answer["status"] == "VALIDATION_FAILED" and answer["bins"] == []
         assert not pack_variants(size, items, 1)

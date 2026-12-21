@@ -2,10 +2,11 @@ import { WorkbenchFrame } from '@alds/workbench/layout';
 import { lazy, Suspense, useState } from 'react';
 import example from './examples/cartons.xlsx?url';
 
+const PalletPreview = lazy(() => import('./PalletPreview'));
 const CartonPreview = lazy(() => import('./CartonPreview'));
 
 export function CommercialWorkbench() {
-  const [preview, setPreview] = useState(false);
+  const [preview, setPreview] = useState<'carton' | 'pallet' | null>(null);
   return (
     <WorkbenchFrame
       title="ALDS 商业化物流智能助手"
@@ -23,8 +24,11 @@ export function CommercialWorkbench() {
         <h1>商业化物流智能助手</h1>
         <p>先用示例核对完整外箱数。正式订单导入、拼车测算和运费比价暂未开放。</p>
         <div className="example-actions">
-          <button className="primary" onClick={() => setPreview(true)}>
+          <button className="primary" onClick={() => setPreview('carton')}>
             预览外箱示例
+          </button>
+          <button className="plain" onClick={() => setPreview('pallet')}>
+            3D 装车示例
           </button>
           <a href={example} download="商业化物流-完整外箱示例.xlsx">
             下载示例 Excel
@@ -43,7 +47,11 @@ export function CommercialWorkbench() {
       </figure>
       {preview && (
         <Suspense fallback={<p role="status">正在打开示例…</p>}>
-          <CartonPreview onClose={() => setPreview(false)} />
+          {preview === 'carton' ? (
+            <CartonPreview onClose={() => setPreview(null)} />
+          ) : (
+            <PalletPreview onClose={() => setPreview(null)} />
+          )}
         </Suspense>
       )}
     </WorkbenchFrame>

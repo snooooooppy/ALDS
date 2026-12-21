@@ -1,0 +1,54 @@
+{
+  "inner_size_mm": [4200, 2100, 2200],
+  "metrics": {},
+  "placements": [
+    {
+      "instance_id": "PL-06",
+      "group": "A03",
+      "weight_g": 250000,
+      "position_mm": [0.0, 0.0, 0.0],
+      "oriented_size_mm": [1200.0, 1000.0, 1250.0],
+      "rotation": "XYZ"
+    },
+    {
+      "instance_id": "PL-03",
+      "group": "A02",
+      "weight_g": 260000,
+      "position_mm": [1200.0, 0.0, 0.0],
+      "oriented_size_mm": [1200.0, 1000.0, 1350.0],
+      "rotation": "XYZ"
+    },
+    {
+      "instance_id": "PL-02",
+      "group": "A01",
+      "weight_g": 250000,
+      "position_mm": [2400.0, 0.0, 0.0],
+      "oriented_size_mm": [1200.0, 1000.0, 1050.0],
+      "rotation": "XYZ"
+    },
+    {
+      "instance_id": "PL-05",
+      "group": "A03",
+      "weight_g": 310000,
+      "position_mm": [0.0, 1000.0, 0.0],
+      "oriented_size_mm": [1200.0, 1000.0, 1600.0],
+      "rotation": "XYZ"
+    },
+    {
+      "instance_id": "PL-04",
+      "group": "A03",
+      "weight_g": 210000,
+      "position_mm": [1200.0, 1000.0, 0.0],
+      "oriented_size_mm": [1200.0, 1000.0, 1150.0],
+      "rotation": "XYZ"
+    },
+    {
+      "instance_id": "PL-01",
+      "group": "A01",
+      "weight_g": 320000,
+      "position_mm": [2400.0, 1000.0, 0.0],
+      "oriented_size_mm": [1200.0, 1000.0, 1450.0],
+      "rotation": "XYZ"
+    }
+  ]
+}

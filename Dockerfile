@@ -2,6 +2,7 @@ ARG APP=clinical
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS deps
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
+COPY packages/python/packing/pyproject.toml packages/python/packing/
 COPY packages/python/spreadsheet/pyproject.toml packages/python/spreadsheet/
 COPY apps/clinical/backend/pyproject.toml apps/clinical/backend/
 COPY apps/commercial/backend/pyproject.toml apps/commercial/backend/
@@ -15,6 +16,7 @@ COPY package*.json ./
 COPY apps/clinical/web/package.json apps/clinical/web/
 COPY apps/commercial/web/package.json apps/commercial/web/
 COPY apps/portal/package.json apps/portal/
+COPY packages/frontend/packing/package.json packages/frontend/packing/
 COPY packages/frontend/workbench/package.json packages/frontend/workbench/
 COPY packages/frontend/release-notes/package.json packages/frontend/release-notes/
 RUN npm ci --no-audit --no-fund
@@ -27,10 +29,11 @@ RUN VITE_ALDS_SERVER=1 npm run build -w "@alds/$APP"
 FROM python:3.12-slim AS runtime
 ARG APP
 WORKDIR /app
-ENV PATH="/app/.venv/bin:$PATH" PYTHONPATH=/app/apps/${APP}/backend/src:/app/packages/python/spreadsheet/src PYTHONDONTWRITEBYTECODE=1 \
+ENV PATH="/app/.venv/bin:$PATH" PYTHONPATH=/app/apps/${APP}/backend/src:/app/packages/python/spreadsheet/src:/app/packages/python/packing/src PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 ALDS_PRODUCTION=1 ALDS_SERVER=1
 COPY --from=deps /app/.venv .venv
 COPY --from=frontend /web/apps/${APP}/web/dist web/dist/${APP}/
+COPY packages/python/packing/src/ packages/python/packing/src/
 COPY packages/python/spreadsheet/src/ packages/python/spreadsheet/src/
 COPY apps/${APP}/backend/src/ apps/${APP}/backend/src/
 RUN mkdir -p /var/lib/alds /var/lib/commercial && chown 10001:10001 /var/lib/alds /var/lib/commercial

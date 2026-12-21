@@ -51,3 +51,31 @@ test('外箱示例可筛选、试改和下载，临床会话及列偏好不变',
   await expect(page.getByText('已载入 64 行 / 50 票订单')).toBeVisible();
   await page.getByRole('button', { name: '退出示例' }).click();
 });
+
+test('商业化装车示例可切换视角，按托盘追溯订单、实际尺寸与坐标', async ({ page }) => {
+  await page.goto('/commercial/');
+  await page.getByText('3D 装车示例').click();
+  const dialog = page.getByRole('dialog', { name: '托盘装车示例' });
+  await expect(dialog.locator('canvas')).toBeVisible();
+  await dialog.getByLabel('选择托盘').selectOption('PL-01');
+  const details = dialog.getByRole('status');
+  await expect(details).toContainText('订单 A01 · PL-01 · 320 kg');
+  await expect(details).toContainText('1450 mm');
+  await expect(details).toContainText(', 0) mm');
+  await dialog.getByText('俯视').click();
+  await expect(dialog.getByText('俯视')).toHaveAttribute('aria-pressed', 'true');
+  await expect(details).toContainText('订单 A01');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
+test('商业化俯视降级保留六个可选择的独立托盘', async ({ page }) => {
+  await page.addInitScript(() => {
+    HTMLCanvasElement.prototype.getContext = () => null;
+  });
+  await page.goto('/commercial/');
+  await page.getByText('3D 装车示例').click();
+  const cargo = page.locator('.pv-flat svg rect:not(:first-child)');
+  await expect(cargo).toHaveCount(6);
+  await cargo.first().click();
+  await expect(page.getByLabel('选择托盘')).not.toHaveValue('');
+});

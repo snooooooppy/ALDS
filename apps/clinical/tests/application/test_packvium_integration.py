@@ -3,7 +3,7 @@
 import pytest
 
 from alds.application.packing_service import solve
-from alds.domain.packing3d.geometry import Row, Size
+from alds_packing.geometry import Row, Size
 
 
 def _solve(
@@ -244,7 +244,7 @@ def test_mixed_upright_turns_avoid_another_box_or_an_extra_layer(height: int) ->
 def test_incomplete_compact_grid_retries_with_independent_turns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from alds.adapters.solvers import packvium_adapter
+    from alds_packing import packvium_adapter
 
     monkeypatch.setattr(packvium_adapter, "_COMPACT_THRESHOLD", 3)
     item = dict(line="1", sap_code="A", size=(2000, 1000, 1000), rotations=["XYZ", "YXZ"], qty=4)

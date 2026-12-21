@@ -15,8 +15,8 @@ from alds.application.packing_worker import (
     _selection_key,
 )
 from alds.config.constants import PACKING_ITEM_LIMIT
-from alds.domain.packing3d.geometry import Row
 from alds.shared.errors import AppError
+from alds_packing.geometry import Row
 
 ROUND_SECONDS = (0.5, 2.0, 5.0)
 BATCH_SECONDS = 30.0

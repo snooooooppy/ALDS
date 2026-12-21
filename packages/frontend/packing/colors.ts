@@ -11,7 +11,7 @@ const palette = [
   '#38bdf8',
   '#f59e0b',
 ];
-// Assign one stable color per SAP across all groups, even when hashes would collide.
+// Assign one stable color per group across all groups, even when hashes would collide.
 export function materialColors(codes: string[]) {
   const ordered = [...new Set(codes)];
   return new Map(

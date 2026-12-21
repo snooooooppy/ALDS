@@ -264,3 +264,32 @@ figure li:not(:last-child)::after {
     background: #f1f6fb;
   }
 }
+.truck-stage {
+  height: clamp(230px, 45vh, 480px);
+  background: #f2f7fc;
+  margin: 18px 0;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.truck .pv-flat {
+  height: 100%;
+  text-align: center;
+}
+.truck .pv-flat svg {
+  width: 100%;
+  height: calc(100% - 30px);
+}
+.truck-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.truck-controls select {
+  margin-right: auto;
+}
+.commercial .example-actions .plain {
+  background: white;
+  border: 1px solid #b8ccdd;
+}

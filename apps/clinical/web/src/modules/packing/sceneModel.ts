@@ -1,35 +1,25 @@
 import type { PackingBin as Bin, PackingItem as Item } from '@/services/api';
+import { show as visible, type Bin as Container } from '@alds/packing/model';
+export { originalSize, belowCut } from '@alds/packing/model';
 export type { Bin, Item };
-
-export type Props = {
-  colors: Map<string, string>;
-  bin: Bin;
-  step: number;
-  playing: boolean;
-  duration: number;
-  selected: string;
-  pick: (v: string) => void;
-  sku: string;
-  isolate: boolean;
-  cut: number;
-  layer: string;
-  walls: boolean;
-  view: string;
-  cog: boolean;
-};
-
-export function show(i: Item, p: Pick<Props, 'layer' | 'sku' | 'isolate'>) {
-  return (
-    (!p.isolate || !p.sku || p.sku === i.sap_code) &&
-    (!p.layer || Number(p.layer) === i.position_mm[2])
-  );
+export function toScene(bin: Bin): Container {
+  return {
+    inner_size_mm: bin.inner_size_mm,
+    metrics: { center_of_gravity_mm: bin.metrics.center_of_gravity_mm },
+    placements: bin.placements.map(
+      ({ instance_id, sap_code, rotation, position_mm, oriented_size_mm }) => ({
+        instance_id,
+        group: sap_code,
+        rotation,
+        position_mm,
+        oriented_size_mm,
+      }),
+    ),
+  };
 }
-// Positions and oriented dimensions belong to the frozen placement, including
-// any temporary dimensions. Never look up today's master data for a past bill.
-export function originalSize(item: Item) {
-  return [...'XYZ'].map((axis) => item.oriented_size_mm[item.rotation.indexOf(axis)]);
-}
-
-export function belowCut(item: Item, bin: Bin, cut: number) {
-  return item.position_mm[2] < (bin.inner_size_mm[2] * cut) / 100;
+export function show(
+  item: Item,
+  { sku, ...filters }: { sku: string; isolate: boolean; layer: string },
+) {
+  return visible({ ...item, group: item.sap_code }, { ...filters, highlight: sku });
 }

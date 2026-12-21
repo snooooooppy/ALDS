@@ -1,6 +1,6 @@
 # ALDS 双工作台架构设计
 
-本设计记录 Q1–Q41 的产品决策和补充确认的共享端口要求。当前处于 [P3 共用工作台组件和工作簿工具](../migration/p3-workbench.md)。
+本设计记录 Q1–Q41 的产品决策和补充确认的共享端口要求。当前处于 [P4 共享装载校验、求解器和三维查看器](../migration/p4-packing.md)。
 
 配套文档见[商业化物流规则](../business-rules/commercial-planning.md)和[分阶段迁移与验收](../migration/dual-workbench.md)。
 
@@ -42,8 +42,8 @@ apps/
   clinical/       backend/src/alds/         web/  tests/
   commercial/     backend/src/commercial/   web/  tests/
 packages/
-  python/         spreadsheet/   （装载能力待 P4 提取）
-  frontend/       release-notes/  workbench/
+  python/         spreadsheet/  packing/
+  frontend/       release-notes/  workbench/  packing/
 infrastructure/
   nginx/          （P2）
 commercial-logistics/    旧版只读参考，不进入运行时依赖

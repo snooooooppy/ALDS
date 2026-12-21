@@ -7,7 +7,7 @@ import pytest
 from packvium import Packer
 
 from alds.application import packing_service as packing
-from alds.domain.packing3d.geometry import Row
+from alds_packing.geometry import Row
 
 
 def _box(name: str, price: int, dimensions: tuple[int, int, int], **rule: int) -> Row:
