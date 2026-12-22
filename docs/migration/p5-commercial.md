@@ -56,7 +56,7 @@
 
 ```sh
 uv run uvicorn commercial.application:create_app --factory --host 127.0.0.1 --port 18766
-(cd web && npm run dev)
+npm run dev
 ```
 
 在临时目录运行后端测试，端到端测试使用测试专用双应用入口。部署前另在隔离 Compose 项目验证网关和容器重启，改价后核对历史报价与原件字节。
@@ -65,7 +65,7 @@ uv run uvicorn commercial.application:create_app --factory --host 127.0.0.1 --po
 export ALDS_DATA_DIR="$(mktemp -d)"
 uv run pytest tests/api/test_full_flow.py apps/commercial/tests
 uv run python tests/run_all.py
-(cd web && npm run test:e2e)
+npm run test:e2e
 ```
 
 ## 数据保护与回退

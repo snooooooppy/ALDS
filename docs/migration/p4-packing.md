@@ -24,15 +24,15 @@
 
 ```bash
 uv sync --extra dev --locked
-(cd web && npm ci)
+npm ci
 uv run pytest tests/api/test_full_flow.py apps/commercial/tests/test_pallets.py
 uv run python tests/run_all.py
-(cd web && npm run test:e2e)
+npm run test:e2e
 docker compose -f compose.yaml build
 uv run pytest tests/api/docker_check.py
 ```
 
-修改合成参数后运行 `uv run python -m commercial.pallet_example` 重新生成商业化前端场景，再执行 `(cd web && npx prettier --write ../apps/commercial/web/src/examples/pallets.json)` 格式化快照。测试独立验证已提交的快照和现场求解结果，不要求等价方案具有相同摆放顺序。前端构建不依赖运行中的求解服务。
+修改合成参数后运行 `uv run python -m commercial.pallet_example` 重新生成商业化前端场景，再执行 `npx prettier --write apps/commercial/web/src/examples/pallets.json` 格式化快照。测试独立验证已提交的快照和现场求解结果，不要求等价方案具有相同摆放顺序。前端构建不依赖运行中的求解服务。
 
 P3 回退点为 `33bc2c4`。两个应用可以分别切回旧镜像，沿用原 Compose 项目和数据卷。临床没有数据库或 API 迁移。临床重启会清除内存任务，切换前应确认没有活动订单并完成卷外备份。
 

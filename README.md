@@ -18,13 +18,24 @@
 | `packages/frontend/` | 工作台框架、筛选表格、导入预览与更新日志 |
 | `packages/python/packing/`、`packages/frontend/packing/` | 几何校验、求解器和三维查看器 |
 | `packages/python/spreadsheet/` | 表格读取、工作簿输出和文本保护 |
-| `web/` | npm 命令入口、开发服务器、构建组装和 Playwright 测试 |
+| `web/` | 开发服务器、构建组装和 Playwright 测试 |
 | `tests/` | 接口及恢复测试、工作区检查、夹具和总测试入口 |
 | `docs/` | 业务规则、数据契约、迁移与验收文档 |
+| `outputs/` | [商业化验收资料与离线模板](outputs/README.md) |
+| `scripts/` | 初始化数据生成、模拟性能测试和 OpenAPI 导出 |
 
 ## Docker 部署
 
-在仓库根目录执行。首次构建需联网下载依赖。显式指定配置文件可避免加载旧版覆盖配置。
+在仓库根目录执行。首次构建需联网下载依赖。已有部署请先运行 `docker compose ls` 查看当前文件组合，更新时沿用原组合。**已启用扫描件识别的环境仅用基础配置重建商业化服务会关闭 OCR。**
+
+| 场景 | Compose 文件 | 用途 |
+|---|---|---|
+| 日常部署 | [compose.yaml](compose.yaml) | 网关、临床和商业化，默认端口 8501，PDF 只读取文字层 |
+| 日常部署启用 OCR | 基础配置叠加 [compose.ocr-live.yaml](compose.ocr-live.yaml)，加 `--profile ocr` | 商业化正式工作区支持扫描件复核，沿用日常数据卷 |
+| 商业化页面验收 | 单独使用 [compose.uat.yaml](compose.uat.yaml) | 独立网关和商业化数据卷，本机端口 18509 |
+| OCR 隔离验收 | 单独使用 [compose.ocr-uat.yaml](compose.ocr-uat.yaml) | 临时示例环境，无宿主机端口，可测试识别引擎 |
+
+各环境的启动、检查与停止命令见[部署手册](docs/migration/p2-docker.md#选择部署配置)。以下为**基础配置**的启动示例。
 
 ```bash
 docker compose -f compose.yaml up -d --build --wait
@@ -39,22 +50,18 @@ docker compose -f compose.yaml ps
 
 ```bash
 uv sync --extra dev
-(cd web && npm ci && npm run build)
+npm ci && npm run build
 uv run alds                      # 启动本机工作台，默认 127.0.0.1:18765
 ```
 
-前端开发：
+开发双工作台时，保持临床启动器运行，另开两个终端分别启动商业化后端和前端。通过 [5173 开发入口](http://127.0.0.1:5173/) 访问。18765 仅提供临床 API 和构建后的静态页面。
 
 ```bash
-cd web
-npm ci
-npm run dev                      # 5173 统一开发入口，另使用本机 5174 和 5175，/api 代理到 18765
+uv run uvicorn commercial.application:create_app --factory --host 127.0.0.1 --port 18766
 ```
 
-生产构建（由 FastAPI 同源托管 `web/dist`）：
-
 ```bash
-cd web && npm run build
+npm run dev                      # 5173 统一开发入口，另使用本机 5174 和 5175，/api 代理到 18765
 ```
 
 本地开发将根目录 `.env.example` 复制为 `.env` 即可。从仓库任意子目录启动都会读取**根目录的 `.env`**（当前目录另有 `.env` 时优先使用当前目录）；打包版读取可执行文件旁的 `.env`。`.env` 中的相对 `ALDS_DATA_DIR` 按 `.env` 所在目录解析；系统环境变量中的相对路径按当前目录解析。命令行参数优先于系统环境变量，系统环境变量优先于文件配置。Vite 使用根目录的 `ALDS_PORT`，如端口被占用，请为前后端指定同一可用端口并重启。
@@ -63,16 +70,10 @@ cd web && npm run build
 
 ## 测试
 
+在仓库根目录运行。第一条命令包含后端检查、前端静态检查、单元测试、构建和 API 契约检查。浏览器测试单独执行，分项命令见[测试说明](tests/README.md)。
+
 ```bash
 uv run python tests/run_all.py
-
-cd web
-npm run format:check
-npm run lint
-npm run typecheck
-npm test
-npm run build
-npm run api:check
 npm run test:e2e
 ```
 
@@ -111,9 +112,11 @@ npm run test:e2e
 
 ## 交付
 
-当前交付渠道为 Docker。Windows 免安装包已停止发布，旧打包资料仅作历史参考。
+当前交付渠道为 Docker。[Windows 打包脚本和许可证](packaging/windows/README.md)保留用于历史版本核查，免安装包已停止发布。
 
 ## 文档索引
+
+[测试入口与覆盖范围](tests/README.md)列出日常检查命令。[v1.0 基线](docs/v1.0-baseline.md)和 [12 月需求档案](docs/requirements-archived/)保留历史规则及评审依据。当前规则见下方业务文档。
 
 - [架构](docs/architecture/persistence.md) · [前端页面](docs/architecture/frontend-pages.md)
 - [领域规则](docs/business-rules/simulation-and-manual-adjustment.md)

@@ -8,13 +8,51 @@ Compose 项目名为 `alds-p2`。网关托管静态首页，按 Docker 服务名
 | --- | --- | --- |
 | [首页](http://127.0.0.1:8501/) | gateway | 无 |
 | [临床](http://127.0.0.1:8501/clinical/) | clinical | alds-p2_clinical-data 挂载至 /var/lib/alds |
-| [商业化](http://127.0.0.1:8501/commercial/) | commercial | alds-p2_commercial-data 挂载至 /var/lib/commercial，P2 仅提供预览和健康检查 |
+| [商业化](http://127.0.0.1:8501/commercial/) | commercial | alds-p2_commercial-data 挂载至 /var/lib/commercial，保存主数据、批次、方案及可选的 OCR 证据库 |
 
 **本次切换采用全新临床卷。** 旧库的结构版本为 1，主数据标记为 2，按体积区间计价。当前版本分别为 2 和 4，按箱型计价。两个版本之间没有自动报价映射。新版从 P1 内置模板初始化，未导入旧报价。旧容器末次运行期间的访问日志只有健康检查，未收到业务请求。已移除旧容器与 `alds:local` 镜像。原卷 `alds_alds-data` 保持离线，卷外备份保存在本机被 Git 忽略的 `alds-backups/` 目录，需另行安排异机保管。
 
-## 构建和启动
+## 选择部署配置
 
-使用 Docker Compose v2 或更新版本。在仓库根目录执行，显式指定配置文件以排除本机旧覆盖配置。已有部署应先核对项目名、镜像和实际卷名。更改项目名会创建另一组卷。
+在项目根目录运行 `docker compose ls`，核对项目名和配置文件。以下命令使用仓库默认项目名。若现场使用了 `-p` 或额外的覆盖文件，更新时保留原参数及顺序。两个 UAT 项目分别独立启动，不与日常配置合并。旧版 `compose.override.yaml` 仅挂载旧账号文件，当前应用不读取该文件，已从仓库移除。
+
+### 日常部署启用扫描件识别
+
+[正式 OCR 配置](../../compose.ocr-live.yaml)叠加在[基础配置](../../compose.yaml)上，沿用 `alds-p2` 的网关和商业化卷。它通过 `extends` 复用 OCR 验收文件中的推理服务定义，部署时需同时保留 `compose.ocr-uat.yaml`。仅推理服务使用 `ocr` profile，漏写该参数会导致商业化启用识别却没有推理服务。
+
+以下命令适用于网关和临床已运行的环境。首次全量部署时省略启动命令末尾的 `ocr commercial`。更新前停止导入，等待队列清空，停写并一起备份商业化卷内的 `commercial.sqlite3` 和 `commercial.ocr.sqlite3`（如已生成）。详见[正式 OCR 验收和回退说明](../acceptance/commercial-p106.md)。
+
+```bash
+docker compose -f compose.yaml -f compose.ocr-live.yaml --profile ocr config --services
+docker compose -f compose.yaml -f compose.ocr-live.yaml --profile ocr up -d --build --wait ocr commercial
+docker compose -f compose.yaml -f compose.ocr-live.yaml --profile ocr ps
+```
+
+只停商业化和识别服务时执行 `docker compose -f compose.yaml -f compose.ocr-live.yaml --profile ocr stop commercial ocr`。后续升级商业化时继续使用上述双文件启动命令。仅用基础配置重建商业化会切回文字层模式。
+
+### 商业化页面验收
+
+[页面验收配置](../../compose.uat.yaml)复用基础文件的商业化服务，项目名为 `alds-uat-01`，使用独立持久卷。[打开验收工作台](http://127.0.0.1:18509/commercial/)，按[验收清单](../acceptance/commercial-uat-01.md)操作。最后一条命令在验收结束后执行。
+
+```bash
+docker compose -f compose.uat.yaml up -d --build --wait
+docker compose -f compose.uat.yaml ps
+docker compose -f compose.uat.yaml stop
+```
+
+### OCR 隔离验收
+
+[OCR 验收配置](../../compose.ocr-uat.yaml)使用独立项目 `alds-ocr-uat`，仅连接内部网络，没有网关、宿主机端口或日常业务卷。默认 `legacy` 仅提取文字层，`shadow` 用于[对照测试](../acceptance/commercial-p102.md)，`rapid` 仅在示例工作区启用[原图复核](../acceptance/commercial-p104.md)。以下示例从容器内检查接口。验收结束后再执行最后一条命令，临时数据随容器停止而丢失。
+
+```bash
+COMMERCIAL_OCR_MODE=rapid docker compose -f compose.ocr-uat.yaml --profile ocr up -d --build --wait
+docker compose -f compose.ocr-uat.yaml --profile ocr exec -T commercial python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:18765/api/v1/health').read())"
+docker compose -f compose.ocr-uat.yaml --profile ocr down
+```
+
+## 基础配置的构建和启动
+
+使用 Docker Compose v2 或更新版本。在仓库根目录执行，以下示例适用于未启用 OCR 的日常部署。已有部署应先核对项目名、镜像和实际卷名。更改项目名会创建另一组卷。
 
 ```bash
 docker compose -f compose.yaml config
@@ -46,7 +84,7 @@ ALDS_PUBLIC_HOST=192.168.1.20
 
 修改地址或端口后，重新执行 `docker compose -f compose.yaml up -d --wait`，从另一台内网电脑检查首页、两条健康检查与临床操作。若使用 DNS，确保客户端解析到上述接口。旧 `.env` 中的 ALDS_PORT 会覆盖网关端口，也影响本机开发启动器。默认不设置该变量，Docker 使用 8501，本机开发使用 18765。
 
-### 按应用升级
+### 基础配置按应用升级
 
 更新前先保存当前镜像标识和数据库备份。临床会话不会跨重启保留，需提前导出订单与模拟结果。单独重建商业化不会重启临床，更新网关时两个入口会短暂中断。
 

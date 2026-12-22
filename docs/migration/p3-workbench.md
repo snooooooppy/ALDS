@@ -33,10 +33,10 @@
 
 ```bash
 uv sync --extra dev --locked
-(cd web && npm ci)
+npm ci
 uv run pytest tests/test_spreadsheet.py apps/commercial/tests tests/api/test_full_flow.py
 uv run python tests/run_all.py
-(cd web && npm run test:e2e)
+npm run test:e2e
 docker compose -f compose.yaml build
 uv run pytest tests/api/docker_check.py
 ```

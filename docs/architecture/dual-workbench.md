@@ -46,10 +46,10 @@ packages/
   frontend/       release-notes/  workbench/  packing/
 infrastructure/
   nginx/          （P2）
-commercial-logistics/    旧版只读参考，不进入运行时依赖
+outputs/          商业化验收包、台账与离线模板
 ```
 
-每个后端保留 domain、application、adapters、api 的分层。前端各自维护 pages、modules、services、状态和生成的 API 类型。临床继续使用 alds 包名，降低迁移时的导入改动。先保留应用内代码，第二个业务有明确调用场景和契约测试时再提取对应能力。
+临床后端按 domain、application、adapters、api 分层。商业化后端按主数据、批次、识别复核、装载和交付等业务模块组织。两端分别维护前端状态和生成的 API 类型。临床继续使用 alds 包名，降低迁移时的导入改动。先保留应用内代码，第二个业务有明确调用场景和契约测试时再提取对应能力。
 
 | 能力 | 共享契约 | 各应用自行负责 |
 | --- | --- | --- |

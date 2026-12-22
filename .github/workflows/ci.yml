@@ -20,9 +20,6 @@ jobs:
 
   web:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: web
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -48,9 +45,9 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
       - run: uv sync --extra dev --locked
-      - run: cd web && npm ci
-      - run: cd web && npx playwright install --with-deps chromium
-      - run: cd web && npm run test:e2e
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
       - run: uv run pytest tests/api/test_security.py
 
   contracts:
@@ -64,8 +61,8 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
       - run: uv sync --extra dev
-      - run: cd web && npm ci
-      - run: cd web && npm run api:check
+      - run: npm ci
+      - run: npm run api:check
       - run: git diff --exit-code
 
   docker:

@@ -1,4 +1,4 @@
-# Standalone, disposable shadow environment. Never merge with the daily stack.
+# Standalone, disposable OCR environment (legacy, shadow or rapid). Never merge with the daily stack.
 name: alds-ocr-uat
 services:
   commercial:

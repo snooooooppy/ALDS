@@ -1,9 +1,9 @@
-# 回归基线
+# 原型验收记录
 
-`prototype-baseline.json` 由以下命令生成，记录冻结原型在隔离临时目录中的实际验收结果与产物 sha256：
+[冻结原型基线](baseline/prototype-baseline.json)保留当时的执行结果、日志摘要和产物哈希，用于核对迁移前的行为。原型源码已移出仓库，当前测试不再生成或覆盖这份记录。
+
+临床回归用例与业务规则的对应关系见[领域迁移说明](../../docs/migration/domain-migration.md)。从仓库根目录运行以下命令检查当前实现。
 
 ```bash
-uv run python scripts/capture_prototype_baseline.py
+uv run pytest apps/clinical/tests/domain tests/api/test_full_flow.py
 ```
-
-历史文档中的通过数量不作为本次结果；以本文件每次复跑的实际输出为准。

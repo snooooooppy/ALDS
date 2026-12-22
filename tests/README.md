@@ -5,17 +5,19 @@
 | 路径 | 内容 |
 |---|---|
 | `tests/test_workspace.py` | 跨应用导入及工作区包依赖检查 |
-| `apps/commercial/tests/` | 商业化服务的独立健康检查 |
+| `apps/commercial/tests/` | 商业化主数据、订单复核、OCR、装载、比价与交付回归 |
 | `tests/api/` | HTTP 接口：健康/会话安全、数据集导入、订单导入与编辑、模拟/调整/批量、提交与导出、契约、示例数据、全流程 |
 | `apps/clinical/tests/application/` | 应用服务：内置示例数据种子 |
 | `apps/clinical/tests/adapters/` | 表格适配器：CSV/XLSX 读取、35 列订单解析 |
-| `apps/clinical/tests/domain/` | 领域算法：与冻结原型的 AST 等价、逐输入对照、端到端 shim 等价 |
+| `apps/clinical/tests/domain/` | 临床领域规则、计价、装箱和迁移回归 |
 | `tests/ops/` | SQLite 备份/恢复 |
 | `apps/clinical/tests/shared/` | Decimal 金额工具 |
-| `tests/regression/` | 原型回归基线脚本与结果 |
+| `tests/regression/` | [冻结原型的历史验收结果](regression/README.md) |
 | `tests/fixtures/` | 订单接口测试用 CSV（35 列） |
 
 ## 执行
+
+在仓库根目录执行。首次运行前使用 `uv sync --extra dev --locked` 和 `npm ci` 安装依赖。浏览器测试另需 `npx playwright install chromium`。
 
 ```bash
 # 后端全部
@@ -25,14 +27,16 @@ uv run pytest
 uv run pytest tests/api -q
 
 # 前端
-cd web
 npm test
 
-# 一键执行全部质量门禁（后端 + 前端）
+# 后端及前端质量检查，不含浏览器和 Docker 验收
 uv run python tests/run_all.py
 
-# 额外复跑冻结原型回归基线
-uv run python tests/run_all.py --with-baseline
+# 按业务复跑回归用例
+uv run pytest apps/clinical/tests/domain apps/commercial/tests
+
+# 浏览器端到端测试（单独运行）
+npm run test:e2e
 ```
 
 ## 说明

@@ -152,10 +152,10 @@
 uv run python scripts/export_openapi.py
 
 # 生成前端类型（自动先导出 OpenAPI）
-(cd web && npm run api:types)
+npm run api:types
 
 # 检查是否漂移（CI 使用）
-(cd web && npm run api:check)
+npm run api:check
 ```
 
 临床与商业化分别生成契约。P1 商业化服务仅有独立的健康检查。

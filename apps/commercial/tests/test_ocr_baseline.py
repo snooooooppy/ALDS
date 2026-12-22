@@ -8,14 +8,12 @@ from pathlib import Path
 
 from commercial.intake import carton_total, page_rows
 
-ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = Path(__file__).parent / "fixtures/ocr"
-UAT = ROOT / "outputs/alds-uat-Mtl9/商业化物流首轮验收包/合成输入"
 FILES = {
-    "D01-text": (UAT, "2881c220e46b965fbcc711b2d08106a6bc156dd8964f7ec1504dd4c6d9587874"),
-    "D01-scan": (UAT, "1928a2859af1a03f7a450578b2c6fe3d84f02810ed12f0af688df120d03aadf4"),
-    "D01-mixed": (FIXTURES, "88cc3d17915f7bbd9654eb7b90044089a3209e8cd1f90b21cb30ed940f5e4d25"),
-    "D02-scan": (FIXTURES, "810f517e11a3ed70865bf3279bbbcf040b6012e859681ea013b11c1f6e92ecc3"),
+    "D01-text": "2881c220e46b965fbcc711b2d08106a6bc156dd8964f7ec1504dd4c6d9587874",
+    "D01-scan": "1928a2859af1a03f7a450578b2c6fe3d84f02810ed12f0af688df120d03aadf4",
+    "D01-mixed": "88cc3d17915f7bbd9654eb7b90044089a3209e8cd1f90b21cb30ed940f5e4d25",
+    "D02-scan": "810f517e11a3ed70865bf3279bbbcf040b6012e859681ea013b11c1f6e92ecc3",
 }
 # One labelled detail per page. Keep all renderings of an order in the same split.
 LABELS = {
@@ -44,8 +42,8 @@ print(json.dumps([round(time.monotonic()-start, 3), [
 
 
 def sample(name: str) -> bytes:
-    folder, digest = FILES[name]
-    data = (folder / f"{name}.pdf").read_bytes()
+    digest = FILES[name]
+    data = (FIXTURES / f"{name}.pdf").read_bytes()
     if hashlib.sha256(data).hexdigest() != digest:
         raise ValueError(f"Unexpected fixture content: {name}")
     return data
