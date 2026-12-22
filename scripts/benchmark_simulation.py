@@ -93,7 +93,20 @@ def run(args: argparse.Namespace) -> tuple[dict[str, float], str]:
             else:
                 imported = client.post("orders/sample")
             rows = imported.raise_for_status().json()["orders"]
-            if args.copies > 1:
+            if args.varied:
+                # Exercise different packing problems, not just different ticket numbers.
+                rows = [
+                    dict(
+                        row,
+                        plan_id=f"V{i}-{row['plan_id']}",
+                        unique_value=f"V{i}-{row['unique_value']}",
+                        qty=str(1 + (int(row["qty"]) + 7 * i + j) % 24),
+                    )
+                    for i in range(args.varied // 50)
+                    for j, row in enumerate(rows)
+                ]
+                client.put("orders", json={"rows": rows}).raise_for_status()
+            elif args.copies > 1:
                 rows = [
                     dict(row, plan_id=f"{i}-{row['plan_id']}")
                     for i in range(args.copies)
@@ -159,7 +172,7 @@ def run(args: argparse.Namespace) -> tuple[dict[str, float], str]:
             stats["批内复用"] = len(requests) - len(calls)
             covered = result["cost_summary"]["covered"]
             pending = len(result["pending_orders"])
-            expected = 115 if args.workbook else 50 * args.copies
+            expected = 115 if args.workbook else (args.varied or 50 * args.copies)
             if covered != expected or pending != (185 if args.workbook else 0):
                 raise RuntimeError(f"覆盖 {covered} 票，待维护 {pending} 票，不能比较耗时")
             path = "simulations/" + result["simulation_id"]
@@ -190,6 +203,9 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=["scalar", "enforce_3d"], default="enforce_3d")
     source = parser.add_mutually_exclusive_group()
+    source.add_argument(
+        "--varied", type=int, choices=[100, 300], help="按行改变数量的多温区合成订单"
+    )
     source.add_argument("--copies", type=int, default=1)
     source.add_argument("--workbook", action="store_true", help="初始主数据 + 300 票工作簿")
     parser.add_argument("--runs", type=int, default=3)
