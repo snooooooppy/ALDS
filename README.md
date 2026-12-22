@@ -6,9 +6,9 @@
 
 > 仓库内全部为模拟测试数据，不代表任何真实报价、订单或供应商价格。
 
-[文档导航](docs/README.md) · [产品指南](docs/product-guide.md) · [原版 PDF](docs/ALDS-product-guide.pdf) · [临床多人设计（实施中）](docs/multi-user/README.md)
+[文档导航](docs/README.md) · [产品指南](docs/product-guide.md) · [产品指南 PDF](docs/ALDS-product-guide.pdf) · [临床多人协作与验收](docs/multi-user/README.md)
 
-**当前灰度限制**　临床工作区由所有访问者共享。导入、测算、调整和导出期间只安排一人操作，暂停主数据更新和示例切换。重启前下载需要的结果。
+**旧版灰度限制**　未启用个人账号时，临床工作区由所有访问者共享。导入、测算、调整和导出期间只安排一人操作，暂停主数据更新和示例切换。重启前下载需要的结果。
 
 Ubuntu 24.04 x86_64 服务器请参阅[内网离线部署](packaging/offline/README.md)。旧灰度访问 `http://服务器IP:8501/`，新包支持 HTTPS 和内网 HTTP 个人账号试验，后者需显式启用 `http-test`，限专用测试口令与模拟数据。离线包包含本机四个测试账号的明文配置，仅限受控内网。在装有 Docker、uv 和 npm 且能联网的构建机上可用 `bash packaging/offline/build.sh` 重新打包。
 

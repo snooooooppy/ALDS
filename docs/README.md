@@ -1,12 +1,12 @@
 # ALDS 文档导航
 
-[多人工作台首版范围](multi-user/README.md) · [技术设计](multi-user/design.md) · [实施与验收](multi-user/release.md)（实施中，未放行）
+[多人工作台首版范围](multi-user/README.md) · [技术设计](multi-user/design.md) · [实施与验收](multi-user/release.md)（已完成本地验收，内网未放行多人使用）
 
 ## 当前使用与交付
 
 | 需要做什么 | 入口 |
 |---|---|
-| 了解临床业务 | [产品指南](product-guide.md) · [原版 PDF](ALDS-product-guide.pdf) · [页面与入口](architecture/frontend-pages.md) |
+| 了解临床业务 | [产品指南](product-guide.md) · [产品指南 PDF](ALDS-product-guide.pdf) · [页面与入口](architecture/frontend-pages.md) |
 | 维护业务数据 | [主数据契约](data-contracts/dataset-contracts.md) · [初始化核对清单](data-contracts/主数据初始化核对清单.csv) · [模板](template/) |
 | 核对选箱、报价和人工调整 | [业务规则](business-rules/business-review.md) · [三维装箱](packing3d.md) · [模拟与人工调整](business-rules/simulation-and-manual-adjustment.md) · [导出规范](delivery/export-spec.md) |
 | 排查现行临床实现 | [应用边界](architecture/dual-workbench.md) · [持久化](architecture/persistence.md) · [API 契约](data-contracts/api-contracts.md) · [安全约束](delivery/security.md) |
