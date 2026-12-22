@@ -57,7 +57,18 @@ case "$scheme" in
     *) echo "访问协议必须为 http 或 https"; exit 1 ;;
 esac
 export ALDS_SERVER_IP="$ip" ALDS_PUBLIC_SCHEME="$scheme" ALDS_REQUIRE_LOGIN="$login"
+retention=""
+if [[ -f .env ]]; then
+    retention=$(grep -E '^ALDS_((STOP|WARN)_MIB|(BACKUP|FAILED|REMIND|REPORT|LOG|ENDED)_DAYS|BACKUP_HOUR|REPLICA_MOUNT)=' .env || true)
+fi
+replica=$(sed -n 's/^ALDS_REPLICA_MOUNT=//p' <<< "$retention")
+replica=${ALDS_REPLICA_MOUNT:-$replica}
+if [[ -n $replica && ( $replica != /* || ! -d $replica ) ]]; then
+    echo "请先挂载独立备份目录并使用绝对路径"
+    exit 1
+fi
 printf 'ALDS_SERVER_IP=%s\nALDS_PUBLIC_SCHEME=%s\nALDS_REQUIRE_LOGIN=%s\n' "$ip" "$scheme" "$login" > .env
+if [[ -n $retention ]]; then printf '%s\n' "$retention" >> .env; fi
 mkdir -p config input_tables
 chmod 700 config
 chmod 755 input_tables

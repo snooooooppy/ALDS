@@ -12,7 +12,12 @@
 - 从 `GET /datasets` 获取 `master_revision` 和 `order_summary.revision`，通过 `X-ALDS-Master` 和 `X-ALDS-Revision` 回传。公共维护、订单保存、尺寸补录及测算需校验相应版本。`PUT /master` 以请求体中的 `revision` 为准。版本冲突返回 409，重新核对后再提交。
 - `GET /drafts/{kind}` 读取本人草稿与冲突副本。`kind` 为 `orders` 或 `master`，后者要求维护权限。`PUT` 提交字符串基准 `base`、草稿修订 `revision`（初始为 0）和 `payload`。另起编辑传 `preserve=true` 保留原稿。冲突时非空内容另存并返回 409。正式保存后以新基准和匹配的草稿修订提交 `payload=null` 清空主稿。
 
+- `GET /governance` 返回磁盘水位、本人长期未操作方案数量和最早五项。管理员另见最近备份时间与复制结果。空间不足时大写入返回 `507 STORAGE_LOW`，允许查询及下载。
+- `POST /governance/plans/{sid}/{action}` 支持本人未确认方案结束（`end`）、重开（`reopen`）及清除已结束或失败、取消、超时记录（`purge`）。任务 `confirmed` 标记已确认，`ended` 和 `expired` 分别表示已结束、归档过期。报表摘要 `expired=true` 时不能下载原件，仍可继续剩余订单。
+
 ## 主数据
+
+- 维护员用 `GET /governance/master/{kind}` 获取修订、可恢复版本及启停记录。向同路径追加 `/preview` 后 POST 提交 `revision`、`action`（`disable`、`enable` 或 `restore`）及 `target`（业务键字符串或快照 ID）。检查 `changes` 与 `blocked`，确认时原参数附加返回的 `preview`，POST 至 `/publish`。预览或版本失效返回 409。支持 `pv/geo/quotes/cap`，`zones/settings` 仅支持恢复。
 
 - `GET /master` 返回三张业务表、温区字典、测算设置和工作区版本标识。各表列及业务键见[主数据契约](dataset-contracts.md)。
 - `GET /master/{tab}/template` 与 `POST /master/{tab}/preview` 支持 `pv`、`geo` 和 `quotes`。预览只做解析与格式归一，保留错误值供修正。

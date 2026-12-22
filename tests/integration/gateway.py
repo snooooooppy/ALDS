@@ -24,6 +24,7 @@ def running_gateway(tls: Path | None = None, *, http_trial: bool = False) -> Ite
     verify = ssl.create_default_context(cafile=tls / "ca.pem") if tls else True
     env = dict(
         os.environ,
+        ALDS_REPLICA_MOUNT="",
         ALDS_SERVER_IP="127.0.0.1",
         ALDS_PUBLIC_SCHEME=scheme,
         ALDS_REQUIRE_LOGIN="1" if tls else ("http-test" if http_trial else "0"),
@@ -66,6 +67,10 @@ def running_gateway(tls: Path | None = None, *, http_trial: bool = False) -> Ite
                     "from alds.adapters.persistence.accounts import Accounts; "
                     "from alds.config.settings import Settings; "
                     "Accounts(Settings.from_env().paths.database_path).manage('create','sample','synthetic-only')",
+                )
+            if http_trial:
+                compose(
+                    "exec", "-T", "maintenance", "python", "-m", "alds.ops.maintenance", "--once"
                 )
             if tls:
                 subprocess.run(["bash", "check.sh"], cwd=stage, check=True)

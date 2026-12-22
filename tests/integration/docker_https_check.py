@@ -80,6 +80,7 @@ def test_http_trial_gateway() -> None:
         client.headers["X-ALDS-Token"] = (
             client.get("/api/v1/session").raise_for_status().json()["token"]
         )
+        assert client.get("/api/v1/governance").raise_for_status().json()["last_backup"]
         _seed_datasets(client)
         data = _order_csv([_order_row("P501", "01", "10")])
         imported = (

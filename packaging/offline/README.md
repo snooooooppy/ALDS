@@ -63,7 +63,7 @@ read -rp '请输入服务器内网 IPv4 地址: ' SERVER_IP
 sudo bash deploy.sh "$SERVER_IP"
 ```
 
-脚本验证 IP 已分配给本机，写入部署目录的 .env 并加载镜像。启动四个服务前会检查临床网页资源及已有数据库的完整性、结构版本和主数据标记。检查失败时请核对挂载和备份，保留原卷并暂停升级。首次部署自动复制测试账号到 config/user_config.json。重复执行 sudo bash deploy.sh 沿用已保存的 IP 和账号。变更地址时重新指定 IP。修改账号文件后，运行 sudo docker compose up -d --no-build --pull never --force-recreate commercial。
+脚本验证 IP 已分配给本机，写入部署目录的 .env 并加载镜像。启动五个服务前会检查临床网页资源及已有数据库的完整性、结构版本和主数据标记。检查失败时请核对挂载和备份，保留原卷并暂停升级。首次部署自动复制测试账号到 config/user_config.json。重复执行 sudo bash deploy.sh 沿用已保存的 IP 和账号。变更地址时重新指定 IP。修改账号文件后，运行 sudo docker compose up -d --no-build --pull never --force-recreate commercial。
 
 ### 使用内网 IP 证书
 
@@ -125,6 +125,37 @@ sudo docker compose logs --tail 80
 sudo docker compose exec -T clinical python -c 'from alds.ops.backup import main; main()'
 sudo docker compose cp clinical:/var/lib/alds/backups ./clinical-backups
 ```
+
+### 个人账号的每日维护
+
+`maintenance` 与 API、`calculator` 共享临床卷，不开放端口，共享登录模式下待机。首次升级 P5 前会另存 `before-governance`。回退 P4 必须使用升级前的配套库。每天北京时间 02 时后检查当日备份，启动补做，失败每 5 分钟重试。管理员在「我的测算」查看最近成功时间、复制状态及可用空间。超过 36 小时未成功时检查 `sudo docker compose logs --tail 80 maintenance`。
+
+本地目录为 `/var/lib/alds/backups/daily/alds-YYYY-MM-DD`，含整库、公开运行参数 `config.json` 和 SHA-256 清单。两份未过期报表逐份校验。口令和私钥不写入配置清单，数据库含账号和业务数据。另行保管安装包、部署配置、证书、私钥和商业化文件。
+
+服务器外副本默认关闭。部署时先把独立存储挂到宿主机的专用空目录，确认 UID 10001 能读写，在部署目录 `.env` 添加 `ALDS_REPLICA_MOUNT=/mnt/alds-backups`。每次启动前核实挂载来源，避免远端断开后写入同名本地目录。页面的「已复制」只表示目标目录校验通过。启用后若当天已有成功记录，下一业务日才生成独立副本。配置后须验证目标上的文件并完成空卷恢复演练。
+
+下列参数可在 `.env` 中覆盖，修改后重建受影响的服务。时间以北京时间计算，保留天数须为正整数。
+
+| 参数 | 默认值与作用 |
+| --- | --- |
+| `ALDS_BACKUP_HOUR`、`ALDS_BACKUP_DAYS` | 2 时，保留最近 14 个成功备份日期。升级前及手动单文件备份独立存放 |
+| `ALDS_REMIND_DAYS`、`ALDS_ENDED_DAYS` | 未确认方案 30 天提醒，明确结束 15 天后清除。未结束的方案不自动清理 |
+| `ALDS_REPORT_DAYS`、`ALDS_FAILED_DAYS`、`ALDS_LOG_DAYS` | 确认后 90 天清理报表和方案明细，失败、取消、超时任务 7 天，已轮转临床日志 30 天 |
+| `ALDS_WARN_MIB`、`ALDS_STOP_MIB` | 4096 MiB 预警，1024 MiB 暂停新增大写入、归档、提交和领取任务。查询及下载仍可用 |
+
+备份、已配置副本或空间检查失败时暂停自动清理。容量须计入在线库、临时空间、所有副本及迁移备份。低水位时先扩容或安全转移已验证的独立备份，避免直接删除数据库、日志侧文件或原件。
+
+### 验证并恢复每日备份
+
+`--once` 会执行当日备份和到期清理，成功后当日重复调用跳过。只核验使用 `--verify`。恢复前停写并停维护与执行器，保全现库。用匹配镜像及独立空卷演练，以下命令在已加载镜像的隔离主机上执行，将 `COPY` 换成可信副本绝对路径。
+
+```bash
+COPY=/mnt/alds-backups/alds-YYYY-MM-DD
+VOL=$(sudo docker volume create)
+sudo docker run --rm --network none --mount "type=bind,src=$COPY,dst=/snapshot,readonly" --mount "type=volume,src=$VOL,dst=/var/lib/alds" -e ALDS_DATA_DIR=/var/lib/alds alds-clinical:offline-uat-p1 python -m alds.ops.maintenance --restore /snapshot
+```
+
+恢复命令先校验，再在空目录生成数据库，撤销会话并中断排队或执行中的任务。对照 `config.json` 核对部署配置，配置不会自动覆盖。记录卷名、恢复点和耗时。先仅启动隔离 API，核对账号、设置、主数据、审计、订单及两个原件，再切换挂载并启动调度。备份之后的变更须另行核对。
 
 停机用 `sudo docker compose down`，勿加 -v。重新启动用 `sudo docker compose up -d --no-build --pull never --wait`。回滚时先备份并停止新版本，再回旧目录加载上一版兼容镜像及配置，必要时恢复配套数据库备份。多个版本可能复用同一标签，务必核对包摘要和运行镜像 ID。回滚后按旧版自检脚本复核访问，再验证临床导出和商业化登录。
 
