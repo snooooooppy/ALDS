@@ -1,3 +1,4 @@
+import { account } from '@/services/httpClient';
 import { Button, Modal, Select } from 'antd';
 import { useState } from 'react';
 import { saveDimensions, type DimensionItem, type OrderListResponse } from '@/services/api';
@@ -245,7 +246,10 @@ export function DimensionDialog({
                 <Button type="link" danger {...actionProps('clear')}>
                   撤销补录
                 </Button>
-                <Button disabled={busy || changed} onClick={() => setPublishing(true)}>
+                <Button
+                  disabled={!account.maintain || busy || changed}
+                  onClick={() => setPublishing(true)}
+                >
                   写入产品主数据
                 </Button>
               </>

@@ -255,7 +255,7 @@ def download_report(
     service: SimulationService = Depends(get_simulation_service),
 ) -> StreamingResponse:
     filename = "供应商发运预约单.xlsx" if kind.value == "appointment" else "模拟与比价结果.xlsx"
-    if request.state.workspace is not request.app.state.workspaces.original:
+    if request.state.workspace is not request.state.workspaces.original:
         filename = "示例-" + filename
     return StreamingResponse(
         BytesIO(service.archive.download(simulation_id, kind.value)),

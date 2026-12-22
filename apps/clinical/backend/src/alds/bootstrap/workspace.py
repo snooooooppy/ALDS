@@ -1,5 +1,6 @@
 """将订单、主数据和模拟结果作为一个整体切换，示例库只存在于内存。"""
 
+from collections.abc import Callable
 from threading import RLock
 from uuid import uuid4
 
@@ -18,7 +19,12 @@ from alds.application.simulations import SimulationService, SimulationStore
 
 
 class Workspace:
-    def __init__(self, repository: DatasetRepository, engine: Engine | None = None):
+    def __init__(
+        self,
+        repository: DatasetRepository,
+        engine: Engine | None = None,
+        notify: Callable[[], None] | None = None,
+    ):
         self.workspace_id = uuid4().hex
         self.engine = engine
         store = SimulationStore()
@@ -30,10 +36,11 @@ class Workspace:
             if self.orders.temporary_sizes() and (products := repository.latest("pv")):
                 self.orders.retire_completed_sizes(products.rows)
 
+        self.expire_master = master_changed
         self.datasets = DatasetService(
             repository,
             catalog,
-            on_change=master_changed,
+            on_change=notify or master_changed,
             orders=self.orders.rows,
             temporary_sizes=self.orders.temporary_sizes,
             sample=engine is not None,
@@ -56,8 +63,8 @@ class Workspace:
 
 
 class Workspaces:
-    def __init__(self, repository: DatasetRepository):
-        self.original = Workspace(repository)
+    def __init__(self, repository: DatasetRepository, notify: Callable[[], None] | None = None):
+        self.original = Workspace(repository, notify=notify)
         self.current = self.original
         self._lock = RLock()
 
@@ -90,3 +97,28 @@ class Workspaces:
         if self.current is not self.original:
             self.current.close()
         self.original.close()
+
+
+class PersonalWorkspaces:
+    """Share only the master repository. IDs come from verified server sessions."""
+
+    def __init__(self, repository: DatasetRepository):
+        self._repository = repository
+        self._users: dict[int, Workspaces] = {}
+        self._lock = RLock()
+
+    def get(self, user_id: int) -> Workspaces:
+        with self._lock:
+            if user_id not in self._users:
+                self._users[user_id] = Workspaces(self._repository, self.master_changed)
+            return self._users[user_id]
+
+    def master_changed(self) -> None:
+        with self._lock:
+            users = list(self._users.values())
+        for user in users:
+            user.original.expire_master()
+
+    def close(self) -> None:
+        for user in self._users.values():
+            user.close()

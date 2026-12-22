@@ -1,3 +1,4 @@
+import { account } from '@/services/httpClient';
 import { adoptLegacyKey, storageKey } from '@alds/workbench/storage';
 import {
   ArrowRightOutlined,
@@ -50,7 +51,7 @@ const ReviewGrid = lazy(async () => ({
   default: (await import('@/modules/orders/ReviewGrid')).ReviewGrid,
 }));
 
-const showAllKey = storageKey('clinical', 'show-all');
+const showAllKey = storageKey('clinical', 'show-all' + (account.id ? '.' + account.id : ''));
 
 // Keep the draft across route changes, without writing order data to browser storage.
 type DraftState = ReturnType<typeof projectDraft> & { key: string; dirty: boolean };
@@ -137,7 +138,9 @@ export function SimulationSettingsPage() {
         const saved = prefs.preferences.hidden_order_columns;
         if (
           saved?.length ||
-          localStorage.getItem(adoptLegacyKey(localStorage, showAllKey, 'alds-show-all')) === '1'
+          localStorage.getItem(
+            account.id ? showAllKey : adoptLegacyKey(localStorage, showAllKey, 'alds-show-all'),
+          ) === '1'
         )
           setHidden(saved ?? []);
         setData(dataset);

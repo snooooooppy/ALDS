@@ -149,3 +149,32 @@ describe('request', () => {
     expect(sampleCalls).toBe(2);
   });
 });
+
+it('换号后拒绝旧标签页的写入，不重新获取令牌或重放请求', async () => {
+  vi.resetModules();
+  const { openSession, request: send, account } = await import('./httpClient');
+  const reload = vi.fn();
+  vi.stubGlobal('window', { location: { reload } });
+  const session = jsonResponse({ token: 'alice-token' });
+  session.headers.set('X-ALDS-User-ID', '1');
+  session.headers.set('X-ALDS-Username', encodeURIComponent('测试员'));
+  session.headers.set('X-ALDS-Maintain', '0');
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(session)
+    .mockResolvedValueOnce(
+      jsonResponse(
+        { code: 'SESSION_CHANGED', message: '请刷新', details: [], request_id: '' },
+        403,
+      ),
+    );
+  vi.stubGlobal('fetch', fetchMock);
+  expect(await openSession()).toBe(true);
+  expect(account).toEqual({ id: '1', name: '测试员', maintain: false });
+  await expect(send('/api/v1/orders/sample', { method: 'POST' })).rejects.toMatchObject({
+    code: 'SESSION_CHANGED',
+  });
+  expect(fetchMock.mock.calls[1][1].headers['X-ALDS-Token']).toBe('alice-token');
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(reload).toHaveBeenCalledOnce();
+});
