@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import threading
-from collections import OrderedDict
+from collections import Counter, OrderedDict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -131,6 +133,27 @@ class SimulationStore:
         self.generation = 0
         self._items: OrderedDict[str, SimulationSession] = OrderedDict()
         self._lock = threading.RLock()
+        self._pins: Counter[str] = Counter()
+
+    @contextmanager
+    def pin(self, sid: str) -> Iterator[None]:
+        with self._lock:
+            self._pins[sid] += 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._pins[sid] -= 1
+                if not self._pins[sid]:
+                    del self._pins[sid]
+                self._trim()
+
+    def _trim(self) -> None:
+        while len(self._items) > self._limit:
+            victim = next((sid for sid in self._items if sid not in self._pins), None)
+            if victim is None:
+                break
+            del self._items[victim]
 
     def add(self, session: SimulationSession, expected: int | None = None) -> None:
         with self._lock:
@@ -140,17 +163,22 @@ class SimulationStore:
             for other in self._items.values():
                 other.expired = True
             self._items[session.simulation_id] = session
-            while len(self._items) > self._limit:
-                self._items.popitem(last=False)
+            self._trim()
 
     def attach(self, session: SimulationSession) -> SimulationSession:
-        # Reopening an old result must never invalidate or evict live adjustments.
+        # Only personal plans backed by the journal enter through attach.
         with self._lock:
-            return self._items.setdefault(session.simulation_id, session)
+            sid = session.simulation_id
+            current = self._items.setdefault(sid, session)
+            self._items.move_to_end(sid)
+            self._trim()
+            return current
 
     def get(self, simulation_id: str) -> SimulationSession:
         with self._lock:
             session = self._items.get(simulation_id)
+            if session is not None:
+                self._items.move_to_end(simulation_id)
         if session is None:
             raise AppError("SIMULATION_NOT_FOUND", "模拟会话不存在或已过期", 404)
         return session

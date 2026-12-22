@@ -282,3 +282,32 @@ def test_ended_pagination(workspace):
     assert a.get(URL + "?offset=-1").status_code == 422
     a.post(G + "/plans/" + sid + "/reopen").raise_for_status()
     assert len(a.get(URL + "?ended=true&offset=50").json()) == 1
+
+
+def test_bounded_plan_and_batch_cache(workspace):
+    app, a, _ = workspace
+    cache = app.state.personal
+    cache._limit = 1
+    batch = multiple(a)
+    overview = a.get(API + "/datasets").json()
+    first = run(app, a, "first")
+    second = run(app, a, "second")
+    key = next(k for k in cache._users if k[1] == batch)
+    spaces = cache._users[key]
+    store = spaces.original.simulations._store
+    store._limit = 1
+    view = a.get(first).raise_for_status().json()
+    with store.pin(view["simulation_id"]):
+        a.get(second).raise_for_status()
+        assert list(store._items) == [view["simulation_id"]]
+    a.get(second).raise_for_status()
+    assert list(store._items) == [second.split("/")[-1]]
+    assert a.get(first).json() == view
+    with cache.lease(*key):
+        assert a.get(API + "/batches").status_code == 503
+        assert cache._users[key] is spaces
+    a.get(API + "/batches").raise_for_status()
+    assert key not in cache._users and spaces.original.simulations.jobs.closed
+    a.headers["X-ALDS-Workspace"] = overview["workspace_id"]
+    assert a.get(first).raise_for_status().json() == view
+    assert len(cache._users) == 1

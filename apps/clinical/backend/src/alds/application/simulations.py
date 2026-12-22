@@ -61,6 +61,7 @@ class SimulationService:
         self.worker = PackingWorkers()
         self.jobs = PackingJobs()
         self._store = store
+        self.pin = store.pin
         self._datasets = datasets
         self._orders = orders
         self._cached_view: tuple[tuple[Any, ...], bytes] | None = None

@@ -8,7 +8,7 @@ import secrets
 import sys
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -175,6 +175,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
+        leases = ExitStack()
+        request.state.leases = leases
+        try:
+            return await guarded(request, call_next)
+        finally:
+            if request.state.user:
+                await run_in_threadpool(leases.close)
+
+    async def guarded(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
         request.state.user = None
         request.state.workspaces = app.state.workspaces
         request.state.preferences = app.state.preferences_service
@@ -214,7 +225,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 batch = ""
             try:
                 request.state.workspaces = await run_in_threadpool(
-                    app.state.personal.get, user.user_id, batch
+                    request.state.leases.enter_context,
+                    app.state.personal.lease(user.user_id, batch),
                 )
             except AppError as exc:
                 return _error(exc.code, exc.message, exc.status_code)

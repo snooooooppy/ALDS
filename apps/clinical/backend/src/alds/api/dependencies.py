@@ -37,6 +37,7 @@ def get_simulation_service(request: Request) -> SimulationService:
         and request.state.user
         and request.state.workspace is request.state.workspaces.original
     ):
+        request.state.leases.enter_context(service.pin(sid))
         service.reopen(
             request.app.state.calculations,
             request.state.user.user_id,
