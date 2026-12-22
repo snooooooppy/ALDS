@@ -73,6 +73,17 @@ IP 和端口可以保留。新包支持 `https://服务器IP:8501`。由公司 C
 
 首次切换执行 `sudo bash deploy.sh "$SERVER_IP" https`。脚本预检 IP、链和密钥，随后使用 HTTPS 自检。重复部署沿用 .env 中的协议，升级到新目录时一并安全迁移 .env 和 tls/。更新证书后重建 gateway 并重新执行 check.sh。没有证书的旧灰度环境只限模拟数据，维持单人轮用，默认 http。两个协议不能同时占用同一 IP 的 8501。
 
+### 临床个人账号试验（仅限独立测试卷）
+
+HTTPS 默认仍是共享模式。启用账号前先停写、导出结果并独立备份，确保新包及配置完整。以下命令仅适用于支持登录的新包。首位账号获得管理和主数据维护权限并接收旧偏好，口令交互输入，至少 12 个字符。商业化账号不变。
+
+```bash
+sudo bash deploy.sh "$SERVER_IP" https 1
+sudo docker compose exec clinical python -m alds.ops.accounts create operator01
+```
+
+仅服务器控制台可运行账号维护命令。将 `create operator01` 换成 `reset operator01`、`disable operator01`、`enable operator01` 或 `revoke operator01` 分别重置口令、停用、启用或撤销全部登录。`roles operator01 --admin --maintain` 整体设置权限，省略的权限会移除。普通登录最长 8 小时，个人设备可选 7 天。升级保留 .env 的 `ALDS_REQUIRE_LOGIN=1`。回退旧版必须恢复启用账号前的配套备份，禁止让旧版直接接管账号库。订单和结果仍在内存中，不开放多人灰度。
+
 ## 4. 办公电脑访问
 
 HTTPS 部署将下表的 http 改为 https，并将「服务器IP」替换为实际 IPv4。部署成功后终端也会打印实际地址。

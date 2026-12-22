@@ -48,6 +48,10 @@ def test_https_gateway(tmp_path: Path) -> None:
             trust_env=False,
         ) as clinical,
     ):
+        assert clinical.get("/api/v1/session").status_code == 401
+        clinical.post(
+            "/api/v1/session/login", json={"username": "sample", "password": "synthetic-only"}
+        ).raise_for_status()
         clinical.headers["X-ALDS-Token"] = (
             clinical.get("/api/v1/session").raise_for_status().json()["token"]
         )
@@ -56,3 +60,5 @@ def test_https_gateway(tmp_path: Path) -> None:
         wrong = {"Origin": origin.replace("https:", "http:")}
         assert clinical.put("/api/v1/preferences", json=payload, headers=wrong).status_code == 403
         test_full_flow.test_full_execution_flow(clinical)
+        clinical.post("/api/v1/session/logout").raise_for_status()
+        assert clinical.get("/api/v1/session").status_code == 401

@@ -29,6 +29,7 @@ services:
     image: alds-clinical:offline-uat-p1
     environment:
       ALDS_SERVER: "1"
+      ALDS_REQUIRE_LOGIN: "${ALDS_REQUIRE_LOGIN:-0}"
       ALDS_PUBLIC_HOST: "${ALDS_SERVER_IP}"
       ALDS_PUBLIC_SCHEME: "${ALDS_PUBLIC_SCHEME:-http}"
       ALDS_PUBLIC_PORT: "8501"

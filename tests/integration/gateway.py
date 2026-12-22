@@ -22,7 +22,12 @@ def running_gateway(tls: Path | None = None) -> Iterator[str]:
     scheme = "https" if tls else "http"
     origin = f"{scheme}://127.0.0.1:8501"
     verify = ssl.create_default_context(cafile=tls / "ca.pem") if tls else True
-    env = dict(os.environ, ALDS_SERVER_IP="127.0.0.1", ALDS_PUBLIC_SCHEME=scheme)
+    env = dict(
+        os.environ,
+        ALDS_SERVER_IP="127.0.0.1",
+        ALDS_PUBLIC_SCHEME=scheme,
+        ALDS_REQUIRE_LOGIN="1" if tls else "0",
+    )
     # The commercial image expects a mounted account file. Never copy a user's config.
     scratch = ROOT / "dist"
     scratch.mkdir(exist_ok=True)
@@ -52,6 +57,16 @@ def running_gateway(tls: Path | None = None) -> Iterator[str]:
         try:
             compose("up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "180")
             if tls:
+                compose(
+                    "exec",
+                    "-T",
+                    "clinical",
+                    "python",
+                    "-c",
+                    "from alds.adapters.persistence.accounts import Accounts; "
+                    "from alds.config.settings import Settings; "
+                    "Accounts(Settings.from_env().paths.database_path).manage('create','sample','synthetic-only')",
+                )
                 subprocess.run(["bash", "check.sh"], cwd=stage, check=True)
             with httpx.Client(
                 base_url=origin, trust_env=False, timeout=30, verify=verify
@@ -64,7 +79,7 @@ def running_gateway(tls: Path | None = None) -> Iterator[str]:
                 )
                 assert client.get("/clinical/favicon.svg").status_code == 200
                 assert client.get("/api/v1/health").status_code == 404
-                assert client.get("/clinical/api/v1/unknown").status_code == 404
+                assert client.get("/clinical/api/v1/unknown").status_code == (401 if tls else 404)
                 bookmark = client.get("/master-data?source=bookmark")
                 assert bookmark.headers["location"] == "/clinical/master-data?source=bookmark"
                 slash = client.get("/clinical/api/v1/health/?probe=a%2Fb")

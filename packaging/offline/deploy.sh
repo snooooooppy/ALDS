@@ -18,6 +18,17 @@ fi
 scheme=${2:-}
 if [[ -z $scheme && -f .env ]]; then scheme=$(sed -n 's/^ALDS_PUBLIC_SCHEME=//p' .env); fi
 scheme=${scheme:-http}
+login=${3:-}
+if [[ -z $login && -f .env ]]; then login=$(sed -n 's/^ALDS_REQUIRE_LOGIN=//p' .env); fi
+login=${login:-0}
+if [[ $login != 0 && ( $login != 1 || $scheme != https ) ]]; then
+    echo "登录开关只接受 0 或 1，启用时必须使用 https"
+    exit 1
+fi
+if [[ $login == 0 && -f .env ]] && grep -qx 'ALDS_REQUIRE_LOGIN=1' .env; then
+    echo '已启用个人账号，禁止退回共享模式'
+    exit 1
+fi
 case "$scheme" in
     https)
         command -v curl >/dev/null
@@ -35,8 +46,8 @@ case "$scheme" in
     http) ;;
     *) echo "访问协议必须为 http 或 https"; exit 1 ;;
 esac
-export ALDS_SERVER_IP="$ip" ALDS_PUBLIC_SCHEME="$scheme"
-printf 'ALDS_SERVER_IP=%s\nALDS_PUBLIC_SCHEME=%s\n' "$ip" "$scheme" > .env
+export ALDS_SERVER_IP="$ip" ALDS_PUBLIC_SCHEME="$scheme" ALDS_REQUIRE_LOGIN="$login"
+printf 'ALDS_SERVER_IP=%s\nALDS_PUBLIC_SCHEME=%s\nALDS_REQUIRE_LOGIN=%s\n' "$ip" "$scheme" "$login" > .env
 mkdir -p config input_tables
 chmod 700 config
 chmod 755 input_tables
