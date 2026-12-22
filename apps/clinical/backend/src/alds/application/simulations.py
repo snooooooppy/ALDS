@@ -38,6 +38,7 @@ from alds.domain import adjustments as ADP
 from alds.domain import master, pricing
 from alds.domain import packing as V
 from alds.domain import schema as SCH
+from alds.ops.governance import require_space
 from alds.shared.errors import AppError
 
 MAX_CACHED_VIEW_BYTES = 4 * 1024 * 1024
@@ -105,7 +106,10 @@ class SimulationService:
                 session.shipment_ids = report["order_ids"]
             session.expired = bool(queue.get(owner, sid)["stale"])
             session = self._store.attach(session)
-        if not session.expired and queue.get(owner, sid)["stale"]:
+        status = queue.get(owner, sid)
+        if status["status"] != "succeeded":
+            raise AppError("PLAN_CLOSED", "方案已结束或已过保留期", 409)
+        if not session.expired and status["stale"]:
             session.expired = True
 
     def _publication(self, sid: str) -> AbstractContextManager[None]:
@@ -500,6 +504,7 @@ class SimulationService:
                     session
                 ):
                     raise AppError("DISPATCH_CHANGED", "选票与已勾选范围不符", 409)
+                require_space(self.plans.path)
                 files = self.archive.build_files(batch, summary)
                 summary = self.plans.confirm_report(
                     write.owner,

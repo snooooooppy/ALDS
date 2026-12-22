@@ -7,7 +7,7 @@ import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from alds.config.settings import Settings
 
@@ -25,6 +25,7 @@ def backup_database(source: Path, backup_dir: Path, keep: int = 14) -> Path:
     try:
         with closing(sqlite3.connect(source)) as src, closing(sqlite3.connect(pending)) as dst:
             src.backup(dst)
+            dst.execute("PRAGMA journal_mode=DELETE")
             if dst.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                 raise sqlite3.DatabaseError("备份完整性校验失败")
         pending.replace(target)
@@ -37,21 +38,34 @@ def backup_database(source: Path, backup_dir: Path, keep: int = 14) -> Path:
 def restore_database(backup: Path, target: Path) -> Path:
     if not backup.exists():
         raise FileNotFoundError(f"备份不存在：{backup}")
+    if target.exists() or any(
+        Path(str(target) + suffix).exists() for suffix in ("-wal", "-shm", "-journal")
+    ):
+        raise FileExistsError("恢复目标须为空，请另选独立数据目录")
     target.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(backup)) as src, closing(sqlite3.connect(target)) as dst:
-        src.backup(dst)
-        # Restoring an older snapshot must not revive a revoked login.
-        if dst.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='clinical_session'"
-        ).fetchone():
-            with dst:
-                dst.execute("DELETE FROM clinical_session")
-                if dst.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='calculation_job'"
-                ).fetchone():
-                    dst.execute("""UPDATE calculation_job SET status=CASE WHEN status='cancelling'
-                    THEN 'cancelled' ELSE 'interrupted' END,finished=unixepoch(),executor=NULL
-                    WHERE status IN ('queued','running','cancelling')""")
+    with TemporaryDirectory(dir=target.parent) as scratch:
+        pending = Path(scratch) / "restored.db"
+        with (
+            closing(sqlite3.connect(backup.resolve().as_uri() + "?mode=ro", uri=True)) as src,
+            closing(sqlite3.connect(pending)) as dst,
+        ):
+            src.backup(dst)
+            # Restoring an older snapshot must not revive a revoked login.
+            if dst.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='clinical_session'"
+            ).fetchone():
+                with dst:
+                    dst.execute("DELETE FROM clinical_session")
+                    if dst.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='calculation_job'"
+                    ).fetchone():
+                        dst.execute("""UPDATE calculation_job SET status=CASE
+                        WHEN status='cancelling'
+                        THEN 'cancelled' ELSE 'interrupted' END,finished=unixepoch(),executor=NULL
+                        WHERE status IN ('queued','running','cancelling')""")
+            if dst.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                raise sqlite3.DatabaseError("恢复完整性校验失败")
+        target.hardlink_to(pending)
     return target
 
 

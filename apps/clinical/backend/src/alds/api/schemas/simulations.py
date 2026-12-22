@@ -294,6 +294,7 @@ class Reservation(ApiModel):
 
 
 class ShipmentSummary(ApiModel):
+    expired: bool = False
     report_id: str | None = None
     remaining: int = 0
     duplicate: bool = False

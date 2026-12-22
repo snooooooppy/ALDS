@@ -384,6 +384,32 @@ class DatasetRepository:
                     )
                     or 0
                 ) + 1
+                if self.journal:
+                    keys = {encode(business_key(kind, r)) for r in rows}
+                    parked = set(
+                        session.scalars(
+                            text("SELECT identity FROM disabled_master WHERE kind=:kind"),
+                            dict(kind=kind),
+                        )
+                    )
+                    for identity in keys.intersection(parked):
+                        if audit_source not in ("enable", "restore"):
+                            raise AppError("DISABLED_MASTER", "业务键已停用，请先重新启用", 409)
+                        session.execute(
+                            text(
+                                "DELETE FROM disabled_master WHERE kind=:kind AND identity=:ident"
+                            ),
+                            dict(kind=kind, ident=identity),
+                        )
+                    if audit_source in ("disable", "restore"):
+                        for item in before:
+                            identity = encode(business_key(kind, item))
+                            if identity not in keys:
+                                session.execute(
+                                    text("""INSERT INTO disabled_master(kind,identity,payload)
+                                    VALUES(:kind,:identity,:payload)"""),
+                                    dict(kind=kind, identity=identity, payload=encode(item)),
+                                )
                 imported = set((imported_keys or {}).get(kind, []))
                 self._log_changes(session, kind, version, before, rows, imported, audit_source)
                 label = source or ("Excel 导入" if imported else "在线维护")
@@ -400,7 +426,7 @@ class DatasetRepository:
                     )
                     or 1
                 ) + 1
-                self._log_changes(session, "zones", version, details, zones, set())
+                self._log_changes(session, "zones", version, details, zones, set(), audit_source)
                 self._write_temperatures(
                     session, [z["temperature"] for z in zones if z["enabled"] == "1"]
                 )

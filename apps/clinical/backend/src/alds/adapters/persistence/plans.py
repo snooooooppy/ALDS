@@ -15,6 +15,7 @@ from sqlalchemy import text
 from alds.adapters.persistence.calculations import Calculations
 from alds.adapters.persistence.collaboration import Row, encode, now, write_context
 from alds.ops.backup import backup_database
+from alds.ops.governance import require_space
 from alds.shared.errors import AppError
 
 DDL = [
@@ -163,7 +164,8 @@ class Plans(Calculations):
                 """SELECT j.id,p.number,j.revision,j.params,r.number report_id
                 FROM calculation_job j JOIN shipment_plan p ON p.sid=j.id
                 LEFT JOIN shipment_report r ON r.sid=j.id
-                WHERE j.owner=? AND j.batch=? ORDER BY j.finished DESC,j.seq DESC""",
+                WHERE j.owner=? AND j.batch=? AND j.status='succeeded'
+                ORDER BY j.finished DESC,j.seq DESC""",
                 (owner, batch),
             )
             return [
@@ -268,6 +270,7 @@ class Plans(Calculations):
         acknowledged: bool,
         files: dict[str, bytes],
     ) -> Row:
+        require_space(self.path)
         sid = summary["simulation_id"]
         originals = []
         for kind in ("simulation", "appointment"):
@@ -322,13 +325,13 @@ class Plans(Calculations):
     def recent(self, owner: int, before: int | None) -> tuple[list[Row], int]:
         with self.connect() as db:
             rows = db.execute(
-                """SELECT seq,summary FROM shipment_report WHERE owner=?
+                """SELECT seq,summary,expired FROM shipment_report WHERE owner=?
                 AND (? IS NULL OR seq<?) ORDER BY seq DESC LIMIT 4""",
                 (owner, before, before),
             ).fetchall()
-            return [json.loads(r["summary"]) for r in rows[:3]], rows[2]["seq"] if len(
-                rows
-            ) > 3 else 0
+            return [
+                dict(json.loads(r["summary"]), expired=r["expired"] is not None) for r in rows[:3]
+            ], rows[2]["seq"] if len(rows) > 3 else 0
 
     def download(self, owner: int, sid: str, kind: str) -> bytes:
         with self.connect() as db:

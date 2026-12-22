@@ -1,3 +1,4 @@
+import { MasterRecovery } from '@/modules/datasets/MasterRecovery';
 import { account } from '@/services/httpClient';
 import { usePrivateDraft } from '@/services/usePrivateDraft';
 import { useEffect, useRef, useState, useMemo } from 'react';
@@ -311,6 +312,13 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
           </p>
         </div>
         <div className="mc-tools">
+          {account.id && account.maintain && !base.sample && (
+            <MasterRecovery
+              initial={calculation ? 'settings' : tab}
+              disabled={unsaved || busy}
+              saved={saved}
+            />
+          )}
           <button className="portal-btn" onClick={() => showHistory(true)}>
             <Icon name="history" /> 操作日志
           </button>

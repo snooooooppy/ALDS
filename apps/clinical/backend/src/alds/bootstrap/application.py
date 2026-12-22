@@ -33,6 +33,7 @@ from alds.config.constants import API_PREFIX, APP_DISPLAY_NAME
 from alds.config.runtime_paths import resource_root
 from alds.config.settings import Settings
 from alds.infrastructure.logging.setup import configure_logging
+from alds.ops.governance import Governance, disk
 from alds.shared.errors import AppError
 
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -133,6 +134,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         calculations = Calculations(journal)
         calculations.initialize()
         Plans(journal).initialize()
+        governance = Governance(journal)
+        governance.initialize()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -156,6 +159,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = app_settings
     app.state.database = database
+    app.state.governance = governance if enabled else None
     app.state.calculations = calculations if enabled else None
     app.state.journal = dataset_repository.journal
     app.state.accounts = accounts if enabled else None
@@ -255,6 +259,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return _error("WORKSPACE_CHANGED", "工作区已变化，请刷新后重试", 409)
         context = None
         if request.state.user and request.state.workspace is request.state.workspaces.original:
+            route = path.removeprefix(API_PREFIX)
+            heavy = (
+                route in ("/orders/dimensions", "/orders", "/master", "/calculation-jobs")
+                or route.startswith("/datasets/")
+                or route.endswith(("/import", "/resume", "/publish"))
+                or route.startswith("/drafts/")
+                or "/batches/" in route
+            )
+            if request.method not in _SAFE_METHODS and heavy and disk(database.path)["critical"]:
+                return _error(
+                    "STORAGE_LOW", "磁盘空间不足，暂停新增大文件、测算与归档，请联系管理员", 507
+                )
             context = Write(
                 request.state.user.user_id,
                 request.headers.get("X-ALDS-Master"),

@@ -21,6 +21,7 @@ from alds.adapters.persistence.repositories import DatasetRepository
 from alds.application.orders import OrderSession
 from alds.application.simulations import SimulationService, SimulationStore
 from alds.config.settings import Settings
+from alds.ops.governance import disk
 from alds.shared.errors import AppError
 
 
@@ -114,6 +115,9 @@ def main() -> None:
     executor = uuid4().hex
     try:
         while not stop.is_set():
+            if disk(database.path)["critical"]:
+                stop.wait(5)
+                continue
             job = queue.claim(executor)
             if job:
                 execute(queue, job, stop)

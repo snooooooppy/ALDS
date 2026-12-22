@@ -37,16 +37,20 @@ function BatchRow({ batch }: { batch: Shipment }) {
         {batch.committed_at && ' · ' + timestamp.format(new Date(batch.committed_at))}
       </small>
       <RelatedBatches batch={batch} />
-      <div className="prep-downloads">
-        <DownloadLink href={reportUrl(batch.simulation_id, 'simulation')}>
-          <DownloadOutlined aria-hidden />
-          模拟结果
-        </DownloadLink>
-        <DownloadLink href={reportUrl(batch.simulation_id, 'appointment')}>
-          <DownloadOutlined aria-hidden />
-          预约单
-        </DownloadLink>
-      </div>
+      {batch.expired ? (
+        <span>报表已过保留期，已确认原票仍锁定</span>
+      ) : (
+        <div className="prep-downloads">
+          <DownloadLink href={reportUrl(batch.simulation_id, 'simulation')}>
+            <DownloadOutlined aria-hidden />
+            模拟结果
+          </DownloadLink>
+          <DownloadLink href={reportUrl(batch.simulation_id, 'appointment')}>
+            <DownloadOutlined aria-hidden />
+            预约单
+          </DownloadLink>
+        </div>
+      )}
     </div>
   );
 }
