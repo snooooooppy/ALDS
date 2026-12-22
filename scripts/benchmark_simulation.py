@@ -63,7 +63,7 @@ def _adjust(client: Any, path: str, orders: list[dict[str, Any]]) -> float:
     raise RuntimeError("没有可换箱的单温区订单")
 
 
-def run(args: argparse.Namespace) -> tuple[dict[str, float], str]:
+def run(args: argparse.Namespace) -> tuple[dict[str, float], str, dict[str, Any]]:
     # Do not import the web application in spawned solver processes.
     from fastapi.testclient import TestClient
 
@@ -196,7 +196,29 @@ def run(args: argparse.Namespace) -> tuple[dict[str, float], str]:
             total = result["cost_summary"]["current"]
             summary = f"覆盖 {covered}，待维护 {pending}，运费 {total} 元"
             summary += f"，结果 SHA-256 {digest}"
-    return stats, summary
+    return stats, summary, result
+
+
+def first_difference(left: Any, right: Any, path: str = "$") -> str:
+    """Report a field path without logging the order contents."""
+    if type(left) is not type(right):
+        return path
+    if isinstance(left, dict):
+        for key in sorted(left.keys() | right.keys()):
+            child = f"{path}.{key}"
+            if key not in left or key not in right:
+                return child
+            if diff := first_difference(left[key], right[key], child):
+                return diff
+    elif isinstance(left, list):
+        if len(left) != len(right):
+            return f"{path}.length"
+        for i, (a, b) in enumerate(zip(left, right, strict=True)):
+            if diff := first_difference(a, b, f"{path}[{i}]"):
+                return diff
+    elif left != right:
+        return path
+    return ""
 
 
 def main() -> None:
@@ -212,13 +234,23 @@ def main() -> None:
     args = parser.parse_args()
     if min(args.copies, args.runs) < 1:
         parser.error("copies 和 runs 须为正整数")
-    samples = [run(args) for _ in range(args.runs)]
-    summaries = {summary for _, summary in samples}
-    if len(summaries) != 1:
-        raise RuntimeError(f"各次回放结果不一致 {summaries}")
-    print(f"{args.mode} cost {args.runs} 次，{summaries.pop()}")
-    for name in samples[0][0]:
-        print(f"{name} 中位数 {median(s[name] for s, _ in samples):.1f}")
+    samples = []
+    baseline = None
+    differences = []
+    for index in range(1, args.runs + 1):
+        stats, summary, result = run(args)
+        print(f"第 {index} 次，模拟 {stats['模拟 ms']:.1f} ms，{summary}", flush=True)
+        samples.append(stats)
+        if baseline is None:
+            baseline, reference = result, summary
+        elif summary != reference:
+            differences.append((index, first_difference(baseline, result) or "JSON 编码"))
+        del result
+    if differences:
+        raise RuntimeError(f"与首次回放不一致的轮次及首个差异字段 {differences}")
+    print(f"{args.mode} cost {args.runs} 次，{reference}")
+    for name in samples[0]:
+        print(f"{name} 中位数 {median(s[name] for s in samples):.1f}")
     if sys.platform != "win32":
         import resource
 
