@@ -8,10 +8,11 @@ tmp=$(mktemp -d "$PWD/dist/build.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 out=$tmp/alds-offline
 archive=alds-office-ubuntu24.04-amd64.tar.gz
-mkdir -p "$out/docker-debs" "$tmp/gateway"
+tag=offline-uat-p1
+mkdir -p "$out/docker-debs" "$tmp/commercial/app"
 cp "$src"/{README.md,compose.yaml,deploy.sh,install-docker.sh,check.sh} "$out/"
 # Only the explicitly requested test accounts may enter this internal archive.
-install -m 600 commercial-logistics/user_config.json "$out/test-users.json"
+install -m 600 "${ALDS_TEST_USERS_FILE:-commercial-logistics/user_config.json}" "$out/test-users.json"
 uv run --no-sync python - "$out/test-users.json" <<'PYTHON'
 import json
 import sys
@@ -28,25 +29,22 @@ while read -r hash url; do
 done < "$src/debs.lock"
 (cd "$out" && shasum -a 256 -c docker-debs.sha256)
 
-(cd web && npm ci && npm run build -- --base=/clinical/ --outDir="$tmp/gateway/clinical")
-cp "$src/gateway.conf" "$tmp/gateway/"
-docker build --platform linux/amd64 -f "$src/Gateway.Dockerfile" -t alds-gateway:offline-ip-v1 "$tmp/gateway"
+(cd web && npm ci)
+bash "$src/prepare-clinical.sh" "$tmp"
+docker build --platform linux/amd64 -f "$src/Gateway.Dockerfile" -t "alds-gateway:$tag" "$tmp/gateway"
 
-uv export --frozen --no-dev --no-emit-project --no-hashes -o "$tmp/clinical.txt" >/dev/null
+cp -R commercial-logistics/src "$tmp/commercial/app/"
 for app in clinical commercial; do
-    source_dir=src
     req=(-r "$tmp/clinical.txt")
     if [[ $app == commercial ]]; then
-        source_dir=commercial-logistics/src
         req=(-r commercial-logistics/pyproject.toml --extra web)
     fi
     uv pip install "${req[@]}" --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
         --only-binary :all: --target "$tmp/$app/lib"
-    cp -R "$source_dir" "$tmp/$app/src"
-    find "$tmp/$app/src" -name __pycache__ -type d -prune -exec rm -rf {} +
-    docker build --platform linux/amd64 -f "$src/Python.Dockerfile" -t "alds-$app:offline-ip-v1" "$tmp/$app"
+    find "$tmp/$app/app" -name __pycache__ -type d -prune -exec rm -rf {} +
+    docker build --platform linux/amd64 -f "$src/Python.Dockerfile" -t "alds-$app:$tag" "$tmp/$app"
 done
-docker image save -o "$out/images.tar" alds-{gateway,commercial,clinical}:offline-ip-v1
+docker image save -o "$out/images.tar" alds-{gateway,commercial,clinical}:"$tag"
 (cd "$out" && shasum -a 256 images.tar test-users.json docker-debs.sha256 install-docker.sh deploy.sh check.sh compose.yaml README.md > SHA256SUMS)
 umask 077
 COPYFILE_DISABLE=1 tar -C "$tmp" -czf "$tmp/$archive" alds-offline

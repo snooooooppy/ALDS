@@ -30,8 +30,16 @@ fi
 chmod 644 config/user_config.json
 docker image load -i images.tar
 for service in gateway clinical commercial; do
-    [[ $(docker image inspect "alds-$service:offline-ip-v1" --format '{{.Os}}/{{.Architecture}}') == linux/amd64 ]]
+    [[ $(docker image inspect "alds-$service:offline-uat-p1" --format '{{.Os}}/{{.Architecture}}') == linux/amd64 ]]
 done
+# Validate the clinical image and the existing volume before launching any service.
+docker compose -f compose.yaml run --rm --no-deps --pull never -T clinical python -c '
+from alds.adapters.persistence.db import check_server_database
+from alds.config.runtime_paths import resource_root
+from alds.config.settings import Settings
+if not (resource_root() / "web/dist/clinical/index.html").is_file():
+    raise SystemExit("缺少临床前端资源")
+check_server_database(Settings.from_env().paths.database_path)'
 docker compose -f compose.yaml run --rm --no-deps --pull never -T commercial python -c '
 import json
 with open("user_config.json", encoding="utf-8") as f:

@@ -85,3 +85,24 @@ def test_launch_failure_leaves_clinical_healthy(
     with TestClient(app, base_url="http://127.0.0.1") as client:
         assert client.head("/commercial/").status_code == 503
         assert client.get("/api/v1/health").json()["status"] == "ok"
+
+
+def test_server_never_starts_local_streamlit(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ALDS_SERVER", "1")
+    start = Mock()
+    with TestClient(
+        create_app(settings, start_commercial=start), base_url="http://127.0.0.1:8501"
+    ) as client:
+        assert client.get("/commercial/").status_code == 404
+        start.assert_not_called()
+
+
+def test_startup_uses_custom_commercial_port_from_env_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("ALDS_COMMERCIAL_PORT", raising=False)
+    (tmp_path / ".env").write_text("ALDS_COMMERCIAL_PORT=8511\n")
+    assert Settings.from_env().commercial_port == 8511

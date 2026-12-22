@@ -1,0 +1,423 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+a {
+  text-decoration: none;
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.dispatch-header {
+  border-bottom: 1px solid var(--line);
+}
+.dispatch-bar,
+.dispatch-brand {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.dispatch-brand {
+  gap: 10px;
+  white-space: nowrap;
+}
+.dispatch-brand strong {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
+.dispatch-brand b {
+  font-family: 'Avenir Next', system-ui, sans-serif;
+}
+.master-link {
+  padding: 6px 12px;
+  background: var(--soft);
+  color: var(--accent);
+  border-radius: 6px;
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .master-link {
+    display: none;
+  }
+}
+.commercial-entry[href]:is(:hover, :focus-visible) {
+  border-color: var(--accent);
+  box-shadow: 0 9px 32px var(--shade);
+}
+.commercial-entry[href]:is(:hover, :focus-visible) :is(h2, span) {
+  color: var(--accent);
+}
+.logistics-hub {
+  --line: #dfe7f1;
+  --soft: #e1f3ff;
+  color: var(--ink);
+  font:
+    13px/1.55 system-ui,
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  --canvas: #f5f8fc;
+  --surface: #fcfdff;
+  --ink: #102846;
+  --ink2: #455e79;
+  --accent: #006ba6;
+  --link-text: #fafdff;
+  --frost: #f3faff;
+  --sky: #d2ecff;
+  --arc: rgb(252 254 255 / 58%);
+  --edge: #ccdfef;
+  --shade: #28579012;
+  --layout-width: min(1184px, 100% - 96px);
+  --ease: cubic-bezier(0.2, 0.72, 0.22, 1);
+  min-height: 100dvh;
+  background: var(--canvas);
+}
+.logistics-hub .dispatch-header {
+  background: var(--surface);
+  position: relative;
+}
+.logistics-hub .dispatch-bar,
+.hub-main {
+  width: var(--layout-width);
+  margin-inline: auto;
+}
+.logistics-hub .dispatch-bar {
+  padding: 0;
+  height: 72px;
+}
+.logistics-hub .dispatch-brand strong {
+  background: var(--accent);
+  color: var(--link-text);
+}
+.logistics-hub .dispatch-brand b {
+  font-size: 21px;
+  letter-spacing: 0.015em;
+}
+.logistics-hub h1 {
+  margin: 0 0 0 6px;
+  padding-left: 16px;
+  font-size: 16px;
+  font-weight: 550;
+  line-height: 1.25;
+  border-left: 1px solid var(--edge);
+}
+.logistics-hub :is(.updates-trigger, .updates-dialog button, .updates-list li) {
+  color: var(--ink2);
+}
+.logistics-hub :is(.updates-dialog) {
+  background: var(--surface);
+}
+.logistics-hub
+  :is(
+    .updates-trigger:hover,
+    .updates-dialog button:hover,
+    .updates-filters [aria-pressed='true']
+  ) {
+  background: var(--soft);
+  color: var(--accent);
+}
+.hub-main {
+  display: grid;
+  gap: clamp(16px, 2.5dvh, 26px);
+  padding-block: clamp(32px, 8dvh, 96px) 32px;
+}
+.clinical-entry,
+.commercial-entry {
+  display: grid;
+  position: relative;
+  align-items: center;
+  border-radius: 24px;
+  overflow: hidden;
+}
+.clinical-entry {
+  text-decoration: none;
+  color: var(--ink);
+  grid-template-columns: 1fr 1fr;
+  min-height: clamp(380px, 56dvh, 552px);
+  border: 1px solid var(--edge);
+  background: linear-gradient(110deg, var(--frost) 26%, var(--sky) 100%);
+  box-shadow: 0 9px 32px var(--shade);
+}
+.clinical-entry::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-radial-gradient(
+    circle at 74% 55%,
+    transparent 0 61px,
+    var(--arc) 62px,
+    transparent 63px 95px
+  );
+  mask-image: linear-gradient(90deg, transparent 32%, #111 86%);
+}
+.clinical-copy {
+  position: relative;
+  padding: 48px 0 48px clamp(36px, 6vw, 88px);
+}
+.clinical-copy > [lang] {
+  display: block;
+  color: var(--accent);
+  font:
+    600 13px/1.4 'Avenir Next',
+    system-ui,
+    sans-serif;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+.clinical-entry h2 {
+  margin: 16px 0;
+  font-size: clamp(30px, 3.85vw, 52px);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.24;
+}
+.clinical-entry p {
+  margin: 0;
+  color: var(--ink2);
+  font-size: clamp(14px, 1.3vw, 17px);
+  line-height: 1.8;
+  text-wrap: pretty;
+}
+.clinical-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 24px;
+  height: 50px;
+  margin-top: clamp(28px, 5dvh, 48px);
+  border-radius: 12px;
+  color: var(--link-text);
+  background: var(--accent);
+  font-size: 16px;
+  font-weight: 600;
+  box-shadow: 0 6px 14px var(--shade);
+  white-space: nowrap;
+}
+.clinical-action .anticon {
+  font-size: 19px;
+}
+.packing-scene {
+  display: block;
+  position: relative;
+  width: 100%;
+  max-height: clamp(380px, 56dvh, 552px);
+  overflow: visible;
+  pointer-events: none;
+}
+.carton-left {
+  --lift: -94px;
+  --delay: 0ms;
+}
+.carton-middle {
+  --lift: -145px;
+  --delay: 110ms;
+}
+.carton-right {
+  --lift: -102px;
+  --delay: 220ms;
+}
+.carton {
+  transform: translateY(var(--lift));
+}
+.cooler-lid {
+  opacity: 0;
+}
+.commercial-entry {
+  grid-template-columns: auto 1fr auto;
+  gap: clamp(24px, 3vw, 48px);
+  padding: 20px clamp(36px, 6vw, 88px);
+  min-height: clamp(126px, 18dvh, 164px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.commercial-entry img {
+  width: clamp(126px, 16dvh, 178px);
+  height: auto;
+}
+.commercial-entry h2 {
+  margin: 0;
+  font-size: clamp(20px, 2vw, 26px);
+  font-weight: 600;
+  color: var(--ink2);
+}
+.commercial-entry span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ink2);
+  font-size: 15px;
+}
+.commercial-entry .anticon {
+  font-size: 17px;
+}
+
+@keyframes hub-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .clinical-entry {
+    animation: hub-in 0.55s var(--ease) backwards;
+  }
+  .commercial-entry {
+    animation: hub-in 0.55s 0.09s var(--ease) backwards;
+  }
+  .clinical-action,
+  .clinical-action .anticon {
+    transition: transform 0.4s var(--ease);
+  }
+  .packing-scene {
+    transition: transform 0.7s var(--ease);
+  }
+  .carton {
+    transition: transform 0.6s var(--ease) calc(380ms - var(--delay));
+  }
+  .cooler-lid {
+    transform: translateY(-155px);
+    transition:
+      transform 0.48s var(--ease),
+      opacity 0.22s ease-out;
+  }
+  .clinical-entry:is(:hover, :focus-visible) .carton {
+    transform: translateY(10px);
+    transition: transform 0.6s cubic-bezier(0.4, 0, 0.1, 1.06) var(--delay);
+  }
+  .clinical-entry:is(:hover, :focus-visible) .cooler-lid {
+    opacity: 1;
+    transform: translateY(0);
+    transition:
+      transform 0.62s cubic-bezier(0.37, 0.05, 0.17, 1.06) 0.6s,
+      opacity 0.24s ease-in 0.6s;
+  }
+  .clinical-entry:is(:hover, :focus-visible) .packing-scene {
+    transform: translateY(-6%) scale(1.04);
+    transition-duration: 1.2s;
+  }
+  .clinical-entry:is(:hover, :focus-visible) .clinical-action {
+    transform: translateY(-2px);
+  }
+  .clinical-entry:is(:hover, :focus-visible) .clinical-action .anticon {
+    transform: translateX(5px);
+  }
+  .clinical-entry:active .clinical-action {
+    transform: scale(0.98);
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .logistics-hub {
+    --canvas: #0c1522;
+    --surface: #131f30;
+    --ink: #eef6ff;
+    --ink2: #bbcee4;
+    --soft: #1c354b;
+    --line: #25384e;
+    --edge: #344e6c;
+    --accent: #80cdff;
+    --link-text: #09233d;
+    --frost: #13293f;
+    --sky: #183f60;
+    --arc: rgb(153 209 255 / 15%);
+    --shade: rgb(5 15 35 / 22%);
+  }
+}
+@media (max-width: 1023px) {
+  .logistics-hub {
+    --layout-width: calc(100% - 48px);
+  }
+  .clinical-copy {
+    padding-left: 32px;
+  }
+}
+@media (max-width: 767px) {
+  .logistics-hub {
+    --layout-width: calc(100% - 32px);
+  }
+  .logistics-hub .dispatch-bar {
+    height: 64px;
+    flex-wrap: nowrap;
+  }
+  .logistics-hub .dispatch-brand {
+    gap: 6px;
+  }
+  .logistics-hub .dispatch-brand strong {
+    height: 30px;
+    width: 30px;
+  }
+  .logistics-hub .dispatch-brand b {
+    font-size: 16px;
+  }
+  .logistics-hub h1 {
+    padding-left: 10px;
+    margin: 0;
+    font-size: 14px;
+  }
+  .hub-main {
+    padding-block: 24px;
+  }
+  .clinical-entry {
+    grid-template-columns: minmax(0, 1fr);
+    background: linear-gradient(170deg, var(--frost) 26%, var(--sky));
+  }
+  .clinical-entry::before {
+    background-position: center bottom;
+    mask-image: linear-gradient(transparent 20%, #111 85%);
+  }
+  .clinical-copy {
+    padding: 32px 24px 4px;
+  }
+  .clinical-copy > [lang] {
+    font-size: 11px;
+  }
+  .clinical-entry h2 {
+    font-size: clamp(26px, 7.5vw, 36px);
+    margin: 10px 0;
+  }
+  .clinical-action {
+    font-size: 14px;
+    height: 44px;
+    margin-top: 20px;
+    padding-inline: 18px;
+  }
+  .packing-scene {
+    max-height: clamp(205px, 35dvh, 330px);
+  }
+  .commercial-entry {
+    padding: 18px 20px;
+    gap: 4px 16px;
+    grid-template-columns: auto 1fr;
+    min-height: 0;
+  }
+  .commercial-entry img {
+    grid-row: span 2;
+    width: clamp(64px, 21vw, 112px);
+  }
+  .commercial-entry h2 {
+    font-size: clamp(15px, 4vw, 19px);
+    align-self: end;
+  }
+  .commercial-entry span {
+    font-size: 13px;
+    align-self: start;
+    gap: 6px;
+  }
+  .commercial-entry .anticon {
+    font-size: 14px;
+  }
+}
+@media (max-width: 374px) {
+  .logistics-hub .dispatch-brand b {
+    display: none;
+  }
+  .logistics-hub h1 {
+    border: 0;
+    padding: 0;
+  }
+}

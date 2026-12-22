@@ -1,0 +1,24 @@
+{
+  "name": "@alds/workbench",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    "./loading": "./PackingLoader.tsx",
+    "./download": "./DownloadLink.tsx",
+    "./illustrations": "./DispatchIllustrations.tsx",
+    "./layout": "./WorkbenchFrame.tsx",
+    "./preview": "./ImportPreview.tsx",
+    "./filter-table": "./FilterTable.tsx",
+    "./table": "./TableFilters.tsx",
+    "./storage": "./storage.ts"
+  },
+  "dependencies": {
+    "@ant-design/icons": "^6.3.4",
+    "antd": "^6.7.3"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}

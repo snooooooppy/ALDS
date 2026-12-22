@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
+from fastapi.testclient import TestClient
+
+from alds.bootstrap.application import create_app
+from alds.config.runtime_paths import RuntimePaths
 from alds.ops.backup import backup_database, restore_database
 
 
@@ -59,3 +64,20 @@ def test_invalid_database_does_not_publish_or_prune(tmp_path: Path) -> None:
     assert list(backups.iterdir()) == [old]
     with pytest.raises(ValueError):
         backup_database(source, backups, keep=0)
+
+
+def test_clinical_backup_reopens_in_fresh_application(client: TestClient, tmp_path: Path) -> None:
+    """Restore a live clinical database outside its source directory and restart the app."""
+    settings = client.app.state.settings
+    url = "/api/v1/preferences"
+    saved = client.put(url, json={"hidden_order_columns": ["药物名称"]}).raise_for_status().json()
+    master = client.get("/api/v1/master").raise_for_status().json()["data"]
+    backup = backup_database(settings.paths.database_path, tmp_path / "off-volume")
+    client.put(url, json={"hidden_order_columns": []}).raise_for_status()
+
+    paths = RuntimePaths.resolve(tmp_path / "restored")
+    restore_database(backup, paths.database_path)
+    with TestClient(create_app(replace(settings, paths=paths)), base_url="http://127.0.0.1") as app:
+        assert app.get(url).raise_for_status().json() == saved
+        assert app.get("/api/v1/master").raise_for_status().json()["data"] == master
+    assert client.get(url).raise_for_status().json() != saved

@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
 
 test('商业化服务不可用时仍可进入临床工作台并返回门户', async ({ page }) => {
-  await page.route('**/commercial/', (route) => route.fulfill({ status: 503 }));
   await page.goto('/');
   const clinical = page.getByRole('link', { name: /临床冷链智能装箱/ });
   await expect(page.getByText('商业化物流智能助手')).toBeVisible();
@@ -101,4 +100,23 @@ test('passes the dispatch city and selected carriers to simulation settings', as
   await expect(page.locator('.file-info')).toContainText('上海市');
   await expect(page.locator('.file-info')).toContainText('承运商甲');
   await expect(page.locator('.file-info')).not.toContainText('承运商乙');
+});
+
+test('从旧临床书签进入，跨工作台返回后保留原会话', async ({ page }) => {
+  await page.route('**/commercial/', (route) =>
+    route.request().method() === 'HEAD'
+      ? route.fulfill({ status: 204 })
+      : route.fulfill({ contentType: 'text/html', body: '<h1>Streamlit</h1>' }),
+  );
+  await page.goto('/data-preparation');
+  await expect(page).toHaveURL(/\/clinical\/data-preparation$/);
+  await page.getByRole('button', { name: '载入示例' }).click();
+  await expect(page.getByText('已载入 64 行 / 50 票订单')).toBeVisible();
+  await page.getByRole('link', { name: '返回应用门户' }).click();
+  await page.getByRole('link', { name: /商业化物流智能助手/ }).click();
+  await expect(page.getByRole('heading', { name: 'Streamlit' })).toBeVisible();
+  await page.goBack();
+  await page.getByRole('link', { name: /临床冷链智能装箱/ }).click();
+  await expect(page.getByText('已载入 64 行 / 50 票订单')).toBeVisible();
+  await page.getByRole('button', { name: '退出示例' }).click();
 });

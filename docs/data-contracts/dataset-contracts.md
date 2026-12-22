@@ -46,7 +46,7 @@ uv run python scripts/build_initial_data.py --check
 
 ## 在线维护
 
-在「调度员 → 主数据维护」选择相应页签，可按待补状态筛选、批量修改、下载模板及预览导入。Excel 和 CSV 均可导入，英文内部字段与中文模板表头参见 [master.py](../../src/alds/domain/master.py)。
+在「调度员 → 主数据维护」选择相应页签，可按待补状态筛选、批量修改、下载模板及预览导入。Excel 和 CSV 均可导入，英文内部字段与中文模板表头参见 [master.py](../../apps/clinical/backend/src/alds/domain/master.py)。
 
 1. 预览新增、同值跳过、同键更新及文件内冲突。冲突需先修正，更新需核对字段差异后确认。未出现在文件中的记录全部保留。
 2. 检查待补原因。产品可暂缺尺寸，箱型可暂缺内尺寸。初始化缺少时效的报价可原样保留，补齐后不可再次清空。

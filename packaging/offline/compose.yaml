@@ -10,7 +10,7 @@ x-app: &app
 services:
   gateway:
     <<: *app
-    image: alds-gateway:offline-ip-v1
+    image: alds-gateway:offline-uat-p1
     networks: [frontend, backend]
     environment:
       ALDS_SERVER_IP: "${ALDS_SERVER_IP:?Run deploy.sh with the server IPv4 address}"
@@ -23,12 +23,14 @@ services:
       retries: 6
   clinical:
     <<: *app
-    image: alds-clinical:offline-ip-v1
+    image: alds-clinical:offline-uat-p1
     environment:
-      ALDS_SERVER_IP: "${ALDS_SERVER_IP}"
+      ALDS_SERVER: "1"
+      ALDS_PUBLIC_HOST: "${ALDS_SERVER_IP}"
+      ALDS_PUBLIC_PORT: "8501"
       ALDS_PRODUCTION: "1"
       ALDS_DATA_DIR: /var/lib/alds
-    command: ["python", "-m", "uvicorn", "alds.bootstrap.application:create_app", "--factory", "--host", "0.0.0.0", "--port", "18765"]
+    command: ["python", "-m", "uvicorn", "alds.bootstrap.application:create_app", "--factory", "--host", "0.0.0.0", "--port", "18765", "--no-proxy-headers"]
     volumes:
       - clinical-data:/var/lib/alds
     healthcheck:
@@ -38,7 +40,7 @@ services:
       retries: 6
   commercial:
     <<: *app
-    image: alds-commercial:offline-ip-v1
+    image: alds-commercial:offline-uat-p1
     command: ["python", "-m", "streamlit", "run", "src/transport_optimizer/web_app.py", "--global.developmentMode=false", "--server.address=0.0.0.0", "--server.port=8501", "--server.baseUrlPath=commercial", "--server.headless=true", "--browser.gatherUsageStats=false"]
     volumes:
       - type: bind

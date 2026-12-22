@@ -1,0 +1,10 @@
+{
+  "name": "@alds/release-notes",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": "./ReleaseNotes.tsx",
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}

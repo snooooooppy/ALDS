@@ -66,7 +66,9 @@ def test_full_execution_flow(seeded_client: TestClient) -> None:
         if blocker["order_id"]
     }
     complete_ids -= blocked_ids
-    assert complete_ids
+    assert len(complete_ids) == 50
+    assert sum(len(order["rows"]) for order in first_body["orders"]) == 64
+    assert first_body["cost_summary"]["current"] == "19782.96"
 
     rows = client.get("/api/v1/orders").json()["rows"]
     kept = [row for row in rows if _order_key(row) in complete_ids]
@@ -82,8 +84,9 @@ def test_full_execution_flow(seeded_client: TestClient) -> None:
     assert validation["valid"] is True, validation
 
     # 3. 模拟结果：单票预览 → 保存，其他订单不变
-    target = simulation["orders"][0]
-    other = simulation["orders"][1]
+    target = next(order for order in simulation["orders"] if order["plan_no"] == "P101")
+    other = next(order for order in simulation["orders"] if order["plan_no"] == "P102")
+    assert (target["selected_supplier_id"], target["current_amount"]) == ("中集冷云", "279.00")
     selected = next(
         proposal
         for proposal in target["proposals"]
@@ -124,7 +127,8 @@ def test_full_execution_flow(seeded_client: TestClient) -> None:
     refreshed_other = next(
         order for order in refreshed["orders"] if order["order_id"] == other["order_id"]
     )
-    assert refreshed_target["current_amount"] != target["current_amount"]
+    assert refreshed_target["current_amount"] == "585.90"
+    assert refreshed["cost_summary"]["current"] == "20089.86"
     assert refreshed_target["revision"] == 1
     assert refreshed_other["current_amount"] == other["current_amount"]
     assert refreshed["cost_summary"]["current"] == saved.json()["cost_summary"]["current"]
@@ -154,6 +158,7 @@ def test_full_execution_flow(seeded_client: TestClient) -> None:
     # Every detailed amount should be summable once per ticket, even when
     # several suppliers could provide the same bill of cartons.
     costs = refreshed["cost_summary"]
+    assert [sheet.max_row - 1 for sheet in result_book] == [0, 50, 150, 150, 6]
     summary = result_book["成本汇总"]
     for metric, sheet, column, row, count in [
         ("current", "执行方案", "C", 3, "covered"),
@@ -173,7 +178,7 @@ def test_full_execution_flow(seeded_client: TestClient) -> None:
     appointment_book = load_workbook(io.BytesIO(appointment_export.content))
     assert appointment_book.sheetnames == ["Sheet1"]
     detail_rows = list(appointment_book["Sheet1"].iter_rows(values_only=True))
-    assert len(detail_rows) > 1
+    assert len(detail_rows) == 65  # 64 行订单明细和 1 行表头
 
     # 保存后撤销提交，导出重新被拦截
     second_save = client.patch(path, json={**body, "expected_revision": 1, "draft_id": None})

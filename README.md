@@ -1,6 +1,6 @@
 # ALDS · 临床冷链箱型智能推荐工作台
 
-面向内部业务人员的 Windows 单机离线工作台：导入报价、箱型、产品尺寸与当次订单，按温区逐段推荐箱型、多供应商并列比价、支持人工调整，最后校验并导出模拟结果与预约单。
+面向内部业务人员的临床工作台，支持本机运行和内网离线部署。导入报价、箱型、产品尺寸与当次订单，按温区逐段推荐箱型、多供应商并列比价、支持人工调整，最后校验并导出模拟结果与预约单。
 
 > 仓库内全部为模拟测试数据，不代表任何真实报价、订单或供应商价格。
 
@@ -10,16 +10,21 @@ Ubuntu 24.04 x86_64 服务器请参阅[内网离线部署](packaging/offline/REA
 
 本地源码和 Docker Compose 都可一次启动两个应用。打开 [智能物流门户](http://127.0.0.1:18765/)，点击「商业化物流智能助手」进入原 Streamlit 登录页。浏览器后退即可返回门户。商业化服务就绪后入口自动启用，等待期间可使用临床工作台。
 
+详见 [P1 迁移范围及并行开发约定](docs/migration/uat-clinical-p1.md)。
+
 ## 目录
 
 | 路径 | 说明 |
 |---|---|
-| `src/alds/` | 后端：`domain`（纯算法）、`application`（用例）、`adapters`（Packvium、表格、SQLite）、`api`（FastAPI）、`bootstrap`（启动/装配）、`ops`（备份） |
-| `web/` | React 19 + TypeScript + Vite 前端 |
+| `apps/clinical/backend/src/alds/` | 后端：`domain`（纯算法）、`application`（用例）、`adapters`（Packvium、表格、SQLite）、`api`（FastAPI）、`bootstrap`（启动/装配）、`ops`（备份） |
+| `apps/clinical/web/` | 临床 React 页面和 API 客户端 |
+| `apps/portal/` | 双入口门户 |
+| `packages/` | 装箱、表格、前端组件等共享包 |
+| `web/` | 工作区脚本、浏览器测试和本机构建输出 |
 | `commercial-logistics/` | 独立运行的商业化物流智能助手（Streamlit） |
 | `tests/` | pytest 覆盖装箱、业务规则、契约、数据导入、模拟/调整/导出、安全 |
 | `docs/` | 架构、业务规则、数据契约、迁移与交付文档 |
-| `packaging/windows/` | PyInstaller 免安装打包与 Windows CI |
+| `packaging/offline/` | 内网服务器的 Ubuntu 24.04 AMD64 离线交付 |
 
 ## Docker 快速部署（本机）
 
@@ -52,14 +57,14 @@ docker compose cp alds:/var/lib/alds/backups ./alds-backups
 首次使用先准备前端。更新前端后需重新构建 `web/dist`。
 
 ```bash
-uv sync --extra dev
+uv sync --extra dev --locked
 (cd web && npm ci && npm run build)
 uv run alds
 ```
 
-日常在仓库根目录运行 `uv run alds` 即可。启动器在独立的 uv 环境中运行商业化项目，首次准备依赖需要联网。按 Ctrl+C 或点击「调度员 → 退出应用」会一并关闭本次启动的商业化服务。若商业化端口被占用，修改 `ALDS_COMMERCIAL_PORT` 后重启。Windows 免安装包仍只包含临床工作台。
+日常在仓库根目录运行 `uv run alds` 即可。启动器在独立的 uv 环境中运行商业化项目，首次准备依赖需要联网。按 Ctrl+C 或点击「调度员 → 退出应用」会一并关闭本次启动的商业化服务。若商业化端口被占用，修改 `ALDS_COMMERCIAL_PORT` 后重启。
 
-商业化登录使用 `commercial-logistics/user_config.json`。本机的 `compose.override.yaml` 将该文件只读挂载到商业化容器的 `/app/user_config.json`，通过默认的 `docker compose up` 命令自动加载。两个文件均不纳入 Git，新克隆的仓库不包含本机测试账号。
+商业化登录使用 `commercial-logistics/user_config.json`。需要容器登录时，可用本机的 `compose.override.yaml` 将该文件只读挂载到商业化容器的 `/app/user_config.json`，通过默认的 `docker compose up` 命令自动加载。两个文件均不纳入 Git，新克隆的仓库不包含本机测试账号。
 
 仓库未附带 `commercial-logistics/input_tables/detailer_config.yaml` 等默认输入文件，执行运输优化前需另行准备路线配置和模拟数据。
 
@@ -67,7 +72,7 @@ uv run alds
 
 ```bash
 cd web
-npm run dev                      # 5173，/api 和 /commercial/ 代理到 ALDS
+npm run dev                      # 访问 5183 门户，5184 由临床前端使用。可用 ALDS_VITE_PORT 修改起始端口
 ```
 
 本地开发将根目录 `.env.example` 复制为 `.env` 即可。从仓库任意子目录启动都会读取**根目录的 `.env`**（当前目录另有 `.env` 时优先使用当前目录）；打包版读取可执行文件旁的 `.env`。`.env` 中的相对 `ALDS_DATA_DIR` 按 `.env` 所在目录解析；系统环境变量中的相对路径按当前目录解析。命令行参数优先于系统环境变量，系统环境变量优先于文件配置。Vite 使用根目录的 `ALDS_PORT`，如端口被占用，请为前后端指定同一可用端口并重启。
@@ -77,18 +82,8 @@ npm run dev                      # 5173，/api 和 /commercial/ 代理到 ALDS
 ## 测试
 
 ```bash
-uv run ruff format --check src tests
-uv run ruff check src tests
-uv run mypy src/alds
-uv run pytest
-
-cd web
-npm run format:check
-npm run lint
-npm run typecheck
-npm test
-npm run build
-npm run api:check
+uv run python tests/run_all.py
+(cd web && npx playwright install chromium && npm run test:e2e)
 ```
 
 ## 四步流程
@@ -126,7 +121,7 @@ npm run api:check
 
 ## 打包
 
-见 [`packaging/windows/README.md`](packaging/windows/README.md) 与 [`docs/delivery/windows-packaging.md`](docs/delivery/windows-packaging.md)。PyInstaller 必须在 Windows 上执行，CI 会在 `windows-latest` 生成免安装 zip、SHA-256 与第三方依赖清单。
+内网交付请按[离线部署指南](packaging/offline/README.md)构建、校验并演练回滚。原工作树中的账号和输入表不会随 Git 工作树创建自动复制。
 
 ## 文档索引
 

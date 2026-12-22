@@ -11,7 +11,10 @@ from alds.bootstrap.commercial import CommercialService
 
 def test_no_service_does_not_fall_back_to_spa(client: TestClient) -> None:
     assert client.head("/commercial/").status_code == 503
-    assert client.get("/commercial/").status_code == 503
+    entry = client.get("/commercial/")
+    assert entry.status_code == 503
+    assert "商业化服务暂不可用" in entry.text
+    assert entry.headers["cache-control"] == "no-store"
     assert client.get("/api/v1/health").json()["status"] == "ok"
 
 

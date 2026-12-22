@@ -1,6 +1,6 @@
 # API 契约
 
-正式接口统一前缀 `/api/v1`。前端类型由 OpenAPI 生成。路径中的 `{sid}` 表示 `simulation_id`，`{oid}` 表示经 URL 编码的 `order_id`。
+临床后端与本机前端使用 `/api/v1`。内网浏览器使用 `/clinical/api/v1`，网关转发时移除 `/clinical`。前端类型由 OpenAPI 生成。路径中的 `{sid}` 表示 `simulation_id`，`{oid}` 表示经 URL 编码的 `order_id`。
 
 - 使用 `GET /session` 获取 `token`，写请求通过 `X-ALDS-Token` 传入。
 - 操作主数据或补录尺寸时，通过 `X-ALDS-Workspace` 传入 `GET /datasets` 的 `workspace_id` 或 `GET /master` 的 `workspace`。工作区已切换时返回 `409 WORKSPACE_CHANGED`。
@@ -160,7 +160,7 @@ uv run python scripts/export_openapi.py
 
 以下文件由上述命令生成。
 
-- `web/src/services/generated/openapi.json`
-- `web/src/services/generated/api-types.ts`
+- `apps/clinical/web/src/services/generated/openapi.json`
+- `apps/clinical/web/src/services/generated/api-types.ts`
 
 禁止手工修改生成文件。契约变更先改 Pydantic 模型，再重新生成。

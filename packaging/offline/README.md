@@ -4,6 +4,29 @@
 
 **仅用于受控测试。** 包中 test-users.json 含 test01、test02、test03、admin 四个原有测试账号及明文弱密码。使用 HTTP，临床工作区无登录隔离，所有使用者会共享数据。请限制压缩包、解压目录和备份的读取权限，仅使用模拟订单和报价。正式使用前请换强密码并按公司要求配置传输保护。
 
+## UAT-P1 版本边界
+
+本包使用 `offline-uat-p1` 镜像标签。网关托管独立门户，`clinical` 镜像同时提供临床页面和 API，`commercial` 继续运行原 Streamlit 服务。临床和商业化沿用相同的外部地址。网关保留商业化的 WebSocket 连接设置。升级整包会重建相关容器，请安排维护窗口。
+
+### 在联网构建机准备离线包
+
+需要支持 Linux AMD64 的 Docker、Node.js 22、npm 和 uv。在仓库根目录执行。使用经批准的测试账号文件，包含本轮约定的四个测试账号。文件路径可通过 `ALDS_TEST_USERS_FILE` 指定，省略时使用本机的 `commercial-logistics/user_config.json`。该文件不在 Git 中。
+
+```bash
+uv sync --extra dev --locked
+ALDS_TEST_USERS_FILE=/path/to/test-users.json bash packaging/offline/build.sh
+```
+
+交付 `dist/` 下的压缩包及配套校验文件。再次构建前，按版本归档上一次的两份文件并记录 Git 提交，避免同名产物覆盖。只验证门户与临床构建时，可以在安装依赖后执行以下命令，无需账号或 Docker。
+
+```bash
+(cd web && npm ci)
+stage=$(mktemp -d)
+bash packaging/offline/prepare-clinical.sh "$stage"
+```
+
+临时目录中的 `gateway/portal/` 为门户资源，`clinical/app/` 为临床与共享包源码和页面，`clinical.txt` 仅列出外部 Python 依赖。该步骤不生成完整离线包。
+
 ## 1. 上传和解压
 
 将 alds-office-ubuntu24.04-amd64.tar.gz 及同名 .sha256 上传至服务器同一个新目录。以下命令在该目录内执行，校验失败请停止。
@@ -16,7 +39,9 @@ cd alds-offline &&
 sha256sum -c SHA256SUMS
 ```
 
-若旧版已在运行，先按第 5 节备份，并在旧目录执行 sudo docker compose down。新旧版共用临床命名卷，请勿同时运行或删除卷。将所需的 input_tables 资料复制到新目录。使用新目录可导入此次随包账号，旧版账号文件仍留在原目录。
+首次从旧版升级前，先在独立测试主机上用临床库备份副本验证恢复、临床测算和导出，并验证商业化登录与上传。生产目录和测试目录仅靠路径不能隔离同名项目的数据卷。
+
+若旧版已在运行，先按第 5 节导出会话并备份，在旧目录执行 `sudo docker compose down`。新旧版沿用项目名 `alds-intranet` 和卷 `alds-intranet_clinical-data`，请勿同时运行或删除卷。将旧版的 `.env`、`config/` 和 `input_tables/` 安全复制到新解压的 `alds-offline/` 中，保留原权限。若没有复制账号配置，部署脚本会按首次安装导入随包测试账号。
 
 ## 2. 准备 Docker
 
@@ -38,7 +63,7 @@ read -rp '请输入服务器内网 IPv4 地址: ' SERVER_IP
 sudo bash deploy.sh "$SERVER_IP"
 ```
 
-脚本验证 IP 已分配给本机，写入部署目录的 .env，加载镜像并启动三个容器。首次部署自动复制测试账号到 config/user_config.json。重复执行 sudo bash deploy.sh 沿用已保存的 IP 和账号。变更地址时重新指定 IP。修改账号文件后，运行 sudo docker compose up -d --no-build --pull never --force-recreate commercial。
+脚本验证 IP 已分配给本机，写入部署目录的 .env 并加载镜像。启动三个服务前会检查临床网页资源及已有数据库的完整性、结构版本和主数据标记。检查失败时请核对挂载和备份，保留原卷并暂停升级。首次部署自动复制测试账号到 config/user_config.json。重复执行 sudo bash deploy.sh 沿用已保存的 IP 和账号。变更地址时重新指定 IP。修改账号文件后，运行 sudo docker compose up -d --no-build --pull never --force-recreate commercial。
 
 ## 4. 办公电脑访问
 
@@ -54,7 +79,7 @@ sudo bash deploy.sh "$SERVER_IP"
 
 ## 5. 检查、备份和维护
 
-在 alds-offline 目录执行自检，应得到五个 200。
+在 alds-offline 目录执行自检，应得到七个 200，覆盖门户、临床首页、临床深链接、临床静态资源、临床 API、商业化首页和商业化健康接口。
 
 ```bash
 sudo bash check.sh
@@ -69,6 +94,6 @@ sudo docker compose exec -T clinical python -c 'from alds.ops.backup import main
 sudo docker compose cp clinical:/var/lib/alds/backups ./clinical-backups
 ```
 
-停机用 `sudo docker compose down`，勿加 -v。重新启动用 `sudo docker compose up -d --no-build --pull never --wait`。回滚时先备份并停止新版本，再回旧目录加载上一版兼容镜像及配置，必要时恢复配套数据库备份。
+停机用 `sudo docker compose down`，勿加 -v。重新启动用 `sudo docker compose up -d --no-build --pull never --wait`。回滚时先备份并停止新版本，再回旧目录加载上一版兼容镜像及配置，必要时恢复配套数据库备份。旧版镜像标签 `offline-ip-v1` 与本次标签分开。回滚后按旧版自检脚本复核访问，再验证临床导出和商业化登录。
 
 商业化沿用 Streamlit 和文件配置。包内不含业务订单、报价及完整优化主数据。请在 input_tables/ 补齐旧项目要求的 detailer_config.yaml 等路线、车型及箱型资料，保证容器 UID 10001 可读。

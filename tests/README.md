@@ -4,16 +4,21 @@
 
 | 路径 | 内容 |
 |---|---|
+| `tests/test_workspace.py` | 跨应用导入及工作区包依赖检查 |
+| `tests/api/test_commercial.py` | 本地 Streamlit 的进程、就绪探测、门户跳转 |
+| `tests/test_spreadsheet.py` | 共享表格读写、工作表格式和公式防护 |
 | `tests/api/` | HTTP 接口：健康/会话安全、数据集导入、订单导入与编辑、模拟/调整/批量、提交与导出、契约、示例数据、全流程 |
-| `tests/application/` | 应用服务：内置示例数据种子 |
-| `tests/adapters/` | 表格适配器：CSV/XLSX 读取、35 列订单解析 |
-| `tests/domain/` | 领域算法：与冻结原型的 AST 等价、逐输入对照、端到端 shim 等价 |
+| `apps/clinical/tests/application/` | 应用服务：内置示例数据种子 |
+| `apps/clinical/tests/adapters/` | 表格适配器：CSV/XLSX 读取、35 列订单解析 |
+| `apps/clinical/tests/domain/` | 临床领域规则、计价、装箱和迁移回归 |
 | `tests/ops/` | SQLite 备份/恢复 |
-| `tests/shared/` | Decimal 金额工具 |
-| `tests/regression/` | 原型回归基线脚本与结果 |
+| `apps/clinical/tests/shared/` | Decimal 金额工具 |
+| `tests/regression/` | [冻结原型的历史验收结果](regression/README.md) |
 | `tests/fixtures/` | 订单接口测试用 CSV（35 列） |
 
 ## 执行
+
+在仓库根目录执行。首次运行前使用 `uv sync --extra dev --locked` 和 `(cd web && npm ci)` 安装依赖。浏览器测试另需 `(cd web && npx playwright install chromium)`。
 
 ```bash
 # 后端全部
@@ -23,18 +28,30 @@ uv run pytest
 uv run pytest tests/api -q
 
 # 前端
-cd web
-npm test
+(cd web && npm test)
 
-# 一键执行全部质量门禁（后端 + 前端）
+# 后端及前端质量检查，不含浏览器和 Docker 验收
 uv run python tests/run_all.py
 
-# 额外复跑冻结原型回归基线
-uv run python tests/run_all.py --with-baseline
+# 按业务复跑回归用例
+uv run pytest apps/clinical/tests/domain tests/api/test_commercial.py
+
+# 浏览器端到端测试（单独运行）
+(cd web && npm run test:e2e)
 ```
+
+## 离线镜像验收
+
+在本机 Docker 中准备好[离线包](../packaging/offline/README.md)的三个 `offline-uat-p1` 镜像，确认本机回环端口 8501 空闲，再运行以下命令。
+
+```bash
+uv run pytest tests/api/docker_check.py
+```
+
+该测试独立于默认 pytest。它使用随机 Compose 项目、合成账号和临时卷，验证门户、深链接、网关转发和 Streamlit 健康接口，再停止该项目的商业化容器，验证临床仍可模拟、调整、提交和导出。结束时清理本次项目和卷。离线包安装、旧库升级及浏览器登录仍需按[发布清单](../docs/delivery/release-checklist.md)复核。
 
 ## 说明
 
 - `tests/conftest.py` 提供带会话令牌的 `client` fixture；每次测试使用独立空库，示例数据由示例接口显式加载。
-- 示例数据位于 `src/alds/resources/samples/`，点击「载入示例」时在独立内存库中加载，退出后恢复原数据。
+- 示例数据位于 `apps/clinical/backend/src/alds/resources/samples/`，点击「载入示例」时在独立内存库中加载，退出后恢复原数据。
 - 全流程用例 `tests/api/test_full_flow.py` 覆盖：示例数据 → 载入订单 → 模拟 → 单票保存 → 校验 → 提交 → 两类 Excel → 保存后撤销提交。
