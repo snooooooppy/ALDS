@@ -13,7 +13,7 @@
 - `GET /drafts/{kind}` 读取本人草稿与冲突副本。`kind` 为 `orders` 或 `master`，后者要求维护权限。`PUT` 提交字符串基准 `base`、草稿修订 `revision`（初始为 0）和 `payload`。另起编辑传 `preserve=true` 保留原稿。冲突时非空内容另存并返回 409。正式保存后以新基准和匹配的草稿修订提交 `payload=null` 清空主稿。
 
 - `GET /governance` 返回磁盘水位、本人长期未操作方案数量和最早五项。管理员另见最近备份时间与复制结果。空间不足时大写入返回 `507 STORAGE_LOW`，允许查询及下载。
-- `POST /governance/plans/{sid}/{action}` 支持本人未确认方案结束（`end`）、重开（`reopen`）及清除已结束或失败、取消、超时记录（`purge`）。任务 `confirmed` 标记已确认，`ended` 和 `expired` 分别表示已结束、归档过期。报表摘要 `expired=true` 时不能下载原件，仍可继续剩余订单。
+- `POST /governance/plans/{sid}/{action}` 支持本人未确认方案结束（`end`）、重开（`reopen`）及清除已结束或失败、取消、超时记录（`purge`）。有未保存调整时默认返回 409。仅当输入已过期且用户明确同意，`end?discard_stale_drafts=true` 才能随结束原子恢复各票上次保存状态。任务 `confirmed` 标记已确认，`ended` 和 `expired` 分别表示已结束、归档过期。报表摘要 `expired=true` 时不能下载原件，仍可继续剩余订单。
 
 ## 主数据
 
@@ -41,7 +41,7 @@
 
 个人账号正式工作区使用 `POST /calculation-jobs`，携带批次、版本和 `Idempotency-Key`（1–128 个字母、数字、点、下划线或短横线）。202 返回任务和相对查询地址。同账号同键重发返回原任务，换参返回 409。相同输入的活跃任务复用，完成后用新键重新计算。每人最多 5 项，全局 50 项，超限返回 429。
 
-- `GET /calculation-jobs` 返回本人最多 50 项，优先显示活跃和中断任务。可用 `batch` 筛选。每 3 秒查询，排队位置从 1 开始，时间为 Unix 秒。
+- `GET /calculation-jobs` 返回本人最多 50 项，优先显示活跃和中断任务。可用 `batch` 筛选，`ended=true` 只取已结束方案，`offset` 按条目从 0 起算。任务的 `draft_count` 为未保存调整票数。每 3 秒查询，排队位置从 1 开始，时间为 Unix 秒。
 - `GET /calculation-jobs/{id}` 查询单项。`POST /calculation-jobs/{id}/cancel` 取消排队或执行中的任务。`POST /calculation-jobs/{id}/resume` 按原输入恢复中断任务。查看和操作他人任务均返回 404。
 - `succeeded` 后带任务所属批次请求 `GET /simulations/{id}`。输入已变化时 `stale=true`，结果标为过期。排队前检查请求结构和版本，求解阶段的业务错误通过任务 `failed` 和 `message` 返回。
 

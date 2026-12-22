@@ -32,7 +32,7 @@
 | `calculation_request` | 账号与请求键唯一，多次重发可指向同一任务 |
 | `shipment_plan`、`ticket_change` | 成功任务对应一份 SIM 方案，按方案存勾选版本，按票存修订、调整和草稿前值 |
 | `shipment_report`、`shipment_request`、`report_file` | 每份方案至多一次 RPT 确认，保存选票版本、归属、请求键、两份原件和 SHA-256 |
-| `confirmed_ticket`、`related_batch` | 原票按来源批次唯一占用。继续批次继承来源，业务修订另起来源并保留关联 |
+| `confirmed_ticket`、`confirmed_current_ticket`、`related_batch` | 原票按来源批次唯一占用。每份确认另存全部当前票键供跨批查重。继续批次继承来源，业务修订另起来源并保留关联 |
 
 - 数据实际变化时按 `kind` 递增 `version`，旧版本保留用于追溯。
 - 行数据以 JSON 文本保存，导入时已统一为内部英文字段。
@@ -49,6 +49,8 @@
 新工作区在同一事务中加载三份模板快照。初始化标记从 `3` 升至 `4` 时，系统仅将当前箱型规格的六个业务字段写入新版快照，保留产品、报价、温区字典和测算设置。更早版本按三份模板重新初始化，重置温区字典及旧版装箱规则，保留用户列偏好。后续启动依据初始化标记跳过加载。生成与复核步骤见[主数据契约](../data-contracts/dataset-contracts.md)。
 
 ## 结构升级与备份
+
+- P7 将 `schema_meta.plans` 从 1 升为 2。先备份至 `before-ticket-keys`，再从归档的 `shipment_report.revisions` 回填当前票键，包括文件已过期的记录。原票占用不变。
 
 - 启动时读取 `schema_meta.schema_version`；与当前版本不一致且库非空时，先在线备份再建表/升级。
 - 结构版本变化或手动调用时，使用 `sqlite3` 在线备份临床库并校验。手动备份默认轮换 14 份数据库文件。个人账号正式报表随数据库备份。内存工作区不进入备份。
