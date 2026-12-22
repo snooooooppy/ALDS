@@ -1,0 +1,45 @@
+# Standalone, disposable shadow environment. Never merge with the daily stack.
+name: alds-ocr-uat
+services:
+  commercial:
+    image: alds-commercial:ocr-uat
+    build:
+      context: .
+      args:
+        APP: commercial
+    command: ["python", "-m", "uvicorn", "commercial.application:create_app", "--factory", "--host", "0.0.0.0", "--port", "18765", "--no-proxy-headers", "--no-access-log"]
+    environment:
+      COMMERCIAL_OCR_MODE: "${COMMERCIAL_OCR_MODE:-legacy}"
+      COMMERCIAL_OCR_UAT: "1"
+      COMMERCIAL_DATA_DIR: /tmp/uat
+    networks: [ocr-net]
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  ocr:
+    profiles: [ocr]
+    image: alds-ocr:small-p102
+    build: ./apps/commercial/ocr
+    networks: [ocr-net]
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    cpus: 1
+    mem_limit: 4g
+    memswap_limit: 4g
+    pids_limit: 64
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/ready',timeout=2).close()"]
+      interval: 10s
+      timeout: 3s
+      start_period: 25s
+      retries: 3
+networks:
+  ocr-net:
+    internal: true

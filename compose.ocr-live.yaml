@@ -1,0 +1,18 @@
+# Optional commercial-only overlay. Combine with compose.yaml, never with the UAT project.
+services:
+  commercial:
+    image: alds-commercial:rapid-p106
+    environment:
+      COMMERCIAL_OCR_MODE: rapid
+      COMMERCIAL_OCR_LIVE: "1"
+      COMMERCIAL_OCR_UAT: "0"
+    networks: [ocr-net]
+  ocr:
+    extends:
+      file: compose.ocr-uat.yaml
+      service: ocr
+    image: alds-ocr:small-p106
+    restart: unless-stopped
+networks:
+  ocr-net:
+    internal: true

@@ -11,6 +11,7 @@ test('商业化按原单核对外箱，锁定后重开并保留主数据快照',
     buffer: await (await import('node:fs/promises')).readFile(path!),
   });
   await expect(page.getByText('已读取 2 行', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: '补录同单物料' })).toHaveCount(0);
   const checked = page.getByLabel('已核对原单与完整外箱数');
   await checked.check();
   await page.getByRole('button', { name: '保存草稿并校验' }).click();
@@ -18,6 +19,8 @@ test('商业化按原单核对外箱，锁定后重开并保留主数据快照',
   await expect(page.getByRole('button', { name: '确认并锁定批次' })).toBeDisabled();
   await page.getByLabel('数量', { exact: true }).fill('2');
   await page.getByLabel('单位', { exact: true }).fill('箱');
+  await page.getByLabel('修订原因').fill('原件核实为两箱');
+  await page.getByLabel('已核实并确认原单差异').check();
   await checked.check();
   await page.getByRole('button', { name: '保存草稿并校验' }).click();
   await expect(page.getByText(/共 2 行 .*2 个收货点/)).toBeVisible();
@@ -180,4 +183,131 @@ test('D02 汇总行补录后逐来源核对完整外箱总数', async ({ page })
   await check.check();
   await button('保存草稿并校验').click();
   await expect(button('确认并锁定批次')).toBeEnabled();
+});
+
+test('撤销主数据时只在版本变化后清除原单核对', async ({ page, browser }) => {
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto('/commercial/');
+  await button('＋ 手工录入').click();
+  const checked = page.getByLabel('已核对原单与完整外箱数');
+  await checked.check();
+  const edit = async () => {
+    await button('主数据').click();
+    await page.getByLabel('品名 第1行', { exact: true }).fill('临时编辑');
+  };
+  await edit();
+  await button('撤销更改').click();
+  await button('发运批次').click();
+  await expect(checked).toBeChecked();
+  await edit();
+  const other = await browser.newPage();
+  try {
+    await other.goto('/commercial/');
+    await other.getByRole('button', { name: '主数据', exact: true }).click();
+    await other.getByLabel('品名 第1行', { exact: true }).fill('另一窗口保存的品名');
+    await other.getByRole('button', { name: '保存主数据' }).click();
+    await expect(other.getByText(/已保存主数据/)).toBeVisible();
+  } finally {
+    await other.close();
+  }
+  await button('撤销更改').click();
+  await expect(page.getByText(/主数据版本已变化/)).toBeVisible();
+  await button('发运批次').click();
+  await expect(checked).not.toBeChecked();
+  await expect(button('确认并锁定批次')).toBeDisabled();
+});
+
+test('手机复核 OCR 汇总清单后可在锁定快照查阅修订原因', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const input = (name: string) => page.getByLabel(name, { exact: true });
+  await page.goto('/commercial/');
+  await button('载入示例').click();
+  await button('＋ 新建批次').click();
+  const row = {
+    页码: 1,
+    Site: 'A',
+    原单号: '1',
+    批号: 'X',
+    客户: '示例客户甲',
+    完整地址: '苏州市示例路1号',
+    物料编码: '汇总',
+    数量: 6,
+    单位: '箱',
+  };
+  await input('导入订单文件').setInputFiles({
+    name: 'manual.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify([row])),
+  });
+  const list = page.getByLabel(/人工物料清单/);
+  await list.fill('DEMO-01,DEMO-02');
+  for (const [sku, n] of [
+    ['DEMO-01', '4'],
+    ['DEMO-02', '2'],
+  ]) {
+    if (sku === 'DEMO-02') await button('补录同单物料').click();
+    await expect(list).toHaveValue('DEMO-01,DEMO-02');
+    await input('物料编码').fill(sku);
+    await input('数量').fill(n);
+    await input('单位').fill('箱');
+    await input('修订原因').fill('纸质原单清单已核实');
+    await input('已核实并确认原单差异').check();
+    await input('已核对原单与完整外箱数').check();
+  }
+  await button('保存草稿并校验').click();
+  await expect(button('确认并锁定批次')).toBeEnabled();
+  page.once('dialog', (d) => d.accept());
+  await button('确认并锁定批次').click();
+  await page.getByText(/查看已确认原单/).click();
+  await expect(page.getByText('原单修订记录')).toBeVisible();
+  await expect(page.getByText(/纸质原单清单已核实/)).toBeVisible();
+  await expect(page.getByText(/确认时间/)).toBeVisible();
+});
+
+test('随车保温合箱后仍可逐个追溯四行外箱', async ({ page }) => {
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto('/commercial/');
+  await button('载入示例').click();
+  await button('＋ 新建批次').click();
+  const rows = Array.from({ length: 4 }, (_, i) => ({
+    页码: 1,
+    行号: i + 1,
+    Site: 'A',
+    原单号: 'F01',
+    批号: 'LOT1',
+    客户: '示例客户甲',
+    完整地址: '苏州市示例路1号',
+    物料编码: 'DEMO-02',
+    数量: 1,
+    单位: '箱',
+  }));
+  await page.getByLabel('导入订单文件').setInputFiles({
+    name: 'frozen.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(rows)),
+  });
+  for (let i = 0; i < 4; i++) {
+    if (i) await button('下一行').click();
+    await page.getByLabel('已核对原单与完整外箱数').check();
+  }
+  await button('保存草稿并校验').click();
+  page.once('dialog', (d) => d.accept());
+  await button('确认并锁定批次').click();
+  await button('生成冷链车方案').click();
+  await expect(page.getByText('当前可行方案 · ¥ 875.00')).toBeVisible();
+  await expect(page.getByText('T01 × 1 · ¥ 25.00')).toBeVisible();
+  await button('查看 3D 装车图').click();
+  const select = page.getByLabel('查看装载对象');
+  await select.selectOption({ index: 1 });
+  await button('查看托内明细').click();
+  await select.selectOption({ index: 1 });
+  await button('查看箱内明细').click();
+  for (let i = 1; i <= 4; i++) {
+    await select.selectOption('L' + i + '-1');
+    await expect(page.getByText('原单第 ' + i + ' 行 · DEMO-02 · 批号 LOT1')).toBeVisible();
+    await expect(
+      page.locator('.load-inspect').getByText('frozen.json 第1页 第' + i + '行'),
+    ).toBeVisible();
+  }
 });

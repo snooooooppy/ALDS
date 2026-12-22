@@ -29,7 +29,7 @@ RUN VITE_ALDS_SERVER=1 npm run build -w "@alds/$APP"
 FROM python:3.12-slim AS runtime
 ARG APP
 RUN if [ "$APP" = commercial ]; then \
-    apt-get update && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-chi-sim && \
+    apt-get update && apt-get install -y --no-install-recommends poppler-utils && \
     rm -rf /var/lib/apt/lists/*; fi
 WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONPATH=/app/apps/${APP}/backend/src:/app/packages/python/spreadsheet/src:/app/packages/python/packing/src PYTHONDONTWRITEBYTECODE=1 \

@@ -72,6 +72,21 @@
         "title": "Adjustment",
         "type": "object"
       },
+      "Body_preview_masters_api_v1_masters_preview_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_preview_masters_api_v1_masters_preview_post",
+        "type": "object"
+      },
       "Body_upload_api_v1_sources_post": {
         "properties": {
           "file": {
@@ -837,6 +852,73 @@
           }
         },
         "summary": "Update"
+      }
+    },
+    "/api/v1/masters/preview": {
+      "post": {
+        "operationId": "preview_masters_api_v1_masters_preview_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_preview_masters_api_v1_masters_preview_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Preview Masters Api V1 Masters Preview Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Masters"
+      }
+    },
+    "/api/v1/masters/template": {
+      "get": {
+        "operationId": "master_template_api_v1_masters_template_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Master Template"
       }
     },
     "/api/v1/sample": {

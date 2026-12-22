@@ -1,6 +1,6 @@
 """Commercial shelf and column construction with independent shared geometry checks."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import prod
 from typing import Any
 
@@ -123,10 +123,29 @@ def fill(space: Size, limit: int, units: list[Unit]) -> list[list[Unit]]:
     return bins
 
 
+def palletize(units: list[Unit], pallet: Row) -> list[Unit]:
+    base = int(pallet["底高mm"])
+    space = (int(pallet["长mm"]), int(pallet["宽mm"]), int(pallet["限高mm"]) - base)
+    pallets = []
+    for b in fill(space, int(pallet["载重g"]), [replace(u) for u in units]):
+        height = max(u.pos[2] + oriented(u.size, u.rotation)[2] for u in b)
+        pallets.append(
+            Unit(
+                "托-" + b[0].name,
+                "、".join(dict.fromkeys(u.group for u in b)),
+                (*space[:2], base + height),
+                int(pallet["自重g"]) + sum(u.weight for u in b),
+                b[0].row,
+                pallet["托盘编码"],
+                children=b,
+                inner=(*space[:2], height),
+            )
+        )
+    return pallets
+
+
 def floor(vehicle: Row, pallets: list[Unit]) -> list[Unit] | None:
     """Try parallel strips with both pallet orientations along either vehicle axis."""
-    from dataclasses import replace
-
     space = dimensions(vehicle, "内")
     n = len(pallets)
     if (

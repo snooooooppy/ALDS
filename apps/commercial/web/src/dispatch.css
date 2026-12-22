@@ -109,6 +109,19 @@
 .upload.plain {
   color: var(--brand);
 }
+.upload.plain:has(input:disabled) {
+  color: var(--ink2);
+  cursor: not-allowed;
+}
+.review-empty {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 28px 16px;
+  color: var(--ink2);
+}
 .drop-zone {
   display: flex;
   flex-direction: column;
@@ -274,6 +287,12 @@
   font-size: 36px;
   color: color-mix(in srgb, var(--brand) 43%, var(--surface));
   margin-bottom: 7px;
+}
+.batch-message {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  max-height: 14rem;
+  overflow: auto;
 }
 .batch-notice {
   display: flex;
@@ -485,6 +504,18 @@
 .fields label:nth-child(7),
 .fields label:nth-child(8) {
   grid-column: span 1;
+}
+.source-changes {
+  display: grid;
+  gap: 10px;
+  padding: 12px 16px;
+  border-left: 3px solid var(--brand);
+  font-size: 14px;
+}
+.source-changes input:not([type='checkbox']) {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
 }
 .editor input {
   scroll-margin-block: 110px;

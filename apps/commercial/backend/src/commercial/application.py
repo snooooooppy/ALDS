@@ -11,8 +11,19 @@ from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import delivery
-from .batches import Draft, Masters, database, encode, latest, masters, record_file, save, source
+from . import delivery, master_excel, ocr_jobs, ocr_review
+from .batches import (
+    MAX_SOURCES,
+    Draft,
+    Masters,
+    database,
+    encode,
+    latest,
+    masters,
+    record_file,
+    save,
+    source,
+)
 from .catalog import COLUMNS, ORDER, normalize, require
 from .comparison import compare
 from .exports import export
@@ -34,6 +45,7 @@ def create_app(directory: Path | None = None) -> FastAPI:
     token = secrets.token_urlsafe(32)
 
     samples = Samples()
+    ocr_jobs.install(app, path)
 
     @app.middleware("http")
     async def guard(
@@ -84,8 +96,10 @@ def create_app(directory: Path | None = None) -> FastAPI:
             ]
             return dict(
                 token=request.state.token,
+                **({"ocr_review": True} if ocr_review.enabled(request) else {}),
                 columns=COLUMNS,
                 fields=ORDER,
+                max_sources=MAX_SOURCES,
                 masters=masters(db),
                 history=batches,
             )
@@ -98,6 +112,26 @@ def create_app(directory: Path | None = None) -> FastAPI:
                 raise HTTPException(409, "主数据已更新，请刷新")
             db.execute("INSERT INTO catalog(data) VALUES(?)", (encode(tables),))
             return masters(db)
+
+    @app.get("/api/v1/masters/template")
+    def master_template() -> Response:
+        filename = quote("商业化物流最小主数据模板.xlsx")
+        return Response(
+            master_excel.template(),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+        )
+
+    @app.post("/api/v1/masters/preview")
+    def preview_masters(request: Request, version: int, file: UploadFile) -> dict:
+        require((file.filename or "").lower().endswith(".xlsx"), "请选择 .xlsx 主数据模板")
+        data = file.file.read(master_excel.MAX_BYTES + 1)
+        require(0 < len(data) <= master_excel.MAX_BYTES, "请选择 12 MB 以内的非空文件")
+        with database(request.state.path) as db:
+            current = masters(db)
+        if version != current.version:
+            raise HTTPException(409, "主数据已更新，请刷新")
+        return master_excel.preview(data, current)
 
     @app.get("/api/v1/template")
     def download(sample: bool = False) -> Response:
@@ -112,6 +146,8 @@ def create_app(directory: Path | None = None) -> FastAPI:
         data = file.file.read(12 * 1024**2 + 1)
         require(0 < len(data) <= 12 * 1024**2, "请选择 12 MB 以内的非空文件")
         name = Path(file.filename or "").name
+        if ocr_review.enabled(request) and name.lower().endswith(".pdf"):
+            raise HTTPException(422, "请通过识别复核流程导入 PDF")
         rows = decode(name, data)
         with database(request.state.path, True) as db:
             return record_file(db, name, data, rows)
@@ -133,8 +169,13 @@ def create_app(directory: Path | None = None) -> FastAPI:
     def persist(
         request: Request, draft: Draft, key: str | None = None, confirm: bool = False
     ) -> dict:
-        with database(request.state.path, True) as db:
-            return save(db, draft, key, confirm)
+        with (
+            ocr_review.guard(
+                request, draft.sources, draft.lines, draft.catalog_version
+            ) as originals,
+            database(request.state.path, True) as db,
+        ):
+            return save(db, draft, key, confirm, originals)
 
     @app.get("/api/v1/batches/{key}")
     def reopen(request: Request, key: str, revision: int | None = None) -> dict:

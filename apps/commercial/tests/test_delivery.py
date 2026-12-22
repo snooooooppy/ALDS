@@ -138,3 +138,59 @@ def test_parcels_private_files_and_inner_conservation(setup):
     b = list(workbook(c, url + "/1/xlsx?carrier=C02").active.values)[1:]
     assert {r[13] for r in a} == {"S04"}
     assert {r[13] for r in b} == {"S01", "S02", "S03"}
+
+
+def test_grouped_insulation_review_and_exports(setup):
+    import json
+
+    c, w, _ = setup
+    rows = [
+        dict(
+            页码=1,
+            行号=i,
+            Site="A",
+            原单号="F01",
+            批号="LOT1",
+            物料编码="DEMO-02",
+            客户="示例客户甲",
+            完整地址="苏州市示例路1号",
+            单位="箱",
+            数量=1,
+        )
+        for i in range(1, 5)
+    ]
+    src = (
+        c.post("sources", files={"file": ("frozen.json", json.dumps(rows))})
+        .raise_for_status()
+        .json()
+    )
+    version = w["masters"]["version"]
+    batch = (
+        c.post(
+            "batches?confirm=true",
+            json=dict(
+                name="同批分行",
+                date="2026-12-22",
+                period="上午",
+                catalog_version=version,
+                sources=[src["id"]],
+                lines=[dict(r, 核对="是", 核对版本=str(version)) for r in src["lines"]],
+            ),
+        )
+        .raise_for_status()
+        .json()
+    )
+    url = "batches/" + batch["id"] + "/plans"
+    data = calculate(c, url, actual={"1:S01": 1})
+    assert data["baseline"]["total"] == data["total"] == "875.00"
+    assert data["selected"]["trips"][0]["boxes"] == {"T01": 1}
+    assert data["rule"] == "P9.2"
+    saved = save(c, url, data)
+    assert c.get(url + "/1").json() == saved
+    sheet = workbook(c, url + "/1/xlsx")["内部原单核对表"]
+    details = list(sheet.values)[1:]
+    assert sorted((r[1], r[6], r[7], r[13]) for r in details) == [
+        (i, "frozen.json", f"第1页 第{i}行", 1) for i in range(1, 5)
+    ]
+    booking = workbook(c, url + "/1/xlsx?carrier=C02")
+    assert list(booking.active.values)[1][16] == "T01 × 1"

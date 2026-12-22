@@ -31,14 +31,31 @@ def require(ok: object, msg: str) -> None:
         raise HTTPException(422, msg)
 
 
-def normalize(data: Catalog) -> Catalog:
+POSITIVE = r"[1-9][0-9]{0,8}"
+MONEY = r"[0-9]{1,10}(?:\.[0-9]{1,2})?"
+
+
+def normalize(data: Catalog, locations: dict[tuple[str, str], int] | None = None) -> Catalog:
+    errors: list[str] = []
+
+    def check(ok: object, message: str) -> None:
+        if not ok and len(errors) < 50:
+            errors.append(message)
+
+    def location(kind: str, row: Row, index: int) -> str:
+        key = row.get(COLUMNS[kind][0], "").strip()
+        if locations is None:
+            return f"{kind}第{index}行 "
+        number = locations.get((kind, key))
+        return f"{kind}第{number}行 " if number else f"已有{kind}「{key}」 "
+
     require(set(data) == set(COLUMNS), "主数据类别不完整")
     result: Catalog = {}
     for kind, cols in COLUMNS.items():
         seen = set()
         result[kind] = []
         for i, source in enumerate(data[kind], 1):
-            prefix = f"{kind}第{i}行"
+            prefix = location(kind, source, i)
             row = {c: source.get(c, "").strip() for c in cols}
             optional = {
                 "默认省份",
@@ -51,67 +68,109 @@ def normalize(data: Catalog) -> Catalog:
                 "附加费元",
             }
             if kind == "产品":
-                require(
+                check(
                     row["零担装箱方式"] in ("", "整箱", "拆箱"),
                     prefix + "零担装箱方式请填整箱或拆箱",
                 )
             if kind == "产品" and row["零担装箱方式"] != "拆箱" and not any(row[k] for k in INNER):
                 optional.update(INNER)
-            require(row[cols[0]] not in seen, prefix + "编码重复")
+            check(row[cols[0]] not in seen, prefix + cols[0] + "编码重复")
             seen.add(row[cols[0]])
             for key, value in row.items():
-                if key in optional and not value:
+                if not value:
+                    check(key in optional, f"{prefix}请填写{key}")
                     continue
-                require(value and len(value) <= 300, f"{prefix}请填写{key}")
+                check(len(value) <= 300, f"{prefix}{key}不能超过 300 个字符")
                 if key.endswith(("mm", "g")) or key in (
                     "托位",
                     "最大层数",
                     "每箱内包装数",
                     "时效小时",
                 ):
-                    require(re.fullmatch(r"[1-9][0-9]{0,8}", value), f"{prefix}{key}须为正整数")
+                    check(re.fullmatch(POSITIVE, value), f"{prefix}{key}须为正整数")
                 if key.endswith("元"):
-                    require(
-                        re.fullmatch(r"[0-9]{1,10}(?:\.[0-9]{1,2})?", value),
-                        prefix + "金额最多两位小数",
-                    )
-                    row[key] = format(Decimal(value), ".2f")
+                    if re.fullmatch(MONEY, value):
+                        row[key] = format(Decimal(value), ".2f")
+                    else:
+                        check(False, prefix + key + "须为非负金额，最多两位小数")
             if kind == "产品":
-                require(
+                check(
                     set(row["朝向"].split(",")) <= ROTATIONS,
                     prefix + "朝向请用 XYZ、YXZ 等轴顺序，以英文逗号分隔",
                 )
             if kind == "温控箱":
-                require(row["随车占位"] in ("", "单层上托"), prefix + "随车占位须填单层上托或留空")
-                require(
+                check(row["随车占位"] in ("", "单层上托"), prefix + "随车占位须填单层上托或留空")
+            if kind == "温控箱" and all(
+                re.fullmatch(POSITIVE, row[k]) for k in cols if k.endswith("mm")
+            ):
+                check(
                     all(int(row["内" + k]) <= int(row[k]) for k in ("长mm", "宽mm", "高mm")),
                     prefix + "内尺寸超过外尺寸",
                 )
-            if kind == "托盘":
-                require(int(row["底高mm"]) < int(row["限高mm"]), prefix + "限高须大于底高")
+            if kind == "托盘" and all(re.fullmatch(POSITIVE, row[k]) for k in ("底高mm", "限高mm")):
+                check(int(row["底高mm"]) < int(row["限高mm"]), prefix + "限高须大于底高")
             result[kind].append(row)
+            # Check scenario completeness on imported rows without blocking older partial records.
+            if locations is not None and (kind, row[cols[0]]) in locations:
+                if kind == "温控箱":
+                    truck = [row[k] for k in ("适用车温区", "随车占位", "随车单价元")]
+                    check(
+                        not any(truck) or all(truck),
+                        prefix + "适用车温区、随车占位和随车单价元须一起填写",
+                    )
+                if kind == "产品":
+                    check(
+                        not is_summary(row["物料编码"]),
+                        prefix + "物料编码须为单个有效编码",
+                    )
+                if kind == "报价":
+                    cities = [v.strip() for v in row["城市组合"].replace("，", ",").split(",")]
+                    check(
+                        all(cities) and len(set(cities)) == len(cities),
+                        prefix + "城市组合含空值或重复城市",
+                    )
+                    if row["方式"] == "温控箱":
+                        check(len(cities) == 1, prefix + "温控箱的城市组合只可填一个城市")
+                    elif len(cities) > 1:
+                        check(len(cities) <= 3, prefix + "城市组合最多 3 个城市")
+                        check(row["加点费元"], prefix + "跨市请填写加点费元，免费填 0")
+    suppliers = {r["供应商"] for r in result["供应商"]}
+    warehouses = {r["物理仓"] for r in result["仓库"]}
+    specs = {
+        "冷链车": {r["车型"] for r in result["车辆"]},
+        "温控箱": {r["箱型"] for r in result["温控箱"]},
+    }
     for kind in ("报价", "时效"):
-        for row in result[kind]:
-            require(row["供应商"] in {r["供应商"] for r in result["供应商"]}, "供应商不存在")
-            require(row["物理仓"] in {r["物理仓"] for r in result["仓库"]}, "物理仓不存在")
+        for i, row in enumerate(result[kind], 1):
+            prefix = location(kind, row, i)
+            check(row["供应商"] in suppliers, prefix + "供应商不存在")
+            check(row["物理仓"] in warehouses, prefix + "物理仓不存在")
             mode = row["方式"]
-            require(mode in ("冷链车", "温控箱"), "方式须为冷链车或温控箱")
-            if kind == "报价":
-                table, field = ("车辆", "车型") if mode == "冷链车" else ("温控箱", "箱型")
-                require(row["规格"] in {r[field] for r in result[table]}, "规格未匹配车型或箱型")
+            check(mode in specs, prefix + "方式须为冷链车或温控箱")
+            if kind == "报价" and mode in specs:
+                check(row["规格"] in specs[mode], prefix + "规格未匹配车型或箱型")
     products = {r["物料编码"] for r in result["产品"]}
-    for product in result["产品"]:
+    for i, product in enumerate(result["产品"], 1):
         allowed = product["可承载物料"]
-        require(
+        check(
             allowed in ("", "同品", "禁止") or set(allowed.split(",")) <= products,
-            "可承载物料请填同品、禁止或英文逗号分隔的已维护物料编码",
+            location("产品", product, i) + "可承载物料请填同品、禁止或英文逗号分隔的已维护物料编码",
         )
-    defaults = [r["默认省份"] for r in result["供应商"] if r["默认省份"]]
-    require(len(defaults) == len(set(defaults)), "同一省份只能有一个默认供应商")
-    stops = result["收货点"]
-    require(
-        len({(r["客户"], r["完整地址"]) for r in stops}) == len(stops), "客户与完整地址组合重复"
-    )
+    defaults: set[str] = set()
+    stops: set[tuple[str, str]] = set()
+    for i, row in enumerate(result["供应商"], 1):
+        if province := row["默认省份"]:
+            check(
+                province not in defaults,
+                location("供应商", row, i) + "同一省份只能有一个默认供应商",
+            )
+            defaults.add(province)
+    for i, row in enumerate(result["收货点"], 1):
+        pair = row["客户"], row["完整地址"]
+        check(pair not in stops, location("收货点", row, i) + "客户与完整地址组合重复")
+        stops.add(pair)
+    if errors:
+        raise HTTPException(422, "\n".join(errors))
     return result
 
 
@@ -139,6 +198,10 @@ def examples() -> Catalog:
     )
 
 
+def is_summary(code: str) -> bool:
+    return bool(re.search(r"[、,，;+；\n]|合计|汇总", code))
+
+
 def review(lines: list[Row], catalog: Catalog) -> list[Row]:
     sites = {r["Site"]: r["物理仓"] for r in catalog["仓库"]}
     products = {r["物料编码"]: r["温区"] for r in catalog["产品"]}
@@ -153,7 +216,7 @@ def review(lines: list[Row], catalog: Catalog) -> list[Row]:
         zone = products.get(row["物料编码"], "")
         if not warehouse:
             errors.append("Site 未匹配仓库")
-        if not zone or re.search(r"[、,，;+；\n]|合计|汇总", row["物料编码"]):
+        if not zone or is_summary(row["物料编码"]):
             errors.append("须逐物料匹配产品")
         if not stop:
             errors.append("客户与完整地址未匹配收货点")

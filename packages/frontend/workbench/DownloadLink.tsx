@@ -1,4 +1,4 @@
-import { useState, type ComponentProps } from 'react';
+import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { PackingLoader } from './PackingLoader';
 
 type Props = ComponentProps<'a'> & { href: string };
@@ -9,13 +9,22 @@ function attachmentName(disposition: string) {
   return /filename="?([^";]+)/i.exec(disposition)?.[1];
 }
 
-export function DownloadLink({ children, href, download = true, onClick, ...props }: Props) {
+export function DownloadLink(props: Props) {
+  return <DownloadTarget key={props.href} {...props} />;
+}
+
+function DownloadTarget({ children, href, download = true, onClick, ...props }: Props) {
   const [status, setStatus] = useState<'idle' | 'busy' | 'error'>('idle');
+  const active = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => active.current?.abort(), []);
   const busy = status === 'busy';
   async function save() {
+    const controller = new AbortController();
+    active.current = controller;
+    const timer = window.setTimeout(() => controller.abort(), 120000);
     setStatus('busy');
     try {
-      const response = await fetch(href, { signal: AbortSignal.timeout(120000) });
+      const response = await fetch(href, { signal: controller.signal });
       if (!response.ok || response.headers.get('content-type')?.includes('text/html'))
         throw Error();
       const link = document.createElement('a');
@@ -23,12 +32,17 @@ export function DownloadLink({ children, href, download = true, onClick, ...prop
         attachmentName(response.headers.get('content-disposition') ?? '') ||
         (typeof download === 'string' && download) ||
         'ALDS.xlsx';
-      link.href = URL.createObjectURL(await response.blob());
+      const blob = await response.blob();
+      controller.signal.throwIfAborted();
+      link.href = URL.createObjectURL(blob);
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
       setStatus('idle');
     } catch {
       setStatus('error');
+    } finally {
+      window.clearTimeout(timer);
+      active.current = null;
     }
   }
   return (

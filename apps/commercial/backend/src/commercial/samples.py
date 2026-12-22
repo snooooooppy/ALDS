@@ -156,7 +156,10 @@ def seed(path: Path) -> None:
                 widths={"发运明细": (14, 20, 18, 25, 44, 20, 14, 12)},
             )
             original = record_file(db, name + ".xlsx", data, decode(name + ".xlsx", data))
-            lines = [dict(r, 核对="是" if confirmed else "") for r in original["lines"]]
+            lines = [
+                dict(r, 核对="是" if confirmed else "", 核对版本="1" if confirmed else "")
+                for r in original["lines"]
+            ]
             save(
                 db,
                 Draft(

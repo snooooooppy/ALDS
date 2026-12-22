@@ -1,6 +1,6 @@
 # 双工作台分阶段迁移与验收
 
-依据[架构设计](../architecture/dual-workbench.md)和[商业化规则](../business-rules/commercial-planning.md)制定。已建立 [P0 临床基线](p0-clinical.md)，已完成 [P1 工作区与入口](p1-workspace.md)，[P2 独立部署](p2-docker.md)已上线，已完成 [P3 共用组件和工作簿工具](p3-workbench.md)，[P4 共享装载能力](p4-packing.md)已完成，[P5 商业化数据与批次](p5-commercial.md)已完成，[P6 冷链车试算](p6-trucks.md)已完成，[P7 双方式比价](p7-comparison.md)已完成，当前为 [P8 调整与交付](p8-delivery.md)。每个阶段独立提交、验证、记录回退点。未通过临床回归时停止推进。
+依据[架构设计](../architecture/dual-workbench.md)和[商业化规则](../business-rules/commercial-planning.md)制定。已建立 [P0 临床基线](p0-clinical.md)，已完成 [P1 工作区与入口](p1-workspace.md)，[P2 独立部署](p2-docker.md)已上线，已完成 [P3 共用组件和工作簿工具](p3-workbench.md)，[P4 共享装载能力](p4-packing.md)已完成，[P5 商业化数据与批次](p5-commercial.md)已完成，[P6 冷链车试算](p6-trucks.md)已完成，[P7 双方式比价](p7-comparison.md)已完成，[P8 调整与交付](p8-delivery.md)与 [P9.4 回归发布](../acceptance/commercial-p94.md)已完成。[P10 商业化 OCR](p10-commercial-ocr.md)已进入 [P10.4 人工复核隔离验收](../acceptance/commercial-p104.md)。每个阶段独立提交、验证、记录回退点。未通过临床回归时停止推进。
 
 ## P0 记录临床基线
 
@@ -21,6 +21,8 @@
 | P6 冷链车 | 三维组托、随车保温、同省跨市拼车、二维装车、三维查看、逐车计价 | 通过订单守恒、混托冲突、拆单确认、载重、每车最多三点和多车费用用例 | 回退商业化规划版本，保留输入快照 |
 | P7 双方式比价 | 独立零担箱三维装箱、区域默认承运商、跨市计价、全量比价和批次比较 | 两种方式的输入订单集合一致，缺报价、时效展示和金额精度符合规则 | 回退商业化比价版本 |
 | P8 调整与交付 | 人工调整、实际托数复核、重算、历史重开、供应商回填与原单核对表、双应用验收 | 全部合成用例通过，重启后历史可复现，独立升级及回退演练通过 | 恢复上一稳定镜像及兼容快照 |
+| P9 商业化修复 | 原单一致性、业务校验与回归发布 | [P9.4 回归记录](../acceptance/commercial-p94.md) | 仅回退商业化镜像 |
+| [P10 商业化 OCR](p10-commercial-ocr.md) | 离线识别、明细重建、原图复核 | 留出集达标、临床负载检查、回退演练及业务签认通过 | 切回旧识别流程并停用 OCR |
 
 ## P2 单端口验收
 

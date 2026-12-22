@@ -14,7 +14,7 @@ from openpyxl import load_workbook
 
 from alds_spreadsheet.writer import build_workbook
 
-from .catalog import ORDER, Row, require
+from .catalog import ORDER, Row, is_summary, require
 
 MAX_LINES = 1000
 MAX_PAGES = 20
@@ -104,22 +104,7 @@ def pdf(data: bytes) -> list[Row]:
         for i in range(1, count + 1):
             page = str(i)
             raw = run("pdftotext", "-layout", "-f", page, "-l", page, str(path), "-").strip()
-            if not raw:
-                prefix = str(path.parent / "page")
-                run(
-                    "pdftoppm",
-                    "-singlefile",
-                    "-f",
-                    page,
-                    "-l",
-                    page,
-                    "-scale-to",
-                    "2400",
-                    "-png",
-                    str(path),
-                    prefix,
-                )
-                raw = run("tesseract", prefix + ".png", "stdout", "-l", "chi_sim+eng", "--psm", "6")
+            require(bool(raw), "扫描页需要新版 OCR，请在启用识别的工作区导入 PDF")
             result.extend(page_rows(raw, i))
         return result
 
@@ -205,7 +190,7 @@ def decode(name: str, data: bytes) -> list[Row]:
             "文件为空或明细过多，请分批导入",
         )
         for row in rows:
-            if re.search(r"[、,，;+；\n]|合计|汇总", row["物料编码"]):
+            if is_summary(row["物料编码"]):
                 row["合计箱数"] = carton_total(row)
                 row["数量"] = ""
                 row["提示"] = "合计数量不可直接使用，请按原单逐项填写物料和完整外箱数。"

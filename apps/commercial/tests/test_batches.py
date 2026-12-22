@@ -45,8 +45,10 @@ def test_confirmation_and_snapshot(tmp_path):
     url = API + "/batches?key=" + first["id"]
     assert c.post(url, json=draft).status_code == 409
     for row in first["lines"]:
-        row["核对"] = "是"
-    first["lines"][1].update(数量="2", 单位="箱", 原文="altered")
+        row.update(核对="是", 核对版本="1")
+    first["lines"][1].update(
+        数量="2", 单位="箱", 原文="altered", 修订原因="原件确认两箱", 修订确认="是"
+    )
     final = c.post(url + "&confirm=true", json=first).raise_for_status().json()
     assert final["groups"][0]["lines"] == [1, 2]
     assert "164" in final["lines"][1]["原文"]
@@ -76,8 +78,16 @@ def test_boundaries(tmp_path):
     draft = sample(c)
     draft.update(catalog_version=2)
     a, b = draft["lines"]
-    a["核对"] = "是"
-    b.update(核对="是", 单位="箱", 数量="3", Site="C")
+    a.update(核对="是", 核对版本="2")
+    b.update(
+        核对="是",
+        单位="箱",
+        数量="3",
+        Site="C",
+        核对版本="2",
+        修订原因="核实发货仓及外箱",
+        修订确认="是",
+    )
     draft["lines"].append(dict(a, ref="", 客户="甲", 完整地址="杭州路", 原单号="002"))
     assert len(c.post(API + "/batches?confirm=true", json=draft).json()["groups"]) == 3
     for changes in [
@@ -135,7 +145,7 @@ def test_total_quantity_cannot_be_used_for_one_product(tmp_path):
     result = upload(c, "ocr.json", json.dumps([row])).json()
     line = result["lines"][0]
     assert line["数量"] == "" and "6" in line["原文"]
-    line.update(物料编码="DEMO-01", 核对="是", 数量="6")
+    line.update(物料编码="DEMO-01", 核对="是", 核对版本="1", 数量="6")
     body = dict(
         name="汇总",
         date="2026-12-22",
@@ -163,7 +173,7 @@ def test_source_total_survives_partial_corrections_and_cannot_be_spoofed(tmp_pat
         单位="箱",
     )
     src = upload(c, "summary.json", json.dumps([row])).raise_for_status().json()
-    line = dict(src["lines"][0], 核对="是", 合计箱数="12", 原文="替换")
+    line = dict(src["lines"][0], 核对="是", 核对版本="2", 合计箱数="12", 原文="替换")
     draft = dict(
         name="D02",
         date="2026-12-22",
@@ -190,3 +200,164 @@ def test_old_summary_sources_only_reconcile_explicit_cartons():
     assert source_total(dict(文件="旧版.PDF", 位置="第2页 第1行", 原文=raw)) == "6"
     assert source_total(dict(文件="旧版.xlsx", 原文=json.dumps({"完整外箱数": 6}))) == "6"
     assert source_total(dict(文件="旧版.json", 原文=json.dumps({"数量": 164, "单位": "盒"}))) == ""
+
+
+def source_case(tmp_path, sku="DEMO-01"):
+    c, m = session(tmp_path)
+    for code in ("B", "C", "D"):
+        m["tables"]["产品"].append(dict(m["tables"]["产品"][0], 物料编码=code))
+    m = c.put(API + "/masters", json=m).raise_for_status().json()
+    raw = dict(
+        页码=1,
+        Site="A",
+        客户="示例客户甲",
+        完整地址="苏州市示例路1号",
+        原单号="001",
+        批号="X",
+        物料编码=sku,
+        数量=6,
+        单位="箱",
+    )
+    src = upload(c, "source.json", json.dumps([raw])).raise_for_status().json()
+    line = dict(src["lines"][0], 核对="是", 核对版本="2")
+    draft = dict(
+        name="P91",
+        period="上午",
+        date="2026-12-22",
+        sources=[src["id"]],
+        catalog_version=2,
+        lines=[line],
+    )
+    return c, m, draft
+
+
+def test_ordinary_source_cannot_double_even_if_split_or_acknowledged(tmp_path):
+    c, _, d = source_case(tmp_path)
+    a = d["lines"][0]
+    for qty in ("6", "3"):
+        d["lines"] = [dict(a, 数量=qty, 修订原因="确认", 修订确认="是")] * 2
+        assert c.post(API + "/batches?confirm=true", json=d).status_code == 422
+        saved = c.post(API + "/batches", json=d).raise_for_status().json()
+        assert all("重复" in r["问题"] for r in saved["lines"])
+
+
+def test_change_ordinary_line_requires_audit(tmp_path):
+    c, _, d = source_case(tmp_path)
+    a = d["lines"][0]
+    url = API + "/batches?confirm=true"
+    a.update(数量="12", 原文="12", 修订时间="伪造")
+    assert c.post(url, json=d).status_code == 422
+    a.update(修订原因="核对原件后更正识别错误")
+    assert c.post(url, json=d).status_code == 422
+    a.update(修订确认="是")
+    saved = c.post(url, json=d).raise_for_status().json()
+    row = saved["lines"][0]
+    assert row["修订时间"] and row["修订时间"] != "伪造"
+    assert row["修订原因"] == a["修订原因"] and "6" in row["修订差异"] and "12" in row["修订差异"]
+    assert c.get(API + "/batches/" + saved["id"]).json() == saved
+
+
+def test_summary_requires_exact_set_and_same_order(tmp_path):
+    c, _, d = source_case(tmp_path, "DEMO-01、B、C")
+    line = d["lines"][0]
+    url = API + "/batches?confirm=true"
+    for codes in [("DEMO-01", "B"), ("DEMO-01", "B", "D"), ("DEMO-01", "B", "C")]:
+        d["lines"] = [
+            dict(
+                line,
+                物料编码=k,
+                数量=str(6 // len(codes)),
+                修订原因="核对",
+                修订确认="是",
+                人工物料清单="DEMO-01,B,D",
+            )
+            for k in codes
+        ]
+        if "C" not in codes:
+            assert c.post(url, json=d).status_code == 422
+    d["lines"][0]["原单号"] = "002"
+    assert c.post(url, json=d).status_code == 422
+    d["lines"][0]["原单号"] = "001"
+    assert c.post(url, json=d).raise_for_status().json()["confirmed"]
+
+
+def test_ambiguous_summary_needs_explicit_list(tmp_path):
+    c, _, d = source_case(tmp_path, "汇总")
+    d["lines"] = [dict(d["lines"][0], 物料编码=k, 数量="3") for k in ("B", "C")]
+    url = API + "/batches?confirm=true"
+    assert c.post(url, json=d).status_code == 422
+    for row in d["lines"]:
+        row.update(人工物料清单="B,D", 修订原因="原件复核", 修订确认="是")
+    assert c.post(url, json=d).status_code == 422
+    for row in d["lines"]:
+        row["人工物料清单"] = "B,C"
+    assert c.post(url, json=d).raise_for_status().json()["confirmed"]
+
+
+def test_new_version_cannot_reuse_old_review(tmp_path):
+    c, m, d = source_case(tmp_path)
+    saved = c.post(API + "/batches", json=d).raise_for_status().json()
+    url = API + "/batches?key=" + saved["id"]
+    c.put(API + "/masters", json=m).raise_for_status()
+    saved["catalog_version"] = 3
+    assert c.post(url + "&confirm=true", json=saved).status_code in (409, 422)
+    updated = c.post(url, json=saved).raise_for_status().json()
+    assert updated["lines"][0]["核对"] == "" and not updated["groups"]
+    updated["lines"][0].update(核对="是", 核对版本="3")
+    assert c.post(url + "&confirm=true", json=updated).raise_for_status().json()["confirmed"]
+
+
+def test_partial_ocr_cannot_drop_recognized_products(tmp_path):
+    c, _, draft = source_case(tmp_path, "DEMO-01、B、？")
+    draft["lines"] = [
+        dict(
+            draft["lines"][0],
+            物料编码=code,
+            数量="3",
+            人工物料清单="B,C",
+            修订原因="原件复核",
+            修订确认="是",
+        )
+        for code in ("B", "C")
+    ]
+    res = c.post(API + "/batches?confirm=true", json=draft)
+    assert res.status_code == 422 and "DEMO-01" in res.json()["detail"]
+
+
+def test_missing_review_version_and_immutable_source_identity(tmp_path):
+    c, _, draft = source_case(tmp_path)
+    row = draft["lines"][0]
+    url = API + "/batches?confirm=true"
+    row.pop("核对版本")
+    assert c.post(url, json=draft).status_code == 422
+    row.update(核对版本="2", 原始数量="12", 数量="12", 提示="汇总", 修订差异="无")
+    assert c.post(url, json=draft).status_code == 422
+    row.update(数量="6", 物料编码="B")
+    assert c.post(url, json=draft).status_code == 422
+    row.update(物料编码="DEMO-01", 单位="完整外箱")
+    assert c.post(url, json=draft).raise_for_status().json()["confirmed"]
+
+
+def test_file_limit_and_saved_sources_cannot_be_detached(tmp_path):
+    c, _ = session(tmp_path)
+    limit = c.get(API + "/workspace").json()["max_sources"]
+    assert limit == 100
+    draft = sample(c)
+    sources = draft["sources"]
+    for i in range(1, limit):
+        src = (
+            upload(c, f"{i}.json", json.dumps([{"页码": 1, "原单号": str(i)}]))
+            .raise_for_status()
+            .json()
+        )
+        sources.append(src["id"])
+        draft["lines"].extend(src["lines"])
+    url = API + "/batches"
+    saved = c.post(url, json=draft).raise_for_status().json()
+    assert c.post(url, json=dict(draft, sources=sources + ["new"])).status_code == 422
+    result = c.post(
+        url + "?key=" + saved["id"],
+        json=dict(saved, sources=sources[:-1], lines=saved["lines"][:-1]),
+    )
+    assert result.status_code == 422 and "原文件不可移除" in result.json()["detail"]
+    assert c.get(url + "/" + saved["id"]).json() == saved

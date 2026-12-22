@@ -2,7 +2,7 @@
 
 from collections import Counter, defaultdict
 from collections.abc import Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from decimal import Decimal
 from math import prod
 
@@ -12,7 +12,8 @@ from pydantic import BaseModel, Field
 from alds_packing.geometry import fits, oriented
 
 from .catalog import Catalog, Row, require
-from .stow import Unit, dimensions, fill, floor
+from .insulation import prepare_order
+from .stow import Unit, dimensions, floor, palletize
 
 
 class Options(BaseModel):
@@ -21,69 +22,6 @@ class Options(BaseModel):
     multi_supplier: bool = False
     mix: bool = True
     approved: list[int] = Field(default_factory=list)
-
-
-def insulated(
-    cartons: list[Unit], catalog: Catalog, zone: str, truck_zone: str, pallet: Row
-) -> list[Unit]:
-    candidates = []
-    for box in catalog["温控箱"]:
-        if (
-            box["温区"] != zone
-            or box.get("适用车温区") != truck_zone
-            or box.get("随车占位") != "单层上托"
-            or not box.get("随车单价元")
-        ):
-            continue
-        inner = dimensions(box, "内")
-        try:
-            bins = fill(inner, int(box["载重g"]), [replace(u) for u in cartons])
-            units = [
-                Unit(
-                    f"{box['箱型']} · {b[0].name}",
-                    b[0].group,
-                    dimensions(box),
-                    int(box["自重g"]) + sum(u.weight for u in b),
-                    b[0].row,
-                    box["箱型"],
-                    children=b,
-                    inner=inner,
-                )
-                for b in bins
-            ]
-            trial = palletize(units, pallet)
-            vehicles = [v for v in catalog["车辆"] if v["温区"] == truck_zone]
-            if not all(any(floor(v, [u]) for v in vehicles) for u in trial):
-                continue
-        except HTTPException:
-            continue
-        candidates.append((Decimal(box["随车单价元"]) * len(units), units))
-    require(
-        candidates,
-        f"{zone} → {truck_zone} 无可用随车箱，请核对内外尺寸、载重、适用车温区、单层上托和单价",
-    )
-    return min(candidates, key=lambda x: (x[0], len(x[1])))[1]
-
-
-def palletize(units: list[Unit], pallet: Row) -> list[Unit]:
-    base = int(pallet["底高mm"])
-    space = (int(pallet["长mm"]), int(pallet["宽mm"]), int(pallet["限高mm"]) - base)
-    pallets = []
-    for b in fill(space, int(pallet["载重g"]), [replace(u) for u in units]):
-        height = max(u.pos[2] + oriented(u.size, u.rotation)[2] for u in b)
-        pallets.append(
-            Unit(
-                "托-" + b[0].name,
-                "、".join(dict.fromkeys(u.group for u in b)),
-                (*space[:2], base + height),
-                int(pallet["自重g"]) + sum(u.weight for u in b),
-                b[0].row,
-                pallet["托盘编码"],
-                children=b,
-                inner=(*space[:2], height),
-            )
-        )
-    return pallets
 
 
 @dataclass
@@ -158,12 +96,11 @@ def orders_for(
             )
             for j in range(int(r["数量"]))
         ]
-        if r["温区"] != opts.zone:
-            units = insulated(units, catalog, r["温区"], opts.zone, p)
         orders[key].extend(units)
     out = []
     splits = []
-    for units in orders.values():
+    for cartons in orders.values():
+        units = prepare_order(cartons, lines, catalog, opts.zone, p)
         pallets = palletize(units, p)
         line = lines[units[0].row - 1]
         order = Order(line, units, pallets)

@@ -1,3 +1,9 @@
+.catalog-import {
+  border-bottom: 1px solid var(--line);
+}
+.catalog-import > span {
+  flex: 1 1 280px;
+}
 .commercial .records-panel {
   --records-gutter: 22px;
   --table-icon-active: var(--brand);

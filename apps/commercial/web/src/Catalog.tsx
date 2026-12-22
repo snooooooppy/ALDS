@@ -3,6 +3,7 @@ import {
   ContainerOutlined,
   DatabaseOutlined,
   DeleteOutlined,
+  DownloadOutlined,
   EditOutlined,
   EnvironmentOutlined,
   EyeOutlined,
@@ -18,7 +19,9 @@ import {
   ShopOutlined,
   TruckOutlined,
   UndoOutlined,
+  UploadOutlined,
 } from '@ant-design/icons';
+import { DownloadLink } from '@alds/workbench/download';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { Version } from './Dispatch';
 import { useRecords } from './useRecords';
@@ -36,6 +39,8 @@ type CatalogProps = {
   onChange: (rows: Row[]) => void;
   onSave: () => void;
   onReset: () => void;
+  templateUrl: string;
+  onImport: (file: File) => void;
 };
 
 const categoryIcons: Record<string, typeof DatabaseOutlined> = {
@@ -65,10 +70,37 @@ function inputMode(key: string) {
 }
 
 export function Catalog(props: CatalogProps) {
+  const file = useRef<HTMLInputElement>(null);
   const { columns, kind, onSelect } = props;
   const categories = Object.keys(columns);
   return (
     <section className="panel records-panel catalog-panel">
+      {!props.locked && (
+        <div className="records-tools catalog-import">
+          <DownloadLink href={props.templateUrl}>
+            <DownloadOutlined aria-hidden />
+            下载主数据模板
+          </DownloadLink>
+          <input
+            ref={file}
+            hidden
+            type="file"
+            accept=".xlsx"
+            aria-label="选择主数据文件"
+            disabled={props.changed}
+            onChange={(event) => {
+              const selected = event.target.files?.[0];
+              event.target.value = '';
+              if (selected) props.onImport(selected);
+            }}
+          />
+          <button className="plain" disabled={props.changed} onClick={() => file.current?.click()}>
+            <UploadOutlined aria-hidden />
+            导入 Excel
+          </button>
+          <span>同编码整行更新，空白选填项会清空。未列出的记录保留，保存后生效。</span>
+        </div>
+      )}
       <div role="group" aria-label="切换主数据表" className="catalog-kinds">
         {categories.map((key) => {
           const Icon = categoryIcons[key] ?? DatabaseOutlined;

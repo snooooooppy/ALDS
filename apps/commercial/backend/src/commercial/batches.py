@@ -11,7 +11,10 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from .catalog import Catalog, Row, examples, require, review
-from .intake import MAX_LINES, source_total
+from .intake import MAX_LINES
+from .source_validation import source_info, validate_sources
+
+MAX_SOURCES = 100
 
 
 class Draft(BaseModel):
@@ -21,7 +24,7 @@ class Draft(BaseModel):
     revision: int = 0
     catalog_version: int
     lines: list[Row] = Field(max_length=MAX_LINES)
-    sources: list[str] = Field(default_factory=list, max_length=100)
+    sources: list[str] = Field(default_factory=list, max_length=MAX_SOURCES)
 
 
 class Masters(BaseModel):
@@ -70,7 +73,10 @@ def record_file(db: sqlite3.Connection, name: str, data: bytes, rows: list[Row])
     record = source(db, sid)
     return dict(
         id=sid,
-        lines=[{**row, "ref": f"{sid}:{i}", "文件": record["name"]} for i, row in enumerate(rows)],
+        lines=[
+            {**row, **source_info(row), "ref": f"{sid}:{i}", "文件": record["name"]}
+            for i, row in enumerate(rows)
+        ],
     )
 
 
@@ -85,7 +91,13 @@ def latest(db: sqlite3.Connection, key: str, revision: int | None = None) -> dic
     return json.loads(row[0])
 
 
-def save(db: sqlite3.Connection, draft: Draft, key: str | None, confirm: bool) -> dict:
+def save(
+    db: sqlite3.Connection,
+    draft: Draft,
+    key: str | None,
+    confirm: bool,
+    ocr: dict[str, Row] | None = None,
+) -> dict:
     try:
         date.fromisoformat(draft.date)
     except ValueError as exc:
@@ -97,51 +109,42 @@ def save(db: sqlite3.Connection, draft: Draft, key: str | None, confirm: bool) -
     previous = latest(db, key) if key else None
     if previous and (previous["confirmed"] or draft.revision != previous["revision"]):
         raise HTTPException(409, "批次已锁定或版本已更改，请重新打开")
+    if previous and confirm and previous["catalog_version"] != current.version:
+        raise HTTPException(409, "主数据已更新，请重新核对并保存草稿")
     if previous:
         require(set(previous["sources"]) <= set(draft.sources), "原文件不可移除")
     require(len(set(draft.sources)) == len(draft.sources), "重复上传同一文件")
-    originals: dict[str, Row] = {}
+    originals: dict[str, Row] = dict(ocr or {})
     for sid in draft.sources:
+        if f"{sid}:0" in originals and sid.startswith("ocr-"):
+            continue
         file = source(db, sid)
         for i, row in enumerate(json.loads(file["raw"])):
             originals[f"{sid}:{i}"] = {**row, "文件": file["name"]}
-    refs = [r.get("ref", "") for r in draft.lines]
-    require(set(refs) - {""} == set(originals), "必须逐行保留全部来源记录")
     checked = review(draft.lines, current.tables)
-    issues = []
+    issues = validate_sources(
+        originals,
+        draft.lines,
+        checked,
+        current.version,
+        {product["物料编码"] for product in current.tables["产品"]},
+    )
     groups: dict[tuple[str, ...], list[int]] = {}
-    for i, (line, row, ref) in enumerate(zip(draft.lines, checked, refs, strict=True), 1):
-        original = originals.get(ref, {"文件": "手工录入", "位置": f"第{i}行", "原文": ""})
-        row.update(
-            ref=ref,
-            文件=original["文件"],
-            位置=original["位置"],
-            原文=original["原文"],
-            提示=original.get("提示", ""),
-            核对=line.get("核对", ""),
-        )
-        if row["问题"] or row["核对"] != "是":
-            issues.append(f"第{i}行 " + (row["问题"] or "请确认已核对原单"))
+    for i, row in enumerate(checked, 1):
         group = (row["物理仓"], row.get("省份", ""), row["温区"])
         groups.setdefault(group, []).append(i)
-    for ref, original in originals.items():
-        if original.get("提示"):
-            indices = [i for i, r in enumerate(checked) if r["ref"] == ref]
-            expected = source_total(original)
-            msg = ""
-            if len({checked[i]["物料编码"] for i in indices}) < 2:
-                msg = "汇总行须补录逐物料明细"
-            elif expected and not any(checked[i]["问题"] for i in indices):
-                total = sum(int(checked[i]["数量"]) for i in indices)
-                if total != int(expected):
-                    msg = f"原单合计 {expected} 箱，明细合计 {total} 箱，请核对逐物料数量"
-            if msg:
-                for i in indices:
-                    checked[i]["问题"] = "；".join(filter(None, [checked[i]["问题"], msg]))
-                issues.append(f"第{indices[0] + 1}行 {msg}")
     if confirm:
         require(checked, "批次不能为空")
         require(not issues, "；".join(issues[:5]))
+        if ocr:
+            if not previous or previous["issues"]:
+                raise HTTPException(422, "请先保存并校验 OCR 草稿")
+            approved = {r["ref"]: r["OCR回执"] for r in previous["lines"] if r.get("OCR回执")}
+            require(
+                set(approved) == set(ocr)
+                and all(approved[r["ref"]] == r.get("OCR回执") for r in checked if r["ref"] in ocr),
+                "原单核对结果已变更，请重新保存草稿",
+            )
     key = key or uuid4().hex
     rev = previous["revision"] + 1 if previous else 1
     details = {

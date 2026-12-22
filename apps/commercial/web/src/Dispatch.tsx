@@ -18,7 +18,8 @@ import {
 import { PackingLoader } from '@alds/workbench/loading';
 import { DownloadLink } from '@alds/workbench/download';
 import { OrderSheet } from '@alds/workbench/illustrations';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { components } from './services/generated/api-types';
 import type { PlanAccess } from './Delivery';
 import { OrderReview } from './OrderReview';
@@ -40,6 +41,8 @@ export type Version = {
   confirmed: number;
 };
 type Workspace = {
+  max_sources: number;
+  ocr_review?: boolean;
   token: string;
   masters: Masters;
   columns: Record<string, string[]>;
@@ -65,7 +68,7 @@ async function send<T>(id: string, path: string, token = '', data?: object): Pro
   const form = data instanceof FormData;
   const response = await fetch(endpoint(path, id), {
     method: data ? (path === 'masters' ? 'PUT' : 'POST') : 'GET',
-    headers: data
+    headers: token
       ? { 'X-Commercial-Token': token, ...(form ? {} : { 'Content-Type': 'application/json' }) }
       : {},
     body: form ? data : data ? JSON.stringify(data) : undefined,
@@ -95,6 +98,23 @@ function fresh(version: number): Batch {
   };
 }
 
+function resetReview(batch: Batch, version: number): Batch {
+  return {
+    ...batch,
+    catalog_version: version,
+    groups: [],
+    issues: [],
+    lines: batch.lines.map((r) => ({
+      ...r,
+      核对: '',
+      核对版本: '',
+      修订确认: '',
+      修订时间: '',
+      问题: '',
+    })),
+  };
+}
+
 const sampleKey = 'alds.commercial.sample';
 type Demo = { id: string; workspace: Workspace; batch: Batch };
 async function readDemo(id: string): Promise<Demo> {
@@ -105,6 +125,17 @@ async function readDemo(id: string): Promise<Demo> {
 }
 
 export function Dispatch() {
+  // Keep the live React tree mounted, but detach its controls and datalist IDs
+  // from the document while the isolated sample owns the screen.
+  const [liveHost] = useState(() => document.createElement('div'));
+  const attachLive = useCallback(
+    (slot: HTMLDivElement | null) => {
+      if (!slot) return;
+      slot.append(liveHost);
+      return () => liveHost.remove();
+    },
+    [liveHost],
+  );
   const [attempt, retry] = useState(0);
   const [data, setData] = useState<Workspace>();
   const [demo, setDemo] = useState<Demo>();
@@ -187,7 +218,11 @@ export function Dispatch() {
   }
   return (
     <>
-      <Desk initial={data} restoreMessage={error} inactive={!!demo} switchDemo={switchDemo} />
+      {!demo && <div ref={attachLive} />}
+      {createPortal(
+        <Desk initial={data} restoreMessage={error} switchDemo={switchDemo} />,
+        liveHost,
+      )}
       {demo && <Desk key={demo.id} initial={demo.workspace} demo={demo} switchDemo={switchDemo} />}
     </>
   );
@@ -196,13 +231,11 @@ export function Dispatch() {
 function Desk({
   initial,
   restoreMessage,
-  inactive,
   demo,
   switchDemo,
 }: {
   initial: Workspace;
   restoreMessage?: string;
-  inactive?: boolean;
   demo?: Demo;
   switchDemo: (exit?: boolean) => Promise<void>;
 }) {
@@ -213,6 +246,8 @@ function Desk({
   const [masters, setMasters] = useState(initial.masters);
   const [history, setHistory] = useState(initial.history);
   const [batch, setBatch] = useState<Batch>(() => demo?.batch ?? fresh(masters.version));
+  const [pendingSources, setPendingSources] = useState<string[]>([]);
+  const sourceLimit = batch.sources.length >= initial.max_sources;
   const [locked, lock] = useState(!!demo?.batch.confirmed);
   const [dirty, mark] = useState(false);
   const [changed, edit] = useState(false);
@@ -222,11 +257,20 @@ function Desk({
   const [dragging, drag] = useState(false);
   const [message, say] = useState('');
   const [kind, choose] = useState('产品');
-  const [index, select] = useState(0);
+  const [selected, select] = useState(0);
   const [issueOnly, filter] = useState(false);
   const tables = locked && batch.catalog ? batch.catalog : masters.tables;
   const list = tables[kind];
   const count = batch.lines.filter(unresolved).length;
+  const nextPending = issueOnly
+    ? batch.lines.findIndex((row, i) => i >= selected && unresolved(row))
+    : -1;
+  const index =
+    issueOnly && count
+      ? nextPending < 0
+        ? batch.lines.findIndex(unresolved)
+        : nextPending
+      : selected;
   const access = useMemo<PlanAccess>(() => {
     const path = 'batches/' + batch.id + '/plans';
     return {
@@ -264,31 +308,179 @@ function Desk({
     setBatch({ ...batch, ...value, groups: [], issues: [] });
   }
   function updateLine(fields: Row) {
+    const shared = '人工物料清单' in fields;
+    const ref = batch.lines[index].ref;
     patch({
-      lines: batch.lines.map((r, i) => (i === index ? { ...r, 核对: '', 问题: '', ...fields } : r)),
+      lines: batch.lines.map((row, i) => {
+        if (i !== index && !(shared && ref && row.ref === ref)) return row;
+        const checking = '核对' in fields;
+        return {
+          ...row,
+          核对: '',
+          ...(row.OCR版本 ? { OCR回执: '' } : {}),
+          核对版本: fields.核对 === '是' ? String(masters.version) : '',
+          问题: '',
+          修订时间: '',
+          修订确认: checking ? row.修订确认 : '',
+          ...fields,
+        };
+      }),
     });
   }
   function replaceBatch(next: Batch, readonly: boolean) {
-    setBatch(next);
+    setPendingSources([]);
+    const frozen = !initial.ocr_review && next.sources.some((id) => id.startsWith('ocr-'));
+    readonly = readonly || frozen;
+    const stale =
+      !readonly &&
+      (next.catalog_version !== masters.version ||
+        next.lines.some((r) => r.核对 === '是' && r.核对版本 !== String(masters.version)));
+    setBatch(stale ? resetReview(next, masters.version) : next);
     lock(readonly);
     select(0);
     filter(false);
-    mark(false);
+    mark(stale);
     go('发运批次');
-    say('');
+    if (frozen) say('新版 OCR 已停用，相关批次仅供查看，恢复服务后可继续复核。');
+    else if (stale) say('主数据版本已变化或原核对版本缺失，请重新核对。');
   }
+  function applyMasters(next: Masters, saved: boolean) {
+    setMasters(next);
+    edit(false);
+    const changedVersion = next.version !== masters.version;
+    if (changedVersion && !locked && batch.lines.length) {
+      setBatch(resetReview(batch, next.version));
+      mark(true);
+      filter(false);
+    }
+    say(
+      (saved ? '已保存主数据。' : '已撤销主数据更改。') +
+        (changedVersion && batch.lines.length ? '主数据版本已变化，请重新核对原单。' : ''),
+    );
+  }
+  const page = useCallback(
+    (source: string, no: number) =>
+      fetch(endpoint('ocr/review/' + source + '/pages/' + no, demo?.id), {
+        headers: { 'X-Commercial-Token': initial.token },
+      }),
+    [demo?.id, initial.token],
+  );
+  const reviewAccess = initial.ocr_review
+    ? {
+        page,
+        approve: (line: Row, pages: Record<number, string>, resolved: boolean) =>
+          void run(async () => {
+            const [source, n] = line.ref.split(':');
+            const { proof } = await request<{ proof: string }>(
+              'ocr/review/' + source + '/lines/' + n,
+              initial.token,
+              { line, pages, resolved, verified: true, catalog_version: masters.version },
+            );
+            updateLine({ 核对: '是', OCR回执: proof });
+            say('本行已核对，请保存草稿并校验。');
+          }, '正在核对原单…'),
+      }
+    : undefined;
+
+  async function recognize(body: FormData) {
+    const { task: submitted, sid } = await request<{ task: string; sid: string }>(
+      'ocr/import',
+      initial.token,
+      body,
+    );
+    let task = submitted;
+    if (batch.sources.some((s) => s.startsWith('ocr-' + sid + '-')))
+      throw Error('该文件已在本批次中');
+    const end = Date.now() + 600000;
+    let refreshed = false;
+    while (Date.now() < end) {
+      const status = await request<{
+        state: string;
+        version: number;
+        catalog_version: number;
+        done: number;
+        total: number;
+        failed_page?: number;
+        error?: string;
+      }>('ocr/jobs/' + task, initial.token);
+      if (status.state === 'completed') {
+        if (status.catalog_version !== masters.version && !refreshed) {
+          const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
+            n.toString(16).padStart(2, '0'),
+          ).join('');
+          task = (
+            await request<{ task: string }>(
+              'ocr/jobs?sid=' + sid + '&reprocess=' + id,
+              initial.token,
+              {},
+            )
+          ).task;
+          refreshed = true;
+          continue;
+        }
+        return request<{ id: string; lines: Row[] }>(
+          'ocr/review/ocr-' + sid + '-' + status.version,
+          initial.token,
+        );
+      }
+      if (status.error === 'storage_full') throw Error('商业化 OCR 存储空间不足，请联系管理员。');
+      if (['failed', 'cancelled'].includes(status.state))
+        throw Error(
+          (status.failed_page ? '第 ' + status.failed_page + ' 页' : '文件') +
+            '识别未完成，请检查原件或重试。',
+        );
+      wait(
+        status.state === 'queued'
+          ? 'PDF 等待识别…'
+          : '正在读取 PDF · ' + status.done + ' / ' + (status.total || '…') + ' 页',
+      );
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+    throw Error('识别等待超时，请稍后重新导入。');
+  }
+
   async function append(file: File) {
+    if (sourceLimit)
+      throw Error(
+        '单批最多 ' + initial.max_sources + ' 个来源文件，请移除未保存的文件或新建批次。',
+      );
     const body = new FormData();
     body.append('file', file);
-    const result = await request<{ id: string; lines: Row[] }>('sources', initial.token, body);
+    const result =
+      reviewAccess && /\.pdf$/i.test(file.name)
+        ? await recognize(body)
+        : await request<{ id: string; lines: Row[] }>('sources', initial.token, body);
     if (batch.sources.includes(result.id)) throw Error('该文件已在本批次中');
     if (batch.lines.length + result.lines.length > 1000)
       throw Error('单批最多 1000 行，请分批处理');
     select(batch.lines.length);
     filter(false);
+    setPendingSources([...pendingSources, result.id]);
     patch({ lines: [...batch.lines, ...result.lines], sources: [...batch.sources, result.id] });
     window.scrollTo({ top: 0 });
     say('已读取 ' + result.lines.length + ' 行，请逐行对照原单。');
+  }
+  function removeSource(id: string) {
+    if (locked || !pendingSources.includes(id)) return;
+    const belongs = (row: Row) => row.ref?.startsWith(id + ':');
+    const related = batch.lines.filter(belongs);
+    if (
+      !related.length ||
+      !window.confirm(
+        '从本批次移除「' +
+          related[0].文件 +
+          '」及其 ' +
+          related.length +
+          ' 行明细？补录和修改也会移除。',
+      )
+    )
+      return;
+    const lines = batch.lines.filter((row) => !belongs(row));
+    select(Math.max(0, Math.min(index, lines.length - 1)));
+    filter(false);
+    setPendingSources(pendingSources.filter((s) => s !== id));
+    patch({ lines, sources: batch.sources.filter((s) => s !== id) });
+    say('已从本批次移除「' + related[0].文件 + '」及其 ' + related.length + ' 行明细。');
   }
   async function save(confirm = false) {
     if (confirm && !window.confirm('确认后锁定本批订单与主数据快照，继续吗？')) return;
@@ -302,10 +494,22 @@ function Desk({
       catalog_version: masters.version,
       sources: batch.sources,
       lines: batch.lines.map((row) =>
-        Object.fromEntries([...initial.fields, '核对', 'ref'].map((k) => [k, row[k] ?? ''])),
+        Object.fromEntries(
+          [
+            ...initial.fields,
+            '核对',
+            '核对版本',
+            '修订原因',
+            '修订确认',
+            '人工物料清单',
+            ...(row.OCR版本 ? ['OCR回执'] : []),
+            'ref',
+          ].map((k) => [k, row[k] ?? '']),
+        ),
       ),
     });
     setBatch(next);
+    setPendingSources([]);
     window.scrollTo({ top: 0 });
     mark(false);
     lock(confirm);
@@ -358,17 +562,7 @@ function Desk({
       if (dirty && !window.confirm('放弃未保存的修改并打开此版本？')) return;
       const next = await request<Batch>('batches/' + v.id + '?revision=' + v.revision);
       replaceBatch(next, readonly);
-      if (!readonly && next.catalog_version !== masters.version) {
-        setBatch({
-          ...next,
-          lines: next.lines.map((r) => ({ ...r, 核对: '' })),
-          groups: [],
-        });
-        mark(true);
-        say('主数据已变化，请重新核对。');
-      }
     }, '正在打开批次…');
-  if (inactive) return null;
 
   const home = tab === '发运批次' && !batch.lines.length;
   const state = batch.confirmed ? '已确认' : locked ? '历史快照' : dirty ? '未保存' : '草稿';
@@ -400,7 +594,7 @@ function Desk({
       data-dragging={dragging}
       onDragOver={(event) => {
         event.preventDefault();
-        if (!busy) drag(true);
+        if (!busy && !sourceLimit) drag(true);
       }}
       onDragLeave={() => drag(false)}
       onDrop={(event) => {
@@ -416,6 +610,7 @@ function Desk({
     >
       <input
         aria-label="导入订单文件"
+        disabled={sourceLimit}
         type="file"
         accept=".xlsx,.pdf,.json"
         onChange={(e) => {
@@ -437,7 +632,7 @@ function Desk({
       ) : (
         <>
           <UploadOutlined aria-hidden />
-          追加文件
+          {sourceLimit ? '文件数已达上限' : '追加文件'}
         </>
       )}
     </label>
@@ -517,6 +712,7 @@ function Desk({
   const review = (
     <OrderReview
       lines={batch.lines}
+      ocr={reviewAccess}
       fields={initial.fields}
       tables={tables}
       locked={locked}
@@ -529,6 +725,10 @@ function Desk({
       updateLine={updateLine}
       changeLines={(lines) => patch({ lines })}
       sourceUrl={(id) => endpoint('sources/' + id, demo?.id)}
+      sourceCount={batch.sources.length}
+      maxSources={initial.max_sources}
+      pendingSources={pendingSources}
+      removeSource={removeSource}
       tools={
         <>
           {downloads}
@@ -577,14 +777,6 @@ function Desk({
                       if (dirty && !window.confirm('放弃未保存的明细并切换示例？')) return;
                       const next = await request<Batch>('batches/' + v.id);
                       replaceBatch(next, !!next.confirmed);
-                      if (!next.confirmed && next.catalog_version !== masters.version) {
-                        setBatch({
-                          ...next,
-                          lines: next.lines.map((r) => ({ ...r, 核对: '' })),
-                          groups: [],
-                        });
-                        mark(true);
-                      }
                     })
                   }
                 >
@@ -602,10 +794,8 @@ function Desk({
                       ...fresh(masters.version),
                       name: batch.name + ' · 副本',
                       sources: batch.sources,
-                      lines: batch.lines.map((r) => ({
-                        ...r,
-                        核对: batch.catalog_version === masters.version ? r.核对 : '',
-                      })),
+                      lines: batch.lines,
+                      catalog_version: batch.catalog_version,
                     },
                     false,
                   );
@@ -640,7 +830,7 @@ function Desk({
             className={failure ? 'problem batch-notice' : 'notice batch-notice'}
           >
             {failure ? <ExclamationCircleFilled aria-hidden /> : <CheckCircleFilled aria-hidden />}
-            {message}
+            <span className="batch-message">{message}</span>
             <button aria-label="关闭提示" className="text-action" onClick={() => say('')}>
               <CloseOutlined aria-hidden />
             </button>
@@ -677,7 +867,8 @@ function Desk({
                   )}
                 </div>
                 <p className="start-note">
-                  可依次追加多个文件。请按完整外箱数录入，盒数和尾箱不会自动换算。
+                  每批最多 {initial.max_sources} 个来源文件，共 1000
+                  行。请按完整外箱数录入，盒数和尾箱不会自动换算。
                 </p>
               </section>
               <aside>
@@ -771,20 +962,36 @@ function Desk({
               changed={changed}
               onSelect={choose}
               onChange={changeTable}
+              templateUrl={endpoint('masters/template', demo?.id)}
+              onImport={(file) =>
+                run(async () => {
+                  const form = new FormData();
+                  form.append('file', file);
+                  const result = await request<{
+                    tables: Masters['tables'];
+                    changes: Record<string, { added: number; matched: number }>;
+                  }>('masters/preview?version=' + masters.version, initial.token, form);
+                  setMasters({ ...masters, tables: result.tables });
+                  edit(true);
+                  choose(Object.keys(result.changes)[0]);
+                  const summary = Object.entries(result.changes)
+                    .map(
+                      ([name, counts]) =>
+                        name + '新增 ' + counts.added + ' 条，匹配已有 ' + counts.matched + ' 条',
+                    )
+                    .join('。');
+                  say('校验通过，尚未保存。' + summary + '。请复核后保存或撤销。');
+                }, '正在校验主数据…')
+              }
               onSave={() =>
                 run(async () => {
                   const next = await request<Masters>('masters', initial.token, masters);
-                  setMasters(next);
-                  edit(false);
-                  if (batch.lines.length)
-                    patch({ lines: batch.lines.map((r) => ({ ...r, 核对: '' })) });
-                  say('已保存主数据，现有批次草稿请重新复核。');
+                  applyMasters(next, true);
                 }, '正在保存主数据…')
               }
               onReset={() =>
                 run(async () => {
-                  setMasters((await request<Workspace>('workspace')).masters);
-                  edit(false);
+                  applyMasters((await request<Workspace>('workspace')).masters, false);
                 }, '正在恢复主数据…')
               }
             />

@@ -1,0 +1,122 @@
+.ocr-evidence {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+.ocr-toolbar,
+.ocr-evidence nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ocr-toolbar span {
+  color: var(--ink2);
+  font-size: 13px;
+}
+.ocr-toolbar .plain {
+  margin-left: auto;
+}
+.ocr-evidence .plain {
+  padding: 4px 9px;
+  font-size: 13px;
+}
+.ocr-evidence nav [aria-pressed='true'] {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.ocr-scroll {
+  overflow: auto;
+  max-height: 52dvh;
+  min-height: 100px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--tray);
+}
+.ocr-paper {
+  position: relative;
+  background: white;
+}
+.ocr-paper img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.ocr-paper svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.ocr-paper polygon {
+  fill: #ffb70026;
+  stroke: #c05600;
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+}
+.ocr-candidate,
+.ocr-warnings {
+  font-size: 14px;
+  padding: 12px 14px;
+  line-height: 1.55;
+  background: var(--soft);
+  border-radius: 8px;
+}
+.ocr-evidence p {
+  margin: 4px 0 0;
+}
+.ocr-warnings {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 9%, var(--surface));
+  border-left: 3px solid var(--warn);
+}
+.ocr-warnings label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--ink);
+  margin-top: 8px;
+}
+.ocr-verified {
+  color: var(--ok);
+}
+.editor.ocr-edit .fields label[data-changed='true'] input {
+  border-color: var(--warn);
+}
+.editor.ocr-edit .fields label small {
+  color: var(--ink2);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1024px) {
+  .editor.ocr-edit {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  }
+  .editor.ocr-edit > * {
+    grid-column: 2;
+    min-width: 0;
+  }
+  .editor.ocr-edit > .editor-head {
+    grid-column: 1/-1;
+  }
+  .editor.ocr-edit > .ocr-evidence {
+    grid-column: 1;
+    grid-row: 2 / span 9;
+  }
+  .editor.ocr-edit .fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .editor.ocr-edit .fields label {
+    grid-column: span 1;
+    min-width: 0;
+  }
+  .editor.ocr-edit .fields label:nth-child(5) {
+    grid-column: span 2;
+  }
+  .editor.ocr-edit .fields input {
+    width: 100%;
+  }
+}

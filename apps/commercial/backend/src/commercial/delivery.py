@@ -14,8 +14,8 @@ from pydantic import BaseModel, Field
 from .batches import database, encode, latest, masters
 from .catalog import Row, require, review
 from .comparison import compare, parcel
-from .planning import Options, Order, Trip, loads, orders_for, palletize, rate, score
-from .stow import Unit, dimensions, floor
+from .planning import Options, Order, Trip, loads, orders_for, rate, score
+from .stow import Unit, dimensions, floor, palletize
 
 
 class Adjustment(BaseModel):
@@ -243,7 +243,7 @@ def preview(path: Path, key: str, config: Adjustment) -> dict:
         total=f"{cost:.2f}",
         recommendation=result["best"],
         defaults=result["defaults"],
-        rule="P8.1",
+        rule="P9.2",
         solver="commercial-stow-1",
         baseline=result["truck" if config.mode == "冷链车" else "box"],
     )
