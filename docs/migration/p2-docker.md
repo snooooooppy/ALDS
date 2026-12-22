@@ -73,7 +73,7 @@ docker compose -f compose.yaml up -d --no-build --wait
 
 ### 发布到受控内网
 
-默认仅本机可访问。在目标服务器的仓库根目录 `.env` 设置以下变量，将示例 IP 改为服务器的实际内网接口地址。ALDS_PUBLIC_HOST 填浏览器使用的单个 IP 或 DNS 名，省略协议和端口。防火墙仅放行可信网段。当前仅支持 HTTP，未实现身份认证或多人工作区隔离。
+默认仅本机可访问。在目标服务器的仓库根目录 `.env` 设置以下变量，将示例 IP 改为服务器的实际内网接口地址。ALDS_PUBLIC_HOST 填浏览器使用的单个 IP 或 DNS 名，省略协议和端口。防火墙仅放行可信网段。当前 Dev Compose 仍以 HTTP 共享临床工作区运行。临床代码已支持个人账号，但本部署未配置账号网关、独立执行器和维护服务。请继续按单人使用，勿单独开启临床登录开关。商业化和 OCR 沿用本分支配置。
 
 ```dotenv
 COMPOSE_FILE=compose.yaml
