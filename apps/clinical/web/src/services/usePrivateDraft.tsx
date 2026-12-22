@@ -48,6 +48,7 @@ export function usePrivateDraft<T extends object>(
       state.pending = null;
       state.queue = state.queue
         .then(async () => {
+          if (clear && state.preserve) return;
           const saved = await request<{ revision: number }>(url, {
             method: 'PUT',
             body: {

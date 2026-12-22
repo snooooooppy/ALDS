@@ -8,6 +8,7 @@ from urllib.parse import quote
 import pytest
 from fastapi.testclient import TestClient
 
+from alds.adapters.persistence.plans import Plans
 from alds.application import dispatch
 from alds.bootstrap.application import create_app
 from alds.ops.backup import backup_database, restore_database
@@ -257,3 +258,43 @@ def test_ticket_write_and_sibling_races(tmp_path):
         with app.state.calculations.connect() as db:
             assert db.execute("SELECT COUNT(*) FROM confirmed_ticket").fetchone()[0] == 1
             assert db.execute("SELECT COUNT(*) FROM report_file").fetchone()[0] == 2
+
+
+def test_split_ticket_duplicate_after_upgrade(tmp_path):
+    app = create_app(_settings(tmp_path))
+    with TestClient(app, base_url=BASE) as a:
+        setup(app, a)
+        rows = [_order_row("P101", "01", qty) for qty in ("10", "11")]
+        imported = a.post(
+            API + "/orders/import", files={"file": ("split.csv", _order_csv(rows), "text/csv")}
+        )
+        a.headers["X-ALDS-Batch"] = imported.raise_for_status().json()["batch_id"]
+        current = a.get(API + "/orders").json()["rows"]
+        current[1]["plan_id"] = "P102"
+        a.put(API + "/orders", json={"rows": current, "revision": 1}).raise_for_status()
+        bind_version(a)
+        path = run(app, a, "split")
+        ids = [o["order_id"] for o in a.get(path).json()["orders"]]
+        assert len(ids) == 2
+        assert commit(a, path, ids[0], "partial").json()["code"] == "SPLIT_TICKET"
+        a.post(
+            path + "/shipment?confirm=true",
+            headers={"Idempotency-Key": "both"},
+            json={"revisions": dict.fromkeys(ids, 0)},
+        ).raise_for_status()
+        multiple(a)
+        next_path = run(app, a, "again")
+        for oid in ids:
+            assert commit(a, next_path, oid).json()["code"] == "POSSIBLE_DUPLICATE"
+
+        # Recreate the v1 reservation that only remembered the final split.
+        plans = Plans(app.state.calculations.journal)
+        with plans.connect(True) as db:
+            db.execute("DROP TABLE confirmed_current_ticket")
+            db.execute("ALTER TABLE confirmed_ticket ADD COLUMN current TEXT")
+            db.execute("UPDATE confirmed_ticket SET current=?", (ids[-1],))
+            db.execute("CREATE INDEX confirmed_current ON confirmed_ticket(current)")
+            db.execute("UPDATE schema_meta SET value='1' WHERE key='plans'")
+        plans.initialize()
+        for oid in ids:
+            assert commit(a, next_path, oid).json()["code"] == "POSSIBLE_DUPLICATE"

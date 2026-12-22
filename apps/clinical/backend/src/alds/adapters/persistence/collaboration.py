@@ -356,7 +356,9 @@ class Journal:
             conflict = last != revision or current != base
             if conflict and data is None:
                 raise AppError("DRAFT_CHANGED", "草稿已更新，未删除", 409)
-            if not conflict and data is not None:
+            if preserve and data is None:
+                return dict(revision=last)
+            if not conflict:
                 # Keep drafts based on an older published revision available for comparison.
                 db.execute(
                     text("""UPDATE private_draft SET conflict=:copy
