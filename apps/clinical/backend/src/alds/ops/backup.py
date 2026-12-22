@@ -46,6 +46,12 @@ def restore_database(backup: Path, target: Path) -> Path:
         ).fetchone():
             with dst:
                 dst.execute("DELETE FROM clinical_session")
+                if dst.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='calculation_job'"
+                ).fetchone():
+                    dst.execute("""UPDATE calculation_job SET status=CASE WHEN status='cancelling'
+                    THEN 'cancelled' ELSE 'interrupted' END,finished=unixepoch(),executor=NULL
+                    WHERE status IN ('queued','running','cancelling')""")
     return target
 
 

@@ -1,6 +1,7 @@
 """A shipment narrows the tickets, while retaining all carriers' benchmark tariffs."""
 
 from collections import Counter
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from threading import RLock
 from typing import Any
@@ -93,7 +94,11 @@ class ReportArchive:
             return self.entries[sid][1][kind]
 
     def confirm(
-        self, source: SimulationSession, batch: SimulationSession, summary: dict[str, Any]
+        self,
+        source: SimulationSession,
+        batch: SimulationSession,
+        summary: dict[str, Any],
+        publication: AbstractContextManager[None] | None = None,
     ) -> None:
         validation = validate_session(batch)
         if not validation["valid"]:
@@ -116,7 +121,7 @@ class ReportArchive:
             ),
             "appointment": build_appointment_workbook(orders),
         }
-        with self.lock:
+        with publication or nullcontext(), self.lock:
             if source.expired:
                 raise AppError("SIMULATION_EXPIRED", "测算已过期", 409)
             self.entries[batch.simulation_id] = (summary, files)

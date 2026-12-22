@@ -19,6 +19,7 @@ from starlette.responses import Response
 
 from alds import __version__
 from alds.adapters.persistence.accounts import Accounts
+from alds.adapters.persistence.calculations import Calculations
 from alds.adapters.persistence.collaboration import Journal, Write, write_context
 from alds.adapters.persistence.db import Database, check_server_database
 from alds.adapters.persistence.repositories import DatasetRepository, PreferencesRepository
@@ -126,7 +127,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     dataset_repository = DatasetRepository(database.session_factory)
     load_initial_master_data(dataset_repository)
     if enabled:
-        dataset_repository.enable_collaboration(Journal(database))
+        journal = Journal(database)
+        dataset_repository.enable_collaboration(journal)
+        calculations = Calculations(journal)
+        calculations.initialize()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -150,6 +154,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = app_settings
     app.state.database = database
+    app.state.calculations = calculations if enabled else None
     app.state.journal = dataset_repository.journal
     app.state.accounts = accounts if enabled else None
     app.state.personal = PersonalWorkspaces(dataset_repository)

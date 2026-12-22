@@ -1,7 +1,7 @@
 """Ephemeral previews tied to the frozen session and the saved order revision."""
 
 from concurrent.futures import ThreadPoolExecutor
-from threading import Event, Lock
+from threading import BoundedSemaphore, Event, Lock
 from time import monotonic
 from typing import Any
 from uuid import uuid4
@@ -11,6 +11,9 @@ from alds.config.constants import PACKING_JOB_LIMIT, PACKING_SEARCH_SECONDS
 from alds.shared.errors import AppError
 
 Row = dict[str, Any]
+# Shared by all users and batches in the single API process.
+_PREVIEWS = BoundedSemaphore(2)
+_LAYOUTS = BoundedSemaphore(2)
 
 
 class _PreviewCancel(Event):
@@ -67,7 +70,16 @@ class PackingJobs:
                 deep=deep,
             )
             self.jobs[jid] = job
-            self.queue.submit(self._compute, job, comparison, session.result, deep)
+            if not _PREVIEWS.acquire(blocking=False):
+                self.jobs.pop(jid)
+                raise AppError("BUSY", "预览繁忙，请稍后重试", 429)
+            try:
+                future = self.queue.submit(self._compute, job, comparison, session.result, deep)
+            except Exception:
+                _PREVIEWS.release()
+                self.jobs.pop(jid)
+                raise
+            future.add_done_callback(lambda _: _PREVIEWS.release())
             return jid
 
     def _compute(self, job: Row, comparison: Row, result: Row, deep: bool) -> None:
@@ -197,7 +209,12 @@ class PackingJobs:
                     )
                     seconds = 30 if job["deep"] else (2, 6, 22)[stage]
                     cancel = _PreviewCancel(job["cancel"], disconnected or Event())
-                    result = ctx["worker"].run(request, seconds, cancel)
+                    if not _LAYOUTS.acquire(blocking=False):
+                        raise AppError("BUSY", "布局预览繁忙，请稍后重试", 429)
+                    try:
+                        result = ctx["worker"].run(request, seconds, cancel)
+                    finally:
+                        _LAYOUTS.release()
                     self.get(jid)
                     return {
                         **box,

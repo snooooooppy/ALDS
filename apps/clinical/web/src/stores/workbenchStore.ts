@@ -54,3 +54,12 @@ export const useWorkbenchStore = create<WorkbenchState>()(
     },
   ),
 );
+
+if (account.id) {
+  const key = 'alds:clinical:batch.' + account.id + '.result';
+  const id = sessionStorage.getItem(key);
+  if (id) {
+    sessionStorage.removeItem(key);
+    useWorkbenchStore.setState({ simulationId: id, shipmentDraft: undefined });
+  }
+}

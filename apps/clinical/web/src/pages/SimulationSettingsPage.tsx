@@ -1,3 +1,4 @@
+import { enqueueCalculation, jobsKey } from '@/services/calculations';
 import { usePrivateDraft } from '@/services/usePrivateDraft';
 import { account, selection } from '@/services/httpClient';
 import { adoptLegacyKey, storageKey } from '@alds/workbench/storage';
@@ -248,6 +249,13 @@ export function SimulationSettingsPage() {
       ) {
         const first = issues[0];
         jump(first.row - 1, first.field);
+        return;
+      }
+      if (account.id && !data.sample_mode) {
+        const job = await enqueueCalculation({ default_origin_city: store.origin, suppliers });
+        sessionStorage.setItem('alds:clinical:watch.' + account.id + '.' + job.id, '1');
+        void client.invalidateQueries({ queryKey: jobsKey });
+        showToast('已提交测算 · ' + job.id.slice(0, 8) + '，可在顶部查看进度', 'success');
         return;
       }
       setPhase('正在装箱与比价 · ' + ticketCount + ' 票');

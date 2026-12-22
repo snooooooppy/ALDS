@@ -29,7 +29,21 @@ def get_order_session(request: Request) -> OrderSession:
 
 
 def get_simulation_service(request: Request) -> SimulationService:
-    return cast(SimulationService, request.state.workspace.simulations)
+    service = cast(SimulationService, request.state.workspace.simulations)
+    sid = request.path_params.get("simulation_id")
+    if (
+        sid
+        and "/simulations/" in request.url.path
+        and request.state.user
+        and request.state.workspace is request.state.workspaces.original
+    ):
+        service.reopen(
+            request.app.state.calculations,
+            request.state.user.user_id,
+            request.state.workspace.orders.batch,
+            sid,
+        )
+    return service
 
 
 def require_maintenance(request: Request) -> None:

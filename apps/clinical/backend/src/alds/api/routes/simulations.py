@@ -32,6 +32,7 @@ from alds.api.schemas.simulations import (
     ValidationResult,
 )
 from alds.application.simulations import SimulationService
+from alds.shared.errors import AppError
 
 router = APIRouter()
 
@@ -47,6 +48,8 @@ def create_simulation(
     service: SimulationService = Depends(get_simulation_service),
 ) -> Response:
     accounts = request.app.state.accounts
+    if accounts and request.state.workspace is request.state.workspaces.original:
+        raise AppError("QUEUE_REQUIRED", "请刷新页面，通过测算队列提交", 409)
     guard = (
         accounts.publication(request.cookies[accounts.cookie], request.state.user.user_id)
         if accounts
