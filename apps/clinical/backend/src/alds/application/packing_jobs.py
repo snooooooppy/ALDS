@@ -214,11 +214,13 @@ class PackingJobs:
                     }
         raise AppError("BIN_NOT_FOUND", "箱体不存在", 404)
 
-    def cancel(self, jid: str) -> None:
+    def cancel(self, jid: str, *, require_existing: bool = False) -> None:
         with self.lock:
             job = self.jobs.pop(jid, None)
             if job:
                 job["cancel"].set()
+            elif require_existing:
+                raise AppError("NOT_FOUND", "预览已释放，请重新计算", 404)
 
     def close(self) -> None:
         with self.lock:

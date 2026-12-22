@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -66,7 +67,11 @@ class SimulationService:
         return presenter.view(self._create_session(parameters, order_rows))
 
     def _create_session(
-        self, parameters: dict[str, Any], order_rows: list[dict[str, str]] | None = None
+        self,
+        parameters: dict[str, Any],
+        order_rows: list[dict[str, str]] | None = None,
+        *,
+        publication: AbstractContextManager[None] | None = None,
     ) -> SimulationSession:
         generation = self._store.generation
         if order_rows is None:
@@ -202,7 +207,8 @@ class SimulationService:
             cfg=cfg,
             names=names,
         )
-        self._store.add(session, generation)
+        with publication or nullcontext():
+            self._store.add(session, generation)
         return session
 
     def get(self, simulation_id: str) -> dict[str, Any]:
@@ -210,8 +216,15 @@ class SimulationService:
         with session.lock:
             return presenter.view(session)
 
-    def create_serialized(self, parameters: dict[str, Any], encode: ViewEncoder) -> bytes:
-        return self._serialized_view(self._create_session(parameters), encode)
+    def create_serialized(
+        self,
+        parameters: dict[str, Any],
+        encode: ViewEncoder,
+        publication: AbstractContextManager[None] | None = None,
+    ) -> bytes:
+        return self._serialized_view(
+            self._create_session(parameters, publication=publication), encode
+        )
 
     def get_serialized(self, simulation_id: str, encode: ViewEncoder) -> bytes:
         return self._serialized_view(self._store.get(simulation_id), encode)

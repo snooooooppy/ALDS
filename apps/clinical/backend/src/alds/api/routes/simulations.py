@@ -42,10 +42,17 @@ def _simulation_json(view: dict[str, Any]) -> bytes:
 
 @router.post("/simulations", response_model=SimulationResponse)
 def create_simulation(
+    request: Request,
     payload: SimulationRequest,
     service: SimulationService = Depends(get_simulation_service),
 ) -> Response:
-    body = service.create_serialized(payload.parameters.model_dump(), _simulation_json)
+    accounts = request.app.state.accounts
+    guard = (
+        accounts.publication(request.cookies[accounts.cookie], request.state.user.user_id)
+        if accounts
+        else None
+    )
+    body = service.create_serialized(payload.parameters.model_dump(), _simulation_json, guard)
     return Response(body, media_type="application/json")
 
 
@@ -163,8 +170,10 @@ def job_status(
 
 
 @router.delete("/packing-jobs/{job_id}", status_code=204)
-def cancel_job(job_id: str, service: SimulationService = Depends(get_simulation_service)) -> None:
-    service.jobs.cancel(job_id)
+def cancel_job(
+    request: Request, job_id: str, service: SimulationService = Depends(get_simulation_service)
+) -> None:
+    service.jobs.cancel(job_id, require_existing=bool(request.state.user))
 
 
 @router.get("/packing-jobs/{job_id}/plans", response_model=list[PackingPlanSummary])
