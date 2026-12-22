@@ -233,3 +233,32 @@ def test_clinical_spa_preserves_api_redirects(
         response = client.request(method, path + "/?key=a%2Fb")
         assert response.status_code == 307
         assert response.headers["location"] == origin + path + "?key=a%2Fb"
+
+
+def test_https_ip_and_port_require_the_configured_origin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    origin = "https://192.0.2.10:8501"
+    monkeypatch.setenv("ALDS_SERVER", "1")
+    monkeypatch.setenv("ALDS_PUBLIC_HOST", "192.0.2.10")
+    monkeypatch.setenv("ALDS_PUBLIC_PORT", "8501")
+    monkeypatch.setenv("ALDS_PUBLIC_SCHEME", "https")
+    with TestClient(create_app(_settings(tmp_path)), base_url=origin) as client:
+        client.headers["X-ALDS-Token"] = client.get("/api/v1/session").json()["token"]
+        for source, expected in [
+            (origin, 200),
+            ("http://192.0.2.10:8501", 403),
+            ("https://192.0.2.10", 403),
+            ("https://192.0.2.11:8501", 403),
+        ]:
+            response = client.put(
+                "/api/v1/preferences",
+                headers={"Origin": source, "X-Forwarded-Proto": "http"},
+                json={"hidden_order_columns": []},
+            )
+            assert response.status_code == expected
+        assert client.get("/api/v1/session", headers={"Host": "localhost:8501"}).status_code == 400
+
+    monkeypatch.setenv("ALDS_PUBLIC_SCHEME", "htps")
+    with pytest.raises(ValueError, match="ALDS_PUBLIC_SCHEME"):
+        create_app(_settings(tmp_path))

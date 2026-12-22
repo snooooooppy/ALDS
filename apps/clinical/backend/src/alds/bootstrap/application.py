@@ -89,7 +89,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     public_port = os.getenv("ALDS_PUBLIC_PORT", "8501")
     public_host = os.getenv("ALDS_PUBLIC_HOST", os.getenv("ALDS_SERVER_IP", "alds.local")).lower()
     dev_origins = {f"http://{host}:{app_settings.vite_port}" for host in _ALLOWED_HOSTS}
-    authorities = {f"{host}:{public_port}" for host in (*_ALLOWED_HOSTS, public_host)}
+    public_scheme = os.getenv("ALDS_PUBLIC_SCHEME", "http") if server else "http"
+    if public_scheme not in {"http", "https"}:
+        raise ValueError("ALDS_PUBLIC_SCHEME 必须为 http 或 https")
+    authorities = {f"{public_host}:{public_port}"}
+    if public_scheme == "http":
+        authorities.update(f"{host}:{public_port}" for host in _ALLOWED_HOSTS)
     if server:
         check_server_database(app_settings.paths.database_path)
     app_settings.paths.ensure()
@@ -154,7 +159,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if not token or not secrets.compare_digest(token, app.state.session_token):
                 return _error("INVALID_SESSION_TOKEN", "会话令牌无效", 403)
             origin = request.headers.get("origin")
-            allowed = {f"http://{host_header}"}
+            allowed = {f"{public_scheme}://{host_header}"}
             if not server:
                 allowed.add(f"https://{host_header}")
             if not production and not server:
