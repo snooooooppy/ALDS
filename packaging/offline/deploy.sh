@@ -14,8 +14,29 @@ if [[ ! $ip =~ ^[0-9]+(\.[0-9]+){3}$ || $ip == 127.* ]] ||
     echo "请运行 ip -br -4 addr 查看地址，再执行 sudo bash deploy.sh 服务器内网IPv4"
     exit 1
 fi
-export ALDS_SERVER_IP="$ip"
-printf 'ALDS_SERVER_IP=%s\n' "$ip" > .env
+# Preserve HTTPS across upgrades. Never silently downgrade a configured deployment.
+scheme=${2:-}
+if [[ -z $scheme && -f .env ]]; then scheme=$(sed -n 's/^ALDS_PUBLIC_SCHEME=//p' .env); fi
+scheme=${scheme:-http}
+case "$scheme" in
+    https)
+        command -v curl >/dev/null
+        command -v openssl >/dev/null
+        for file in tls/{fullchain.pem,server.key,ca.pem}; do
+            [[ -s "$file" && ! -L "$file" ]] || { echo "缺少证书文件或文件异常 $file"; exit 1; }
+        done
+        chmod 600 tls/server.key
+        openssl verify -purpose sslserver -verify_ip "$ip" -CAfile tls/ca.pem \
+            -untrusted tls/fullchain.pem tls/fullchain.pem
+        cert_pub=$(openssl x509 -in tls/fullchain.pem -pubkey -noout)
+        key_pub=$(openssl pkey -in tls/server.key -passin pass: -pubout)
+        [[ $key_pub == "$cert_pub" ]] || { echo "证书与私钥不匹配"; exit 1; }
+        ;;
+    http) ;;
+    *) echo "访问协议必须为 http 或 https"; exit 1 ;;
+esac
+export ALDS_SERVER_IP="$ip" ALDS_PUBLIC_SCHEME="$scheme"
+printf 'ALDS_SERVER_IP=%s\nALDS_PUBLIC_SCHEME=%s\n' "$ip" "$scheme" > .env
 mkdir -p config input_tables
 chmod 700 config
 chmod 755 input_tables

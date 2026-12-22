@@ -21,3 +21,4 @@ for package in packing spreadsheet; do
     mkdir -p "$clinical/packages/python/$package"
     cp -R "packages/python/$package/src" "$clinical/packages/python/$package/"
 done
+cp -R packaging/offline/listeners "$tmp/gateway/"

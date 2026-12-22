@@ -47,3 +47,6 @@ desktop.ini
 # ---- TypeScript 构建缓存 ----
 *.tsbuildinfo
 node_modules
+
+# Internal TLS identity is provisioned on the deployment host only.
+/packaging/offline/tls/

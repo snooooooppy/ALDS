@@ -48,6 +48,8 @@ uv run pytest apps/clinical/tests/domain tests/integration/test_streamlit.py
 
 ```bash
 uv run pytest tests/api/docker_check.py
+# 使用更新后的网关与临床镜像，测试临时证书仅供本次客户端信任
+uv run pytest tests/integration/docker_https_check.py
 ```
 
 该测试独立于默认 pytest。它使用随机 Compose 项目、合成账号和临时卷，验证门户、深链接、网关转发和 Streamlit 健康接口，再停止该项目的商业化容器，验证临床仍可模拟、调整、提交和导出。结束时清理本次项目和卷。离线包安装、旧库升级及浏览器登录仍需按[发布清单](../docs/delivery/release-checklist.md)复核。

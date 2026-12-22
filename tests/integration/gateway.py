@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import ssl
 import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -16,16 +17,24 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @contextmanager
-def running_gateway() -> Iterator[str]:
+def running_gateway(tls: Path | None = None) -> Iterator[str]:
     project = "alds-check-" + uuid4().hex[:12]
-    origin = "http://127.0.0.1:8501"
-    env = dict(os.environ, ALDS_SERVER_IP="127.0.0.1")
+    scheme = "https" if tls else "http"
+    origin = f"{scheme}://127.0.0.1:8501"
+    verify = ssl.create_default_context(cafile=tls / "ca.pem") if tls else True
+    env = dict(os.environ, ALDS_SERVER_IP="127.0.0.1", ALDS_PUBLIC_SCHEME=scheme)
     # The commercial image expects a mounted account file. Never copy a user's config.
     scratch = ROOT / "dist"
     scratch.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=scratch, prefix="check-") as directory:
         stage = Path(directory)
         shutil.copyfile(ROOT / "packaging/offline/compose.yaml", stage / "compose.yaml")
+        if tls:
+            shutil.copytree(tls, stage / "tls")
+            shutil.copyfile(ROOT / "packaging/offline/check.sh", stage / "check.sh")
+            (stage / ".env").write_text("ALDS_SERVER_IP=127.0.0.1\nALDS_PUBLIC_SCHEME=https\n")
+        else:
+            (stage / "tls").mkdir()
         (stage / "input_tables").mkdir()
         (stage / "config").mkdir()
         account = stage / "config/user_config.json"
@@ -42,7 +51,11 @@ def running_gateway() -> Iterator[str]:
 
         try:
             compose("up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "180")
-            with httpx.Client(base_url=origin, trust_env=False, timeout=30) as client:
+            if tls:
+                subprocess.run(["bash", "check.sh"], cwd=stage, check=True)
+            with httpx.Client(
+                base_url=origin, trust_env=False, timeout=30, verify=verify
+            ) as client:
                 assert "/assets/" in client.get("/").raise_for_status().text
                 assert client.get("/", headers={"Host": "evil.test:8501"}).status_code == 403
                 assert (

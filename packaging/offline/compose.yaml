@@ -14,10 +14,13 @@ services:
     networks: [frontend, backend]
     environment:
       ALDS_SERVER_IP: "${ALDS_SERVER_IP:?Run deploy.sh with the server IPv4 address}"
+      ALDS_PUBLIC_SCHEME: "${ALDS_PUBLIC_SCHEME:-http}"
+    volumes:
+      - ./tls:/etc/alds/tls:ro
     ports:
       - "${ALDS_SERVER_IP}:8501:8080"
     healthcheck:
-      test: ["CMD-SHELL", 'wget --header="Host: ${ALDS_SERVER_IP}" -qO /dev/null http://127.0.0.1:8080/' ]
+      test: ["CMD-SHELL", 'wget --header="Host: ${ALDS_SERVER_IP}" -qO /dev/null http://127.0.0.1:8081/' ]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -27,6 +30,7 @@ services:
     environment:
       ALDS_SERVER: "1"
       ALDS_PUBLIC_HOST: "${ALDS_SERVER_IP}"
+      ALDS_PUBLIC_SCHEME: "${ALDS_PUBLIC_SCHEME:-http}"
       ALDS_PUBLIC_PORT: "8501"
       ALDS_PRODUCTION: "1"
       ALDS_DATA_DIR: /var/lib/alds
