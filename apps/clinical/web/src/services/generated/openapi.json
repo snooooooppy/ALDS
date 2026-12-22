@@ -522,6 +522,47 @@
         "title": "CalculationSettings",
         "type": "object"
       },
+      "Change": {
+        "properties": {
+          "action": {
+            "enum": [
+              "disable",
+              "enable",
+              "restore"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "target": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "action",
+          "target"
+        ],
+        "title": "Change",
+        "type": "object"
+      },
       "CommitResult": {
         "additionalProperties": false,
         "properties": {
@@ -1314,6 +1355,11 @@
           "batch": {
             "title": "Batch",
             "type": "string"
+          },
+          "confirmed": {
+            "default": false,
+            "title": "Confirmed",
+            "type": "boolean"
           },
           "created": {
             "title": "Created",
@@ -3530,6 +3576,11 @@
             "title": "Duplicate",
             "type": "boolean"
           },
+          "expired": {
+            "default": false,
+            "title": "Expired",
+            "type": "boolean"
+          },
           "order_ids": {
             "items": {
               "type": "string"
@@ -5061,6 +5112,216 @@
         "summary": "Save Draft",
         "tags": [
           "batches"
+        ]
+      }
+    },
+    "/api/v1/governance": {
+      "get": {
+        "operationId": "status_api_v1_governance_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Status Api V1 Governance Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "governance"
+        ]
+      }
+    },
+    "/api/v1/governance/master/{kind}": {
+      "get": {
+        "operationId": "history_api_v1_governance_master__kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "pv",
+                "geo",
+                "quotes",
+                "cap",
+                "zones",
+                "settings"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response History Api V1 Governance Master  Kind  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "History",
+        "tags": [
+          "governance"
+        ]
+      }
+    },
+    "/api/v1/governance/master/{kind}/{step}": {
+      "post": {
+        "operationId": "publish_api_v1_governance_master__kind___step__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "pv",
+                "geo",
+                "quotes",
+                "cap",
+                "zones",
+                "settings"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "step",
+            "required": true,
+            "schema": {
+              "enum": [
+                "preview",
+                "publish"
+              ],
+              "title": "Step",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Change"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Publish Api V1 Governance Master  Kind   Step  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish",
+        "tags": [
+          "governance"
+        ]
+      }
+    },
+    "/api/v1/governance/plans/{sid}/{action}": {
+      "post": {
+        "operationId": "change_plan_api_v1_governance_plans__sid___action__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "end",
+                "reopen",
+                "purge"
+              ],
+              "title": "Action",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Change Plan Api V1 Governance Plans  Sid   Action  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Plan",
+        "tags": [
+          "governance"
         ]
       }
     },

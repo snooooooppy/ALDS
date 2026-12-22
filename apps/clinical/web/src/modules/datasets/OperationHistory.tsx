@@ -18,7 +18,13 @@ type Event = {
 };
 type History = { total: number; items: Event[] };
 const actions = { create: '新增', update: '修改', delete: '删除' };
-const sources: Record<string, string> = { import: '批量导入', order_dimensions: '订单尺寸补录' };
+const sources: Record<string, string> = {
+  disable: '停用',
+  enable: '重新启用',
+  restore: '历史恢复',
+  import: '批量导入',
+  order_dimensions: '订单尺寸补录',
+};
 const pageSize = 25;
 
 function changedFields({ before, after, kind }: Event) {
@@ -44,7 +50,11 @@ function Change({ event }: { event: Event }) {
         {tabs[kind] ?? (String(kind) === 'settings' ? '测算设置' : '装箱限制')}
         <small>{event.business_key}</small>
       </td>
-      <td>{actions[event.action] ?? event.action}</td>
+      <td>
+        {['disable', 'enable'].includes(event.source)
+          ? sources[event.source]
+          : (actions[event.action] ?? event.action)}
+      </td>
       <td>
         {changedFields(event).map((k) => (
           <div key={k}>

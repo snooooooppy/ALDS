@@ -129,6 +129,8 @@ def save(
     imported_keys: dict[str, list[str]] | None = None,
     source: str | None = None,
     audit_source: str = "online",
+    validate_only: bool = False,
+    only: str | None = None,
 ) -> bool:
     current, snapshots, labels, details, previous = repo.center_state()
     if current != revision:
@@ -137,10 +139,12 @@ def save(
         if settings is None:
             raise AppError("INVALID_MASTER", "请提交主数据或测算设置", 422)
         check_rules(settings, records(snapshots, "pv"), records(snapshots, "geo"))
-        return repo.save_center(revision, {}, [], sample, settings)
+        if validate_only:
+            return False
+        return repo.save_center(revision, {}, [], sample, settings, audit_source=audit_source)
     check(set(data) == set(COLUMNS), "请提交全部四张表")
     check(all(len(rows) <= MAX_DATA_ROWS for rows in data.values()), "记录数超过限制")
-    zones = _zones(data["zones"], details)
+    zones = _zones(data["zones"], data["zones"] if audit_source == "restore" else details)
     active = [z["temperature"] for z in zones if z["enabled"] == "1"]
     check(bool(active), "至少启用一个温区")
     removed = {key(t) for t in labels} - set(map(key, active))
@@ -148,6 +152,10 @@ def save(
     pending = {
         m.business_key("quotes", r) for r in records(snapshots, "quotes") if not r["duration_hours"]
     }
+    if only == "quotes":
+        pending.update(
+            m.business_key("quotes", r) for r in tables["quotes"] if not r["duration_hours"]
+        )
     for kind, rows in tables.items():
         m.validate(kind, rows, active, pending_durations=pending)
     removed_saps = {p["sap_code"] for p in records(snapshots, "pv")} - {
@@ -165,6 +173,12 @@ def save(
     affected = sum(m.business_key("geo", q) in removed_boxes for q in tables["quotes"])
     check(not affected, f"箱型仍被 {affected} 条报价引用，请先调整关联报价")
     check_rules(settings or previous, tables["pv"], tables["geo"])
+    if validate_only:
+        return False
+    if only:
+        tables = {only: tables[only]} if only in tables else {}
+        if only != "zones":
+            zones = []
     return repo.save_center(
         revision, tables, zones, sample, settings, imported_keys, source, audit_source
     )

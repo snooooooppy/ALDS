@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from logging.handlers import RotatingFileHandler
+import os
+from logging.handlers import RotatingFileHandler, TimedRotatingFileHandler
 from pathlib import Path
 
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s request_id=%(request_id)s %(message)s"
@@ -28,12 +29,18 @@ def configure_logging(log_dir: Path, level: str = "INFO") -> None:
     formatter = logging.Formatter(_LOG_FORMAT)
     request_filter = _RequestIdFilter()
 
-    file_handler = RotatingFileHandler(
-        log_dir / "alds.log",
-        maxBytes=_MAX_BYTES,
-        backupCount=_BACKUP_COUNT,
-        encoding="utf-8",
-    )
+    if os.getenv("ALDS_REQUIRE_LOGIN") in ("1", "http-test"):
+        # The maintenance worker prunes dated files only after a verified backup.
+        file_handler: logging.FileHandler = TimedRotatingFileHandler(
+            log_dir / "alds.log", when="midnight", utc=True, encoding="utf-8"
+        )
+    else:
+        file_handler = RotatingFileHandler(
+            log_dir / "alds.log",
+            maxBytes=_MAX_BYTES,
+            backupCount=_BACKUP_COUNT,
+            encoding="utf-8",
+        )
     file_handler.setFormatter(formatter)
     file_handler.addFilter(request_filter)
 

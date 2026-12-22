@@ -1,0 +1,236 @@
+"""P5 lifecycle and recovery on isolated synthetic workspaces."""
+
+import sqlite3
+from datetime import datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from alds.bootstrap.application import create_app
+from alds.ops.backup import restore_database
+from alds.ops.maintenance import ZONE, daily, verify
+from tests.api.test_calculations import API, BASE, BODY, URL, login, setup, submit
+from tests.api.test_plans import commit, multiple, run
+from tests.api.test_security import _settings
+
+G = API + "/governance"
+
+
+@pytest.fixture
+def workspace(tmp_path, monkeypatch):
+    monkeypatch.setenv("ALDS_SERVER", "1")
+    monkeypatch.setenv("ALDS_PUBLIC_HOST", "192.0.2.10")
+    monkeypatch.setenv("ALDS_PUBLIC_SCHEME", "https")
+    monkeypatch.setenv("ALDS_REQUIRE_LOGIN", "1")
+    app = create_app(_settings(tmp_path))
+    with TestClient(app, base_url=BASE) as a:
+        setup(app, a)
+        yield app, a, app.state.settings.paths
+
+
+def test_master_restore(workspace):
+    app, a, _ = workspace
+    url = G + "/master/quotes"
+    geo = G + "/master/geo"
+    with TestClient(app, base_url=BASE) as b:
+        setup(app, b, "bob")
+        assert b.get(url).status_code == 403
+    h = a.get(url).raise_for_status().json()
+    boxes = a.get(geo).json()["active"]
+    body = dict(action="disable", target=next(iter(boxes)), revision=h["revision"])
+    assert a.post(geo + "/preview", json=body).raise_for_status().json()["blocked"]
+    key = next(iter(h["active"]))
+    body["target"] = key
+
+    def apply(change):
+        result = a.post(url + "/preview", json=change).raise_for_status().json()
+        assert len(result["changes"]) == 1 and not result.get("blocked")
+        assert a.post(url + "/publish", json=change).status_code == 409
+        payload = dict(change, preview=result["preview"])
+        a.post(url + "/publish", json=payload).raise_for_status()
+        assert a.post(url + "/publish", json=payload).status_code == 409
+        return a.get(url).json()
+
+    disabled = apply(body)
+    assert disabled["disabled"][key] == h["active"][key]
+    enabled = apply(dict(action="enable", target=key, revision=disabled["revision"]))
+    assert enabled["active"] == h["active"]
+    restored = apply(
+        dict(action="restore", target=disabled["revision"], revision=enabled["revision"])
+    )
+    assert restored["active"] == disabled["active"]
+    assert a.get(geo).json()["active"] == boxes
+
+
+def test_retention(workspace, tmp_path, monkeypatch):
+    app, a, paths = workspace
+    a.put(API + "/preferences", json={"hidden_order_columns": ["plan_id"]}).raise_for_status()
+    master = a.get(API + "/master").json()
+    changed = (
+        a.put(
+            API + "/master",
+            json={
+                "revision": master["revision"],
+                "settings": {**master["settings"], "alpha": "0.70"},
+            },
+        )
+        .raise_for_status()
+        .json()
+    )
+    batch = multiple(a)
+    path = run(app, a, "first")
+    sibling = run(app, a, "sibling")
+    view = a.get(path).raise_for_status().json()
+    sid = view["simulation_id"]
+    report = API + "/reports/" + sid
+    oid = view["orders"][0]["order_id"]
+    commit(a, path, oid).raise_for_status()
+    file = a.get(report + "/appointment").raise_for_status().content
+    assert a.post(G + "/plans/" + sid + "/end").status_code == 409
+    monkeypatch.setenv("ALDS_STOP_MIB", "999999999")
+    assert a.get(G).json()["critical"]
+    assert commit(a, path, oid).is_success
+    assert commit(a, sibling, view["orders"][1]["order_id"], "new").status_code == 507
+    assert a.post(URL, json=BODY, headers={"Idempotency-Key": "low"}).status_code == 507
+    assert a.get(report + "/appointment").content == file
+    monkeypatch.delenv("ALDS_STOP_MIB")
+    # Keep a queued job through restore. Never replay old work on startup.
+    job = submit(a, "later")
+    at = datetime.now(ZONE)
+    replica = tmp_path / "replica"
+    with pytest.raises(ValueError):
+        daily(paths, at, replica)
+    assert not a.get(G).json()["last_backup"]
+    replica.mkdir()
+    daily(paths, at, replica)
+    assert a.get(G).json()["replicated"]
+    copy = next(replica.iterdir())
+    verify(copy)
+    recovered = _settings(tmp_path / "restore")
+    target = recovered.paths.database_path
+    restore_database(copy / "alds.db", target)
+    with pytest.raises(FileExistsError):
+        restore_database(copy / "alds.db", target)
+    with sqlite3.connect(target) as db:
+        assert db.execute("SELECT count(*) FROM clinical_session").fetchone()[0] == 0
+        assert (
+            db.execute("SELECT status FROM calculation_job WHERE id=?", (job["id"],)).fetchone()[0]
+            == "interrupted"
+        )
+        assert (
+            db.execute("SELECT content FROM report_file WHERE kind='appointment'").fetchone()[0]
+            == file
+        )
+        assert db.execute("SELECT count(*) FROM order_revision WHERE batch=?", (batch,)).fetchone()[
+            0
+        ]
+        assert db.execute("SELECT count(*) FROM master_change").fetchone()[0]
+    db.close()
+    with TestClient(create_app(recovered), base_url=BASE) as client:
+        client.cookies.update(a.cookies)
+        assert client.get(API + "/session").status_code == 401
+        login(client, "alice")
+        current = client.get(API + "/master").raise_for_status().json()
+        assert current["revision"] == changed["revision"]
+        assert current["settings"] == changed["settings"]
+        assert client.get(API + "/preferences").json()["preferences"]["hidden_order_columns"] == [
+            "plan_id"
+        ]
+        assert client.get(report + "/appointment").raise_for_status().content == file
+        assert (
+            client.get(report + "/simulation").raise_for_status().content
+            == a.get(report + "/simulation").content
+        )
+    monkeypatch.setenv("ALDS_BACKUP_DAYS", "2")
+    daily(paths, at + timedelta(days=89), replica)
+    assert a.get(report + "/appointment").content == file
+    daily(paths, at + timedelta(days=91), replica)
+    assert len(list(replica.iterdir())) == 2
+    assert a.get(API + "/reports").json()[0]["expired"]
+    assert commit(a, sibling, oid, "after-expiry").json()["code"] == "TICKET_CONFIRMED"
+    assert a.get(report + "/appointment").status_code == 404
+    assert a.post(report + "/batches/remaining").raise_for_status().json()["batch_id"] != batch
+    assert a.post(G + "/plans/" + sid + "/purge").status_code == 409
+    config = next(replica.iterdir()) / "config.json"
+    config.write_text("{}")
+    with pytest.raises(ValueError):
+        verify(config.parent)
+
+
+def test_end_and_remind(workspace):
+    app, a, paths = workspace
+    first = run(app, a, "original")
+    second = run(app, a, "second")
+    url = G + "/plans/" + first.split("/")[-1]
+    a.post(url + "/end").raise_for_status()
+    assert a.get(first).status_code >= 400
+    a.post(url + "/reopen").raise_for_status()
+    a.get(first).raise_for_status()
+    a.post(url + "/end").raise_for_status()
+    failed = submit(a, "fail")
+    q = app.state.calculations
+    q.finish(q.claim("worker"), "failed")
+    with q.connect(True) as db:
+        db.execute("UPDATE shipment_plan SET touched=0")
+    assert a.get(G).json()["reminders"] == 1
+    assert a.get(G).json()["oldest"][0]["id"] == second.split("/")[-1]
+    now = datetime.now(ZONE)
+    daily(paths, now + timedelta(days=8))
+    assert a.get(URL + "/" + failed["id"]).status_code == 404
+    assert a.get(URL + "/" + first.split("/")[-1]).json()["status"] == "ended"
+    daily(paths, now + timedelta(days=16))
+    assert a.post(url + "/reopen").status_code == 404
+    a.get(second).raise_for_status()
+
+
+def test_preview_against_new_settings(workspace):
+    _, a, _ = workspace
+    master = API + "/master"
+    original = a.get(master).json()
+    url = G + "/master/quotes"
+    data = a.get(url).json()
+    change = dict(action="disable", target=next(iter(data["active"])), revision=data["revision"])
+    change["preview"] = a.post(url + "/preview", json=change).raise_for_status().json()["preview"]
+    settings = {**original["settings"], "alpha": "0.70"}
+    revision = (
+        a.put(master, json=dict(revision=data["revision"], settings=settings))
+        .raise_for_status()
+        .json()["revision"]
+    )
+    assert a.post(url + "/publish", json=change).status_code == 409
+    change["revision"] = revision
+    assert a.post(url + "/publish", json=change).status_code == 409
+    change["preview"] = a.post(url + "/preview", json=change).raise_for_status().json()["preview"]
+    a.post(url + "/publish", json=change).raise_for_status()
+    assert a.get(master).json()["settings"]["alpha"] == "0.70"
+    url = G + "/master/settings"
+    restore = dict(
+        action="restore", target=original["revision"], revision=a.get(master).json()["revision"]
+    )
+    restore["preview"] = a.post(url + "/preview", json=restore).raise_for_status().json()["preview"]
+    a.post(url + "/publish", json=restore).raise_for_status()
+    assert a.get(master).json()["settings"] == original["settings"]
+    assert change["target"] in a.get(G + "/master/quotes").json()["disabled"]
+
+
+def test_cleanup_only_after_valid_backup(workspace, tmp_path):
+    app, a, paths = workspace
+    sid = run(app, a, "end").split("/")[-1]
+    url = G + "/plans/" + sid
+    assert a.post(url + "/purge").status_code == 409
+    a.post(url + "/end").raise_for_status()
+    with TestClient(app, base_url=BASE) as b:
+        setup(app, b, "bob")
+        assert b.post(url + "/purge").status_code == 404
+    later = datetime.now(ZONE) + timedelta(days=40)
+    log = paths.log_dir / "alds.log.2020-01-01"
+    log.parent.mkdir(exist_ok=True)
+    log.write_text("synthetic")
+    with pytest.raises(ValueError):
+        daily(paths, later, tmp_path / "missing")
+    assert log.exists()
+    assert a.get(URL + "/" + sid).json()["status"] == "ended"
+    a.post(url + "/purge").raise_for_status()
+    assert a.get(URL + "/" + sid).status_code == 404
+    daily(paths, later)
+    assert not log.exists()

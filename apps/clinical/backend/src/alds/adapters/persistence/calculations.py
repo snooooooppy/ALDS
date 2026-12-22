@@ -45,6 +45,7 @@ DDL = [
 ]
 FIELDS = """j.id,j.batch,j.revision,j.master,j.engine,j.status,j.created,j.started,
 j.finished,j.attempt,j.message,b.number,
+EXISTS(SELECT 1 FROM shipment_report WHERE sid=j.id) confirmed,
 (SELECT number FROM shipment_plan WHERE sid=j.id) plan_number,
 (j.master!=(SELECT value FROM schema_meta WHERE key='master_head') OR b.revision!=j.revision) stale,
 CASE WHEN j.status='queued' THEN
