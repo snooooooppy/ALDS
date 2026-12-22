@@ -95,6 +95,10 @@ class SimulationSession:
     originals: dict[str, SavedOrder] = field(default_factory=dict)
     pending: dict[str, str] = field(default_factory=dict)
     saved_at: dict[str, str] = field(default_factory=dict)
+    plan_number: str | None = None
+    positions: list[int] | None = None
+    selection_version: int = 0
+    baseline: dict[str, Any] = field(default_factory=dict, repr=False)
     shipment_ids: list[str] | None = None
     committed: bool = False
     committed_at: str | None = None

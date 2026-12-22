@@ -50,6 +50,7 @@ class Write:
     source: str
     batch: str
     revision: str | None
+    csrf: str = ""
 
 
 write_context: ContextVar[Write | None] = ContextVar("clinical_write", default=None)

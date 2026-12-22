@@ -216,6 +216,9 @@ class SimulationRequest(ApiModel):
 
 
 class SimulationResponse(ApiModel):
+    plan_number: str | None = None
+    positions: list[int] | None = None
+    selection_version: int = 0
     simulation_id: Identifier
     created_at: str
     parameters: SimulationParameters
@@ -273,7 +276,14 @@ class ValidationResult(ApiModel):
     blockers: list[ValidationBlocker]
 
 
+class PlanSelection(ApiModel):
+    positions: list[int]
+    version: int = Field(ge=0)
+
+
 class ShipmentSelection(ApiModel):
+    selection_version: int = Field(default=0, ge=0)
+    acknowledge_duplicate: bool = False
     revisions: dict[str, int]
 
 
@@ -284,6 +294,9 @@ class Reservation(ApiModel):
 
 
 class ShipmentSummary(ApiModel):
+    report_id: str | None = None
+    remaining: int = 0
+    duplicate: bool = False
     simulation_id: str
     origin: str
     destination: str

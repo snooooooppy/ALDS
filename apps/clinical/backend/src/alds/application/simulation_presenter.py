@@ -24,6 +24,9 @@ def view(session: SimulationSession) -> dict[str, Any]:
     return {
         "simulation_id": session.simulation_id,
         "created_at": session.created_at,
+        "plan_number": session.plan_number,
+        "positions": session.positions,
+        "selection_version": session.selection_version,
         "parameters": session.parameters.payload(),
         "pending_orders": session.result.get("pending_orders", {}),
         "orders": [
@@ -209,6 +212,23 @@ def _order_payload(comparison: dict[str, Any], session: SimulationSession) -> di
         "proposals": proposals,
         "current_amount": _money((selected or {}).get("total_amount")),
     }
+
+
+def selected_ids(session: SimulationSession) -> set[str]:
+    positions = set(session.positions or [])
+    selected = set()
+    for item in session.result["comparisons"]:
+        oid = item["order_id"]
+        if session.source_order[oid] not in positions:
+            continue
+        offer = next(
+            (p for p in item["proposals"] if p["supplier_id"] == item.get("selected_supplier")),
+            None,
+        )
+        status = _status(item, offer)
+        if status["complete"] or status["manual_released"]:
+            selected.add(oid)
+    return selected
 
 
 def _status(comparison: dict[str, Any], selected: dict[str, Any] | None) -> dict[str, Any]:

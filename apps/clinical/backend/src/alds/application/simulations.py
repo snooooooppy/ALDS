@@ -5,13 +5,14 @@ import uuid
 from base64 import b64decode, b64encode
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
 from alds.adapters.persistence.calculations import Calculations
 from alds.adapters.persistence.collaboration import Row, encode, write_context
+from alds.adapters.persistence.plans import Plans
 from alds.adapters.persistence.repositories import DatasetRepository
 from alds.adapters.spreadsheets.workbooks import (
     build_appointment_workbook,
@@ -55,6 +56,7 @@ class SimulationService:
         orders: OrderSession,
     ) -> None:
         self.archive = ReportArchive()
+        self.plans = Plans(datasets.journal) if datasets.journal else None
         self.worker = PackingWorkers()
         self.jobs = PackingJobs()
         self._store = store
@@ -81,6 +83,26 @@ class SimulationService:
         except AppError:
             job = queue.result(owner, batch, sid)
             session = self._create_session(json.loads(job["params"]), frozen=(job, queue))
+            assert self.plans
+            plan = self.plans.load(sid)
+            session.plan_number = plan["number"]
+            session.selection_version = plan["selection_version"]
+            session.positions = json.loads(plan["selection"]) if plan["selection"] else None
+            session.baseline = dict(session.result)
+            for item in plan["tickets"]:
+                oid = item["oid"]
+                change = json.loads(item["payload"])
+                SavedOrder(**change["work"]).restore(session.result)
+                session.revisions[oid] = item["revision"]
+                if item["saved"]:
+                    session.saved_at[oid] = item["saved"]
+                if item["draft"]:
+                    session.pending[oid] = item["draft"]
+                    session.originals[oid] = SavedOrder(**change["prior"])
+            if report := plan["report"]:
+                session.committed = True
+                session.committed_at = report["committed_at"]
+                session.shipment_ids = report["order_ids"]
             session.expired = bool(queue.get(owner, sid)["stale"])
             session = self._store.attach(session)
         if not session.expired and queue.get(owner, sid)["stale"]:
@@ -309,6 +331,7 @@ class SimulationService:
                 session.simulation_id,
                 tuple(session.revisions.items()),
                 tuple(session.pending.items()),
+                session.selection_version,
                 session.committed,
                 session.committed_at,
                 session.expired,
@@ -322,6 +345,46 @@ class SimulationService:
             if not session.expired:
                 self._cached_view = (key, body) if len(body) <= MAX_CACHED_VIEW_BYTES else None
             return body
+
+    def choose(self, sid: str, positions: list[int], version: int) -> int:
+        if not self.plans:
+            raise AppError("PERSONAL_ONLY", "需要正式个人方案", 403)
+        session = self._store.get(sid)
+        with session.lock:
+            self._ensure_active(session)
+            if any(i < 1 or i > len(session.order_ids) for i in positions):
+                raise AppError("DISPATCH_RANGE", "勾选范围无效", 422)
+            self.plans.choose(sid, version, positions)
+            session.positions = positions
+            session.selection_version = version + 1
+            return version + 1
+
+    def _edit(
+        self,
+        session: SimulationSession,
+        oid: str,
+        work: Row,
+        revision: int,
+        draft: str | None,
+        saved: str | None,
+    ) -> None:
+        if not self.plans:
+            return
+        prior = session.originals.get(oid) or SavedOrder.capture(session.result, oid)
+        payload = {
+            "work": asdict(SavedOrder.capture(work, oid)),
+            "prior": asdict(prior) if draft else None,
+        }
+        self.plans.edit(
+            session.simulation_id,
+            oid,
+            session.revisions.get(oid, 0),
+            session.pending.get(oid),
+            revision,
+            draft,
+            saved,
+            encode(V.canonical_data(payload)),
+        )
 
     def preview(
         self,
@@ -340,10 +403,12 @@ class SimulationService:
             rec = apply_adjustment(session, work, oid, segments, supplier_id)
             verify_changes(session, work, oid, rec)
             self._ensure_active(session)
+            token = uuid.uuid4().hex
+            self._edit(session, oid, work, expected_revision, token, session.saved_at.get(oid))
             if oid not in session.pending:
                 session.originals[oid] = SavedOrder.capture(session.result, oid)
             session.result = work
-            session.pending[oid] = uuid.uuid4().hex
+            session.pending[oid] = token
             session.committed = False
             session.committed_at = None
             return presenter.adjustment_view(session, work, oid, rec, expected_revision + 1)
@@ -358,6 +423,7 @@ class SimulationService:
             work = order_workspace(session.result, oid)
             session.originals[oid].restore(work)
             self._ensure_active(session)
+            self._edit(session, oid, work, expected_revision, None, session.saved_at.get(oid))
             session.result = work
             del session.pending[oid]
             del session.originals[oid]
@@ -385,31 +451,70 @@ class SimulationService:
                 rec = apply_adjustment(session, work, oid, segments, supplier_id)
                 verify_changes(session, work, oid, rec)
                 self._ensure_active(session)
-                session.result = work
+            saved = _now()
+            self._edit(session, oid, work, expected_revision + 1, None, saved)
+            session.result = work
             session.revisions[oid] = expected_revision + 1
             session.pending.pop(oid, None)
             session.originals.pop(oid, None)
-            session.saved_at[oid] = _now()
+            session.saved_at[oid] = saved
             session.committed = False
             session.committed_at = None
             return presenter.adjustment_view(session, work, oid, rec, expected_revision + 1)
 
     def shipment_summary(
-        self, sid: str, revisions: dict[str, int], confirm: bool
-    ) -> dict[str, Any]:
+        self,
+        sid: str,
+        revisions: dict[str, int],
+        confirm: bool,
+        key: str = "",
+        version: int = 0,
+        acknowledged: bool = False,
+    ) -> Row:
         session = self._store.get(sid)
         with session.lock:
+            write = write_context.get()
+            if self.plans and write:
+                # Legacy callers already supply a unique simulation id and exact revisions.
+                key = key or sid
+                existing = self.plans.existing(
+                    write.owner, sid, revisions if confirm else None, key
+                )
+                if existing:
+                    return existing
             if session.shipment_ids is not None:
                 return self.archive.summary(sid)
             self._ensure_active(session)
             batch = shipment(session, revisions)
             summary = totals(batch)
-            if confirm:
-                summary["committed_at"] = _now()
+            if not confirm:
+                if self.plans:
+                    summary.update(self.plans.preview(sid, revisions))
+                return summary
+            summary["committed_at"] = _now()
+            if self.plans:
+                assert write
+                if session.selection_version != version:
+                    raise AppError("DISPATCH_CHANGED", "勾选已变更，请刷新确认", 409)
+                if session.positions is not None and set(revisions) != presenter.selected_ids(
+                    session
+                ):
+                    raise AppError("DISPATCH_CHANGED", "选票与已勾选范围不符", 409)
+                files = self.archive.build_files(batch, summary)
+                summary = self.plans.confirm_report(
+                    write.owner,
+                    V.canonical_data(summary),
+                    revisions,
+                    key,
+                    version,
+                    acknowledged,
+                    files,
+                )
+            else:
                 self.archive.confirm(session, batch, summary, self._publication(sid))
-                session.shipment_ids = batch.order_ids
-                session.committed = True
-                session.committed_at = summary["committed_at"]
+            session.shipment_ids = batch.order_ids
+            session.committed = True
+            session.committed_at = summary["committed_at"]
             return summary
 
     def recalculate(
@@ -427,6 +532,15 @@ class SimulationService:
                     "恢复系统推荐会覆盖本票已保存的调整，请先确认",
                     409,
                 )
+            if self.plans:
+                work = order_workspace(session.result, oid)
+                SavedOrder.capture(session.baseline, oid).restore(work)
+                saved = _now()
+                self._edit(session, oid, work, revision + 1, None, saved)
+                session.result = work
+                session.revisions[oid] = revision + 1
+                session.saved_at[oid] = saved
+                return presenter.adjustment_view(session, work, oid, None, revision + 1)
             from copy import copy
 
             isolated = copy(self)
@@ -463,6 +577,9 @@ class SimulationService:
             return validate_session(session)
 
     def commit(self, simulation_id: str) -> dict[str, Any]:
+        if self.plans:
+            self._ensure_active(self._store.get(simulation_id))
+            raise AppError("SHIPMENT_REQUIRED", "请刷新页面并明确勾选发运范围", 409)
         session = self._store.get(simulation_id)
         self._ensure_active(session)
         with session.lock:
@@ -482,6 +599,11 @@ class SimulationService:
             }
 
     def export(self, simulation_id: str, kind: str) -> tuple[str, bytes]:
+        if self.plans and (write := write_context.get()):
+            return (
+                "预约单.xlsx" if kind == "appointment" else "模拟结果.xlsx",
+                self.plans.download(write.owner, simulation_id, kind),
+            )
         session = self._store.get(simulation_id)
         with session.lock:
             if session.shipment_ids is not None:

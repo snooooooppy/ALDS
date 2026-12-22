@@ -268,10 +268,21 @@ export const packingApi = {
 };
 
 export type Shipment = Schemas['ShipmentSummary'];
-export function shipment(sid: string, orders: OrderResult[], confirm = false) {
+export function shipment(
+  sid: string,
+  orders: OrderResult[],
+  confirm = false,
+  version = 0,
+  acknowledge = false,
+) {
   return request<Shipment>(API_PREFIX + '/simulations/' + sid + '/shipment?confirm=' + confirm, {
     method: 'POST',
-    body: { revisions: Object.fromEntries(orders.map((o) => [o.order_id, o.revision])) },
+    headers: confirm ? { 'Idempotency-Key': sid } : {},
+    body: {
+      revisions: Object.fromEntries(orders.map((o) => [o.order_id, o.revision])),
+      selection_version: version,
+      acknowledge_duplicate: acknowledge,
+    },
     timeoutMs: LONG_TIMEOUT_MS,
   });
 }

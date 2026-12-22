@@ -70,6 +70,8 @@ import {
 import { ExportDialog } from './ValidationExportPage';
 import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
 import { warehouse } from '@/config/warehouse';
+import type { components } from '@/services/generated/api-types';
+import { account, selection, API_PREFIX, request } from '@/services/httpClient';
 import { shipment, restoreRecommendation } from '@/services/api';
 import { ApiError } from '@/services/apiError';
 import { useToast } from '@/shared/hooks/useToast';
@@ -87,6 +89,20 @@ const CostAnalysis = lazy(() =>
   })),
 );
 export function SimulationResultsPage() {
+  const id = useWorkbenchStore((s) => s.simulationId);
+  const sample = useWorkbenchStore((s) => s.sample);
+  const { data: plans = [] } = useQuery({
+    queryKey: ['saved-plans', account.id, selection.batch],
+    queryFn: () => request<components['schemas']['PlanEntry'][]>(API_PREFIX + '/plans'),
+    enabled: !!account.id && !!selection.batch && !sample,
+    refetchInterval: 5000,
+  });
+  useEffect(() => {
+    if (!id && plans.length && !sample) useWorkbenchStore.setState({ simulationId: plans[0].id });
+  }, [id, plans, sample]);
+  return <PlanResults key={id} plans={plans} />;
+}
+function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] }) {
   const navigate = useNavigate();
   const store = useWorkbenchStore();
   const { showToast } = useToast();
@@ -105,10 +121,13 @@ export function SimulationResultsPage() {
   const [error, setError] = useState('');
   const [reviewError, setReviewError] = useState('');
   const [action, setAction] = useState<'restore' | 'commit' | { id: string; label: string }>();
-  const busy = !!action;
+  const [savingSelection, setSavingSelection] = useState(false);
+  const [selectionConflict, setSelectionConflict] = useState(false);
+  const busy = !!action || savingSelection;
 
-  const chosen =
-    !simulation?.committed && store.shipmentDraft?.simulationId === simulationId
+  const chosen = simulation?.plan_number
+    ? (simulation.positions ?? undefined)
+    : !simulation?.committed && store.shipmentDraft?.simulationId === simulationId
       ? store.shipmentDraft.positions
       : undefined;
   const [warnings, setWarnings] = useState<Record<string, ApiError | undefined>>({});
@@ -155,7 +174,17 @@ export function SimulationResultsPage() {
     }
     setError('');
     try {
-      setSimulation(await getSimulation(simulationId));
+      const loaded = await getSimulation(simulationId);
+      if (loaded.plan_number)
+        useWorkbenchStore
+          .getState()
+          .setSimulation(
+            simulationId,
+            loaded.parameters.suppliers,
+            loaded.parameters.default_origin_city,
+          );
+      setSimulation(loaded);
+      setSelectionConflict(false);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     }
@@ -195,7 +224,10 @@ export function SimulationResultsPage() {
   const summaryQuery = useQuery({
     ...shipmentKey,
     refetchOnWindowFocus: false,
-    enabled: !confirmed && !!simulationId && !!shipping.length && !simulation?.expired,
+    enabled:
+      !confirmed &&
+      !!simulationId &&
+      (!!simulation?.committed || (!!shipping.length && !simulation?.expired)),
     queryFn: () => shipment(simulationId!, shipping),
     retry: false,
   });
@@ -322,7 +354,26 @@ export function SimulationResultsPage() {
       if (checked) next.add(source_order);
       else next.delete(source_order);
     }
-    store.setShipmentDraft(simulationId, [...next]);
+    if (!simulation?.plan_number) {
+      store.setShipmentDraft(simulationId, [...next]);
+      return;
+    }
+    const positions = [...next];
+    setSavingSelection(true);
+    void request<{ version: number }>(API_PREFIX + '/simulations/' + simulationId + '/selection', {
+      method: 'PUT',
+      body: { positions, version: simulation.selection_version },
+    })
+      .then(({ version }) =>
+        setSimulation((current) =>
+          current ? { ...current, positions, selection_version: version } : current,
+        ),
+      )
+      .catch((err: unknown) => {
+        setSelectionConflict(true);
+        showToast(err instanceof Error ? err.message : '勾选未同步，请重新加载', 'error');
+      })
+      .finally(() => setSavingSelection(false));
   }
 
   if (!simulationId || error || !simulation) {
@@ -477,7 +528,7 @@ export function SimulationResultsPage() {
     (store.suppliers.length > 0 &&
       (store.suppliers.length !== simulation.parameters.suppliers.length ||
         store.suppliers.some((id) => !simulation.parameters.suppliers.includes(id))));
-  const readOnly = busy || simulation.expired || locked || changed;
+  const readOnly = busy || selectionConflict || simulation.expired || locked || changed;
   const hasFilters = !!(
     table.filtered ||
     search ||
@@ -508,7 +559,20 @@ export function SimulationResultsPage() {
     setAction('commit');
     try {
       setReviewError('');
-      const batch = await shipment(simulationId, shipping, true);
+      if (
+        summary?.duplicate &&
+        !window.confirm(
+          '其他批次已确认相同的方案编号、中心编号和收货中心 SAP 编号。请核实是否为独立发运或业务修订。仍要确认吗？',
+        )
+      )
+        return;
+      const batch = await shipment(
+        simulationId,
+        shipping,
+        true,
+        simulation.selection_version,
+        !!summary?.duplicate,
+      );
       setConfirmed(batch);
       review(false);
       store.setShipmentDraft(simulationId);
@@ -533,14 +597,17 @@ export function SimulationResultsPage() {
       setResetTarget(null);
     }
   };
-  const problem =
-    simulation.expired || (changed && !locked)
-      ? '数据已更新，请返回核对页重新测算'
-      : !included.length
-        ? '请选择发运订单'
-        : summaryQuery.error
-          ? String(summaryQuery.error)
-          : shippingProblem;
+  const problem = locked
+    ? ''
+    : selectionConflict
+      ? '勾选未同步，请重新加载'
+      : simulation.expired || (changed && !locked)
+        ? '数据已更新，请返回核对页重新测算'
+        : !included.length
+          ? '请选择发运订单'
+          : summaryQuery.error
+            ? String(summaryQuery.error)
+            : shippingProblem;
   return (
     <WorkflowPage
       step="results"
@@ -558,6 +625,30 @@ export function SimulationResultsPage() {
             <PayCircleOutlined aria-hidden />
             成本优先
           </span>
+          {simulation.plan_number &&
+            (plans.length > 1 ? (
+              <select
+                aria-label="切换本批方案"
+                className="batch-select"
+                value={simulationId}
+                disabled={busy}
+                onChange={(event) =>
+                  useWorkbenchStore.setState({
+                    simulationId: event.target.value,
+                    shipmentDraft: undefined,
+                  })
+                }
+              >
+                {plans.map((p) => (
+                  <option value={p.id} key={p.id}>
+                    {p.number} · 第 {p.revision} 版 · {p.suppliers.join('、')}
+                    {p.report_id ? ' · 已确认' : ''}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span>{simulation.plan_number}</span>
+            ))}
           {locked && (
             <span className="workflow-locked">
               <LockOutlined aria-hidden />
@@ -589,6 +680,11 @@ export function SimulationResultsPage() {
             </span>
           </div>
           {problem && <span role="alert">{problem}</span>}
+          {selectionConflict && (
+            <button className="workflow-button" onClick={() => void load()}>
+              重新加载
+            </button>
+          )}
           <button
             className="workflow-button analysis-button"
             disabled={!summary || isLoading}

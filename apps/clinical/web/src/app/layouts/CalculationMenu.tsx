@@ -99,7 +99,8 @@ export function CalculationMenu() {
                 {job.number} · 第 {job.revision} 版
               </strong>
               <div style={{ color: '#64748b' }}>
-                {new Date(job.created * 1000).toLocaleString()} · {job.id.slice(0, 8)}
+                {new Date(job.created * 1000).toLocaleString()} ·{' '}
+                {job.plan_number || job.id.slice(0, 8)}
               </div>
               {label(job)}
               {job.stale ? ' · 输入已更新' : ''}

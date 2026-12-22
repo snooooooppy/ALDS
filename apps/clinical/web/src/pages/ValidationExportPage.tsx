@@ -1,3 +1,4 @@
+import { RelatedBatches } from './RelatedBatches';
 import { useRef, useEffect, useState } from 'react';
 import { reportUrl, type Shipment, type OrderResult } from '@/services/api';
 import { ReferenceTotals } from '@/modules/simulation-results/QuoteComparison';
@@ -49,7 +50,10 @@ export function ExportDialog({
         <>
           <span className="tag-warn">锁定前复核</span>
           <h2>确认发运范围</h2>
-          <p>锁定后无法修改本次方案。如需更改，请重新测算。</p>
+          <p>
+            锁定后无法修改本次方案。
+            {batch.remaining > 0 ? '剩余 ' + batch.remaining + ' 票可稍后继续处理。' : ''}
+          </p>
         </>
       ) : (
         <>
@@ -159,6 +163,7 @@ export function ExportDialog({
           </article>
         </div>
       )}
+      {!review && <RelatedBatches batch={batch} later={close} />}
       {downloadError && <p role="alert">{downloadError}</p>}
     </dialog>
   );

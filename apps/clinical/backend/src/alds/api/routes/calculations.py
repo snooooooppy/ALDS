@@ -17,6 +17,7 @@ class Job(BaseModel):
     id: str
     batch: str
     number: str
+    plan_number: str | None = None
     revision: int
     master: str
     engine: str
