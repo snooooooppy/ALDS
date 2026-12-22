@@ -10,7 +10,7 @@
 
 **当前灰度限制**　临床工作区由所有访问者共享。导入、测算、调整和导出期间只安排一人操作，暂停主数据更新和示例切换。重启前下载需要的结果。
 
-Ubuntu 24.04 x86_64 服务器请参阅[内网离线部署](packaging/offline/README.md)。旧灰度访问 `http://服务器IP:8501/`，新版可配置 `https://服务器IP:8501/` 和个人账号。离线包包含本机四个测试账号的明文配置，仅限受控内网。在装有 Docker、uv 和 npm 且能联网的构建机上可用 `bash packaging/offline/build.sh` 重新打包。
+Ubuntu 24.04 x86_64 服务器请参阅[内网离线部署](packaging/offline/README.md)。旧灰度访问 `http://服务器IP:8501/`，新包支持 HTTPS 和内网 HTTP 个人账号试验，后者需显式启用 `http-test`，限专用测试口令与模拟数据。离线包包含本机四个测试账号的明文配置，仅限受控内网。在装有 Docker、uv 和 npm 且能联网的构建机上可用 `bash packaging/offline/build.sh` 重新打包。
 
 本地源码和 Docker Compose 都可一次启动两个应用。打开 [智能物流门户](http://127.0.0.1:18765/)，点击「商业化物流智能助手」进入原 Streamlit 登录页。浏览器后退即可返回门户。商业化服务就绪后入口自动启用，等待期间可使用临床工作台。
 
