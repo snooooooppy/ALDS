@@ -40,4 +40,12 @@ def require_maintenance(request: Request) -> None:
 
 def get_maintenance_service(request: Request) -> DatasetService:
     require_maintenance(request)
-    return get_dataset_service(request)
+    service = get_dataset_service(request)
+    if (
+        service.repository.journal
+        and request.method != "GET"
+        and "/datasets/" in request.url.path
+        and request.headers.get("X-ALDS-Master") != service.repository.revision()
+    ):
+        raise AppError("STALE_DATA", "请先刷新主数据，核对版本后重试", 409)
+    return service

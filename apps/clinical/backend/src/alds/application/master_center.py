@@ -153,7 +153,7 @@ def save(
     removed_saps = {p["sap_code"] for p in records(snapshots, "pv")} - {
         p["sap_code"] for p in tables["pv"]
     }
-    for order in orders:
+    for order in [] if repo.journal else orders:
         check(
             not any(key(t) in removed for t in split_zone_raw(order["zone_raw"])),
             "温区正在被当次订单使用",

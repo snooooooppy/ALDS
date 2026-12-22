@@ -151,4 +151,4 @@ def update_dimensions(
         )
         return None
 
-    session.change_dimensions(revision, sap_code, resolve)
+    session.change_dimensions(revision, sap_code, resolve, published=action == "publish")

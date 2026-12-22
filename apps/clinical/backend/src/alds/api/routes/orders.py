@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from io import BytesIO
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Request, UploadFile
 from fastapi.responses import StreamingResponse
 
+from alds.adapters.persistence.collaboration import write_context
 from alds.adapters.spreadsheets.templates import build_template
 from alds.api.dependencies import get_dataset_service, get_order_session, require_maintenance
 from alds.api.schemas.orders import (
@@ -22,6 +24,7 @@ from alds.application.datasets import DatasetService
 from alds.application.dimensions import dimension_items, product_version, update_dimensions
 from alds.application.orders import OrderSession
 from alds.domain import schema
+from alds.shared.errors import AppError
 
 router = APIRouter()
 
@@ -63,12 +66,25 @@ def exit_sample(request: Request) -> OrderListResponse:
 
 @router.post("/orders/import", response_model=OrderImportResult)
 def import_orders(
+    request: Request,
+    check_duplicate: bool = False,
     file: UploadFile = File(...),
     session: OrderSession = Depends(get_order_session),
 ) -> OrderImportResult:
     warnings: list[str] = []
-    rows = session.import_file(file.filename or "orders.xlsx", file.file.read(), warnings=warnings)
-    return OrderImportResult(orders=_to_models(rows), imported=len(rows), warnings=warnings)
+    content = file.file.read()
+    filename = file.filename or "orders.xlsx"
+    write = write_context.get()
+    target = OrderSession() if write else session
+    rows = target.import_file(filename, content, warnings=warnings)
+    batch = None
+    if write:
+        batch = request.app.state.journal.create(
+            write.owner, filename, content, rows, warnings, check_duplicate
+        )
+    return OrderImportResult(
+        batch_id=batch, orders=_to_models(rows), imported=len(rows), warnings=warnings
+    )
 
 
 @router.get("/orders", response_model=OrderListResponse)
@@ -95,6 +111,8 @@ def update_orders(
     service: DatasetService = Depends(get_dataset_service),
     session: OrderSession = Depends(get_order_session),
 ) -> OrderListResponse:
+    if write_context.get() and not session.batch:
+        raise AppError("BATCH_REQUIRED", "请先选择批次", 409)
     rows = [{key: str(value) for key, value in row.model_dump().items()} for row in payload.rows]
     session.replace(rows, payload.revision)
     return list_orders(session, service)
@@ -109,6 +127,10 @@ def set_dimensions(
 ) -> OrderListResponse:
     if payload.action == "publish":
         require_maintenance(request)
+    if write := write_context.get():
+        if not session.batch:
+            raise AppError("BATCH_REQUIRED", "请先选择批次", 409)
+        write_context.set(replace(write, revision=str(payload.revision)))
     update_dimensions(
         session,
         service.repository,

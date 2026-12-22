@@ -20,6 +20,14 @@ const SAFE_METHODS = new Set<string>(['GET', 'HEAD', 'OPTIONS']);
 let sessionToken: string | null = null;
 
 export const account = { id: '', name: '', maintain: true };
+export const selection = { batch: '', master: '', revision: 0, workspace: '' };
+const batchKey = () => 'alds:clinical:batch.' + account.id;
+
+export function selectBatch(id: string) {
+  sessionStorage.setItem(batchKey(), id);
+  window.location.assign(import.meta.env.BASE_URL + 'order-verification');
+}
+
 const channel =
   import.meta.env.VITE_ALDS_SERVER === '1' && typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel('alds-clinical-session')
@@ -42,6 +50,7 @@ export async function openSession() {
   if (typeof data.token !== 'string' || !data.token) throw new Error('会话令牌无效');
   sessionToken = data.token;
   account.id = response.headers.get('X-ALDS-User-ID') || '';
+  if (account.id) selection.batch = sessionStorage.getItem(batchKey()) || '';
   account.name = decodeURIComponent(response.headers.get('X-ALDS-Username') || '');
   account.maintain = response.headers.get('X-ALDS-Maintain') !== '0';
   return true;
@@ -117,6 +126,16 @@ async function execute<T>(
       headers: {
         Accept:
           options.responseType && options.responseType !== 'json' ? '*/*' : 'application/json',
+        ...(account.id &&
+        selection.workspace &&
+        !SAFE_METHODS.has(method) &&
+        !path.includes('/session/')
+          ? { 'X-ALDS-Workspace': selection.workspace }
+          : {}),
+        ...(account.id && selection.batch ? { 'X-ALDS-Batch': selection.batch } : {}),
+        ...(account.id && selection.master
+          ? { 'X-ALDS-Master': selection.master, 'X-ALDS-Revision': String(selection.revision) }
+          : {}),
         ...(token ? { 'X-ALDS-Token': token } : {}),
         ...(body === undefined || isForm ? {} : { 'Content-Type': 'application/json' }),
         ...headers,
@@ -128,6 +147,15 @@ async function execute<T>(
 
     if (!response.ok) {
       const payload = await readErrorPayload(response);
+      if (
+        account.id &&
+        payload?.code === 'BATCH_NOT_FOUND' &&
+        selection.batch &&
+        !path.includes('/batches/')
+      ) {
+        sessionStorage.removeItem(batchKey());
+        window.location.replace(import.meta.env.BASE_URL);
+      }
       if (account.id && (response.status === 401 || payload?.code === 'SESSION_CHANGED'))
         window.location.reload();
       if (

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from io import BytesIO
 from urllib.parse import quote
 
@@ -9,6 +10,7 @@ from fastapi import APIRouter, Body, Depends, File, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
+from alds.adapters.persistence.collaboration import write_context
 from alds.adapters.spreadsheets.templates import build_template
 from alds.api.dependencies import get_dataset_service, get_maintenance_service, get_order_session
 from alds.api.schemas.datasets import (
@@ -23,6 +25,7 @@ from alds.application import master_center as center
 from alds.application.datasets import DatasetService
 from alds.application.master_data import OrderIssue
 from alds.application.orders import OrderSession
+from alds.shared.errors import AppError
 
 router = APIRouter()
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -34,8 +37,12 @@ def list_datasets(
     service: DatasetService = Depends(get_dataset_service),
     orders: OrderSession = Depends(get_order_session),
 ) -> DatasetStatusResponse:
+    revision = service.repository.revision()
     overview = service.overview()
+    if revision and service.repository.revision() != revision:
+        raise AppError("STALE_DATA", "主数据正在更新，请刷新", 409)
     return DatasetStatusResponse(
+        master_revision=revision or None,
         origins=overview.origins,
         box_count=overview.box_count,
         sap_count=overview.sap_count,
@@ -276,6 +283,8 @@ def save_center(
         and data is not None
     ):
         settings = None
+    if write := write_context.get():
+        write_context.set(replace(write, master=revision))
     if center.save(
         service.repository,
         revision,

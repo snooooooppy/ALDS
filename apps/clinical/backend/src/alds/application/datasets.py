@@ -248,7 +248,7 @@ class DatasetService:
     ) -> list[str]:
         normalized = master.normalize_temperatures(values)
         removed = {center.key(t): t for t in set(before) - set(normalized)}
-        for row in orders:
+        for row in [] if self._repository.journal else orders:
             for token in temperature.split_zone_raw(row["zone_raw"]):
                 key = center.key(token)
                 if key in removed:

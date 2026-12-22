@@ -7,6 +7,7 @@ import { Icon } from './CenterGrid';
 
 type Event = {
   created_at: string;
+  actor?: string;
   kind: Tab;
   action: 'create' | 'update' | 'delete';
   business_key: string;
@@ -21,7 +22,7 @@ const sources: Record<string, string> = { import: '批量导入', order_dimensio
 const pageSize = 25;
 
 function changedFields({ before, after, kind }: Event) {
-  const keyFields = kind === 'zones' ? ['zone_id'] : keys[kind];
+  const keyFields = kind === 'zones' ? ['zone_id'] : (keys[kind] ?? []);
   const fields = new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]);
   return [...fields].filter((k) => !keyFields?.includes(k) && before?.[k] !== after?.[k]);
 }
@@ -35,20 +36,30 @@ function Change({ event }: { event: Event }) {
       <td>
         <time dateTime={event.created_at}>{timestamp(event)}</time>
         <small>
+          {event.actor && event.actor + ' · '}
           {sources[event.source] ?? '在线维护'} · 版本 {event.version}
         </small>
       </td>
       <td>
-        {tabs[kind] ?? kind}
+        {tabs[kind] ?? (String(kind) === 'settings' ? '测算设置' : '装箱限制')}
         <small>{event.business_key}</small>
       </td>
       <td>{actions[event.action] ?? event.action}</td>
       <td>
         {changedFields(event).map((k) => (
           <div key={k}>
-            {columns[kind]?.[k] ?? k} {before && <del>{before[k] || '空'}</del>}
+            {columns[kind]?.[k] ?? k}{' '}
+            {before && (
+              <del>
+                {typeof before[k] === 'object' ? JSON.stringify(before[k]) : before[k] || '空'}
+              </del>
+            )}
             {before && after && ' → '}
-            {after && <strong>{after[k] || '空'}</strong>}
+            {after && (
+              <strong>
+                {typeof after[k] === 'object' ? JSON.stringify(after[k]) : after[k] || '空'}
+              </strong>
+            )}
           </div>
         ))}
       </td>

@@ -24,7 +24,10 @@ import { ErrorState, LoadingState } from '@/shared/components/AsyncState';
 import { useToast } from '@/shared/hooks/useToast';
 import { useWorkbenchStore } from '@/stores/workbenchStore';
 
+import { account, API_PREFIX, request, selectBatch, selection } from '@/services/httpClient';
+import { ApiError } from '@/services/apiError';
 import './preparation.css';
+type Batch = { id: string; number: string; filename: string; revision: number };
 
 export function DataPreparationPage() {
   const navigate = useNavigate();
@@ -33,6 +36,7 @@ export function DataPreparationPage() {
   const [datasets, setDatasets] = useState<DatasetStatusResponse | null>(null);
   const [error, setError] = useState('');
 
+  const [batches, setBatches] = useState<Batch[]>([]);
   const [activity, setActivity] = useState('');
   const busy = Boolean(activity);
   const [dragging, setDragging] = useState(false);
@@ -54,6 +58,8 @@ export function DataPreparationPage() {
     const id = ++requestId.current;
     try {
       const datasetResponse = await getDatasets();
+      if (account.id && !datasetResponse.sample_mode)
+        setBatches(await request<Batch[]>(API_PREFIX + '/batches'));
       if (id !== requestId.current) return;
       setDatasets(datasetResponse);
       useWorkbenchStore.setState({ sample: datasetResponse.sample_mode });
@@ -74,7 +80,20 @@ export function DataPreparationPage() {
     }
     setActivity('正在导入订单明细…');
     try {
-      const result = await importOrders(files[0]);
+      const file = files[0];
+      const result = await importOrders(file).catch(async (e) => {
+        if (!(e instanceof ApiError) || e.code !== 'DUPLICATE_BATCH') throw e;
+        if (window.confirm(e.message + '。确定继续原批次？取消则新建批次。')) {
+          selectBatch(String(e.details[0].value));
+          return null;
+        }
+        return importOrders(file, false);
+      });
+      if (!result) return;
+      if (result.batch_id) {
+        selectBatch(result.batch_id);
+        return;
+      }
       showToast(`已载入 ${result.imported} 行订单`, 'success');
       if (result.imported) {
         useWorkbenchStore.setState({ simulationId: null });
@@ -261,6 +280,25 @@ export function DataPreparationPage() {
           )}
           <div className="dispatch-row prep-order-heading">
             <h2>发运订单明细</h2>
+            {account.id && !datasets.sample_mode && batches.length > 0 && (
+              <select
+                aria-label="我的订单批次"
+                className="batch-select"
+                disabled={busy}
+                value={selection.batch}
+                onChange={(event) => selectBatch(event.target.value)}
+              >
+                <option value="" disabled>
+                  继续上次工作或选择批次
+                </option>
+                {batches.map((batch, index) => (
+                  <option key={batch.id} value={batch.id}>
+                    {index === 0 ? '最近导入 · ' : ''}
+                    {batch.number} · {batch.filename} · 第 {batch.revision} 版
+                  </option>
+                ))}
+              </select>
+            )}
             <DownloadLink href={orderTemplateUrl()} download>
               <DownloadOutlined aria-hidden /> 下载订单模板
             </DownloadLink>
@@ -303,7 +341,8 @@ export function DataPreparationPage() {
                     已载入 {orders.row_count} 行 / {orders.ticket_count} 票订单
                   </span>
                   <span className="prep-replace">
-                    <SwapOutlined aria-hidden /> 更换文件
+                    <SwapOutlined aria-hidden />{' '}
+                    {account.id && !datasets.sample_mode ? '导入新批次' : '更换文件'}
                   </span>
                 </>
               ) : (

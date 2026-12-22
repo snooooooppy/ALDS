@@ -8,10 +8,18 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+from uuid import uuid4
 
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import delete, func, insert, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from alds.adapters.persistence.collaboration import (
+    Journal,
+    encode,
+    head,
+    now,
+    require_head,
+)
 from alds.adapters.persistence.models import DatasetVersion, MasterChange, Preference, SchemaMeta
 from alds.domain.master import FIELDS, TEMPERATURES, business_key, default_zone
 from alds.shared.errors import AppError
@@ -75,6 +83,103 @@ def _dataset_record(
 class DatasetRepository:
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
+        self.journal: Journal | None = None
+
+    def enable_collaboration(self, journal: Journal) -> None:
+        self.journal = journal
+        with journal.transaction() as db:
+            if journal.migrate(db):
+                self._snapshot(db, None, "baseline", None)
+            else:
+                current = head(db)
+                frozen, labels, settings = self._read_snapshot(db, current)
+                _, live, active, zones, configured = self._center_state(db)
+                from alds.api.schemas.simulations import CalculationSettings
+
+                effective = CalculationSettings.model_validate(configured).model_dump(
+                    mode="json", exclude={"strategy"}
+                )
+                stored = db.scalar(
+                    text("SELECT zones FROM master_snapshot WHERE id=:id"), {"id": current}
+                )
+                if (
+                    frozen != live
+                    or active != labels
+                    or json.loads(stored or "[]") != zones
+                    or effective != settings
+                ):
+                    raise RuntimeError("当前主数据与活动快照不一致，请核对数据库及备份")
+
+    def revision(self) -> str:
+        with self._session_factory() as db:
+            return head(db) if self.journal else ""
+
+    def _snapshot(self, db: Session, actor: int | None, source: str, last_log: int | None) -> str:
+        from alds.api.schemas.simulations import CalculationSettings
+
+        db.flush()
+        previous = head(db)
+        _, tables, labels, zones, settings = self._center_state(db)
+        settings = CalculationSettings.model_validate(settings).model_dump(
+            mode="json", exclude={"strategy"}
+        )
+        versions = {kind: [table.version, table.checksum] for kind, table in tables.items()}
+        snapshot = uuid4().hex
+        db.execute(
+            text("""INSERT INTO master_snapshot VALUES
+            (:id,:previous,:created,:actor,:source,:versions,:zones,:labels,:settings)"""),
+            dict(
+                id=snapshot,
+                previous=previous or None,
+                created=now(),
+                actor=actor,
+                source=source,
+                versions=encode(versions),
+                zones=encode(zones),
+                labels=encode(labels),
+                settings=encode(settings),
+            ),
+        )
+        if last_log is not None:
+            db.execute(
+                text("UPDATE master_change SET snapshot=:id WHERE id>:last"),
+                dict(id=snapshot, last=last_log),
+            )
+        db.execute(
+            text("INSERT OR REPLACE INTO schema_meta VALUES('master_head',:id)"), dict(id=snapshot)
+        )
+        return snapshot
+
+    def _read_snapshot(
+        self, db: Session, revision: str
+    ) -> tuple[dict[str, DatasetSnapshot], list[str], dict[str, Any]]:
+        item = (
+            db.execute(text("SELECT * FROM master_snapshot WHERE id=:id"), dict(id=revision))
+            .mappings()
+            .first()
+        )
+        if not item:
+            raise AppError("SNAPSHOT_NOT_FOUND", "主数据快照不存在", 404)
+        tables = {}
+        for kind, (version, checksum) in json.loads(item["versions"]).items():
+            record = db.scalar(
+                select(DatasetVersion).where(
+                    DatasetVersion.kind == kind, DatasetVersion.version == version
+                )
+            )
+            if (
+                not record
+                or record.checksum != checksum
+                or hashlib.sha256(record.rows_json.encode()).hexdigest() != checksum
+            ):
+                raise RuntimeError("主数据快照引用缺失或内容已变化")
+            tables[kind] = _to_snapshot(record)
+        return tables, json.loads(item["temperatures"]), json.loads(item["settings"])
+
+    def frozen(self, revision: str) -> tuple[dict[str, DatasetSnapshot], list[str], dict[str, Any]]:
+        with self._session_factory() as db:
+            db.connection().exec_driver_sql("BEGIN")
+            return self._read_snapshot(db, revision)
 
     @staticmethod
     def _temperatures(session: Session) -> list[str]:
@@ -141,7 +246,7 @@ class DatasetRepository:
         revision = hashlib.sha256(
             json.dumps([versions, labels, details, settings]).encode()
         ).hexdigest()
-        return revision, snapshots, labels, details, settings
+        return head(session) if self.journal else revision, snapshots, labels, details, settings
 
     def center_state(
         self,
@@ -191,10 +296,28 @@ class DatasetRepository:
             records = session.scalars(
                 select(MasterChange).order_by(MasterChange.id.desc()).limit(limit).offset(offset)
             )
+            actors = {}
+            if self.journal:
+                actors = {
+                    row.id: (row.username, row.snapshot)
+                    for row in session.execute(
+                        text("""
+                    SELECT m.id,a.username,m.snapshot FROM master_change m
+                    LEFT JOIN master_snapshot s ON s.id=m.snapshot
+                    LEFT JOIN clinical_account a ON a.id=s.actor
+                    ORDER BY m.id DESC LIMIT :limit OFFSET :offset"""),
+                        dict(limit=limit, offset=offset),
+                    )
+                }
             return dict(
                 total=total,
                 items=[
                     dict(
+                        **(
+                            dict(actor=actors[r.id][0] or "历史记录", snapshot=actors[r.id][1])
+                            if self.journal
+                            else {}
+                        ),
                         created_at=r.created_at,
                         kind=r.kind,
                         version=r.version,
@@ -225,7 +348,29 @@ class DatasetRepository:
             current, snapshots, _, details, previous = self._center_state(session)
             if revision != current:
                 raise AppError("STALE_DATA", "主数据已变化，请刷新后重新核对", 409)
+            write = require_head(session, maintain=True) if self.journal else None
+            if write and settings is not None:
+                previous = json.loads(
+                    session.scalar(
+                        text("SELECT settings FROM master_snapshot WHERE id=:id"), {"id": current}
+                    )
+                    or "{}"
+                )
+            last_log = session.scalar(select(func.max(MasterChange.id))) or 0
             if settings is not None and previous != settings:
+                if self.journal:
+                    session.add(
+                        MasterChange(
+                            created_at=now(),
+                            kind="settings",
+                            version=last_log + 1,
+                            business_key="测算设置",
+                            action="update",
+                            source=audit_source,
+                            before_json=encode(previous),
+                            after_json=encode(settings),
+                        )
+                    )
                 session.merge(Preference(key="master.calculation", value=json.dumps(settings)))
                 changed = True
             for kind, rows in data.items():
@@ -265,6 +410,18 @@ class DatasetRepository:
                     )
                 )
                 changed = True
+            if changed and write:
+                self._snapshot(session, write.owner, write.source, last_log)
+                if "pv" in data:
+                    from alds.application.master_data import has_dimensions
+
+                    completed = {r["sap_code"] for r in data["pv"] if has_dimensions(r)}
+                    Journal.retire_sizes(
+                        session,
+                        completed,
+                        write.batch if audit_source == "order_dimensions" else None,
+                        write.revision,
+                    )
         return changed
 
     def latest(self, kind: str) -> DatasetSnapshot | None:
@@ -350,6 +507,23 @@ class DatasetRepository:
         expected_version: int | None = None,
     ) -> DatasetSnapshot:
         payload = [dict(row) for row in rows]
+        if self.journal:
+            revision, snapshots, _, _, _ = self.center_state()
+            old = snapshots.get(kind)
+            if expected_version is not None and expected_version != (old.version if old else 0):
+                raise AppError("STALE_DATA", "数据已变化，请刷新", 409)
+            self.save_center(
+                revision,
+                {kind: payload},
+                [],
+                False,
+                source=source_file,
+                audit_source="import" if expected_version is None else "online",
+            )
+            result = self.latest(kind)
+            if result is None:
+                raise AppError("EMPTY_DATASET", "未提供有效数据", 422)
+            return result
         with self._session_factory() as session, session.begin():
             # Serialize the version check and INSERT, including concurrent imports.
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
@@ -379,6 +553,14 @@ class DatasetRepository:
             return _to_snapshot(record)
 
     def clear(self, kind: str, expected_version: int | None = None) -> None:
+        if self.journal:
+            revision, snapshots, _, _, _ = self.center_state()
+            if expected_version is not None and (
+                kind not in snapshots or snapshots[kind].version != expected_version
+            ):
+                raise AppError("STALE_DATA", "数据已变化，请刷新", 409)
+            self.save_center(revision, {kind: []}, [], False, audit_source="clear")
+            return
         with self._session_factory() as session, session.begin():
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
             if (

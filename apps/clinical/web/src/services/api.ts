@@ -1,4 +1,4 @@
-import { API_PREFIX, request, LONG_TIMEOUT_MS } from '@/services/httpClient';
+import { API_PREFIX, request, LONG_TIMEOUT_MS, account, selection } from '@/services/httpClient';
 import type { components } from '@/services/generated/api-types';
 
 const SIMULATION_TIMEOUT_MS = 300_000;
@@ -28,6 +28,11 @@ export async function getDatasets(): Promise<DatasetStatusResponse> {
   const data = await request<DatasetStatusResponse>(API_PREFIX + '/datasets');
   if (!data.workspace_id || !data.order_summary || !Array.isArray(data.suppliers))
     throw new Error('当前服务版本较旧，请先导出需保留的结果，重启 ALDS 后刷新页面。');
+  if (account.id) {
+    selection.workspace = data.workspace_id;
+    selection.master = data.master_revision || '';
+    selection.revision = data.order_summary.revision;
+  }
   return data;
 }
 
@@ -121,10 +126,13 @@ export function getOrders(): Promise<OrderListResponse> {
   return request<OrderListResponse>(API_PREFIX + '/orders');
 }
 
-export function importOrders(file: File): Promise<OrderImportResult> {
+export function importOrders(file: File, check = true): Promise<OrderImportResult> {
   const form = new FormData();
   form.append('file', file);
-  return request<OrderImportResult>(API_PREFIX + '/orders/import', { method: 'POST', body: form });
+  return request<OrderImportResult>(
+    API_PREFIX + '/orders/import' + (account.id && check ? '?check_duplicate=true' : ''),
+    { method: 'POST', body: form },
+  );
 }
 
 export function loadSampleOrders(): Promise<OrderImportResult> {
@@ -139,11 +147,13 @@ export function orderTemplateUrl(): string {
   return API_PREFIX + '/orders/template';
 }
 
-export function saveOrders(rows: OrderRow[], revision?: number): Promise<OrderListResponse> {
-  return request<OrderListResponse>(API_PREFIX + '/orders', {
+export async function saveOrders(rows: OrderRow[], revision?: number): Promise<OrderListResponse> {
+  const saved = await request<OrderListResponse>(API_PREFIX + '/orders', {
     method: 'PUT',
     body: { rows, revision },
   });
+  selection.revision = saved.revision;
+  return saved;
 }
 
 export function getPreferences(): Promise<PreferencesResponse> {
@@ -308,10 +318,13 @@ export function reviewOrders(
 }
 
 export type DimensionItem = Schemas['DimensionItem'];
-export function saveDimensions(update: Schemas['DimensionUpdate'], workspace: string) {
-  return request<OrderListResponse>(API_PREFIX + '/orders/dimensions', {
+export async function saveDimensions(update: Schemas['DimensionUpdate'], workspace: string) {
+  const saved = await request<OrderListResponse>(API_PREFIX + '/orders/dimensions', {
     method: 'PUT',
     body: update,
     headers: { 'X-ALDS-Workspace': workspace },
   });
+  selection.revision = saved.revision;
+  if (account.id && update.action === 'publish') await getDatasets();
+  return saved;
 }

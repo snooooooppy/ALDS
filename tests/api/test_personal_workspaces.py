@@ -36,9 +36,17 @@ def login(client: TestClient, name: str) -> None:
 
 def upload(client: TestClient, plan: str) -> None:
     data = _order_csv([_order_row(plan, "01", "10")])
-    client.post(
+    imported = client.post(
         API + "/orders/import", files={"file": ("same.csv", data, "text/csv")}
     ).raise_for_status()
+    client.headers["X-ALDS-Batch"] = imported.json()["batch_id"]
+    bind_version(client)
+
+
+def bind_version(client: TestClient) -> None:
+    overview = client.get(API + "/datasets").raise_for_status().json()
+    client.headers["X-ALDS-Master"] = overview["master_revision"]
+    client.headers["X-ALDS-Revision"] = str(overview["order_summary"]["revision"])
 
 
 def test_personal_workspaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -133,6 +141,7 @@ def test_personal_workspaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         backup = backup_database(accounts.path, tmp_path / "snapshots")
         restored = Accounts(restore_database(backup, tmp_path / "restored.db"))
         assert restored.resolve(b.cookies[SESSION_COOKIE]) is None
+        bind_version(b)
         original = simulations.run_scope
 
         def disable_during_solve(*args, **kwargs):
