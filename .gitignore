@@ -46,3 +46,4 @@ desktop.ini
 
 # ---- TypeScript 构建缓存 ----
 *.tsbuildinfo
+node_modules
