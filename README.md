@@ -1,5 +1,7 @@
 # ALDS · 临床冷链箱型智能推荐工作台
 
+[并行开发、临床差异检查与独立发版](docs/migration/clinical-sync.md) · 在仓库根目录运行 `python3 scripts/clinical_sync.py check`。
+
 面向内部业务人员的临床工作台，支持本机运行和内网离线部署。导入报价、箱型、产品尺寸与当次订单，按温区逐段推荐箱型、多供应商并列比价、支持人工调整，最后校验并导出模拟结果与预约单。
 
 > 仓库内全部为模拟测试数据，不代表任何真实报价、订单或供应商价格。
@@ -10,7 +12,7 @@ Ubuntu 24.04 x86_64 服务器请参阅[内网离线部署](packaging/offline/REA
 
 本地源码和 Docker Compose 都可一次启动两个应用。打开 [智能物流门户](http://127.0.0.1:18765/)，点击「商业化物流智能助手」进入原 Streamlit 登录页。浏览器后退即可返回门户。商业化服务就绪后入口自动启用，等待期间可使用临床工作台。
 
-详见 [P1 迁移范围及并行开发约定](docs/migration/uat-clinical-p1.md)。
+详见 [P1 迁移记录](docs/migration/uat-clinical-p1.md)。
 
 ## 目录
 
