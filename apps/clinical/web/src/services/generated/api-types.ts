@@ -568,6 +568,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Plans */
+        get: operations["list_plans_api_v1_plans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/preferences": {
         parameters: {
             query?: never;
@@ -597,6 +614,23 @@ export interface paths {
         get: operations["recent_reports_api_v1_reports_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{sid}/batches/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Related Batch */
+        post: operations["related_batch_api_v1_reports__sid__batches__kind__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -835,6 +869,23 @@ export interface paths {
         put?: never;
         /** Recalculate */
         post: operations["recalculate_api_v1_simulations__simulation_id__orders__order_id__recalculate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/simulations/{simulation_id}/selection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose Tickets */
+        put: operations["choose_tickets_api_v1_simulations__simulation_id__selection_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1405,6 +1456,8 @@ export interface components {
             message: string | null;
             /** Number */
             number: string;
+            /** Plan Number */
+            plan_number?: string | null;
             /** Position */
             position: number | null;
             /** Revision */
@@ -2083,6 +2136,26 @@ export interface components {
                 [key: string]: components["schemas"]["ProductRule"];
             };
         };
+        /** PlanEntry */
+        PlanEntry: {
+            /** Id */
+            id: string;
+            /** Number */
+            number: string;
+            /** Report Id */
+            report_id: string | null;
+            /** Revision */
+            revision: number;
+            /** Suppliers */
+            suppliers: string[];
+        };
+        /** PlanSelection */
+        PlanSelection: {
+            /** Positions */
+            positions: number[];
+            /** Version */
+            version: number;
+        };
         /** Preferences */
         Preferences: {
             /** Hidden Order Columns */
@@ -2275,10 +2348,20 @@ export interface components {
         };
         /** ShipmentSelection */
         ShipmentSelection: {
+            /**
+             * Acknowledge Duplicate
+             * @default false
+             */
+            acknowledge_duplicate: boolean;
             /** Revisions */
             revisions: {
                 [key: string]: number;
             };
+            /**
+             * Selection Version
+             * @default 0
+             */
+            selection_version: number;
         };
         /** ShipmentSummary */
         ShipmentSummary: {
@@ -2289,10 +2372,22 @@ export interface components {
             cost: components["schemas"]["CostSummary"];
             /** Destination */
             destination: string;
+            /**
+             * Duplicate
+             * @default false
+             */
+            duplicate: boolean;
             /** Order Ids */
             order_ids: string[];
             /** Origin */
             origin: string;
+            /**
+             * Remaining
+             * @default 0
+             */
+            remaining: number;
+            /** Report Id */
+            report_id?: string | null;
             /** Simulation Id */
             simulation_id: string;
         };
@@ -2416,6 +2511,21 @@ export interface components {
             pending_orders?: {
                 [key: string]: string[];
             };
+            /**
+             * Plan Number
+             * @default null
+             */
+            plan_number: string | null;
+            /**
+             * Positions
+             * @default null
+             */
+            positions: number[] | null;
+            /**
+             * Selection Version
+             * @default 0
+             */
+            selection_version: number;
             /** Simulation Id */
             simulation_id: string;
         };
@@ -3728,6 +3838,26 @@ export interface operations {
             };
         };
     };
+    list_plans_api_v1_plans_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanEntry"][];
+                };
+            };
+        };
+    };
     get_preferences_api_v1_preferences_get: {
         parameters: {
             query?: never;
@@ -3799,6 +3929,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ShipmentSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    related_batch_api_v1_reports__sid__batches__kind__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: string;
+                kind: "remaining" | "revision";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -4238,12 +4402,51 @@ export interface operations {
             };
         };
     };
+    choose_tickets_api_v1_simulations__simulation_id__selection_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                simulation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanSelection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: number;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     shipment_summary_api_v1_simulations__simulation_id__shipment_post: {
         parameters: {
             query?: {
                 confirm?: boolean;
             };
-            header?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
             path: {
                 simulation_id: string;
             };

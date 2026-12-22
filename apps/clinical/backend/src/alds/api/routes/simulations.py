@@ -5,12 +5,13 @@ from __future__ import annotations
 import asyncio
 from io import BytesIO
 from threading import Event
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response, StreamingResponse
+from pydantic import BaseModel
 
 from alds.api.dependencies import get_simulation_service
 from alds.api.schemas.exports import ExportKind
@@ -25,6 +26,7 @@ from alds.api.schemas.simulations import (
     AdjustmentResult,
     CommitResult,
     DiscardRequest,
+    PlanSelection,
     ShipmentSelection,
     ShipmentSummary,
     SimulationRequest,
@@ -222,15 +224,66 @@ async def job_bin(
         await asyncio.gather(watcher, return_exceptions=True)
 
 
+class PlanEntry(BaseModel):
+    id: str
+    number: str
+    revision: int
+    suppliers: list[str]
+    report_id: str | None
+
+
+@router.get("/plans")
+def list_plans(
+    request: Request, service: SimulationService = Depends(get_simulation_service)
+) -> list[PlanEntry]:
+    if not service.plans or not request.state.user:
+        raise AppError("PERSONAL_ONLY", "需要个人账号", 403)
+    return [
+        PlanEntry(**plan)
+        for plan in service.plans.history(
+            request.state.user.user_id, request.state.workspace.orders.batch
+        )
+    ]
+
+
+@router.put("/simulations/{simulation_id}/selection")
+def choose_tickets(
+    simulation_id: str,
+    payload: PlanSelection,
+    service: SimulationService = Depends(get_simulation_service),
+) -> dict[str, int]:
+    return {"version": service.choose(simulation_id, payload.positions, payload.version)}
+
+
+@router.post("/reports/{sid}/batches/{kind}")
+def related_batch(
+    request: Request,
+    sid: str,
+    kind: Literal["remaining", "revision"],
+    service: SimulationService = Depends(get_simulation_service),
+) -> dict[str, str]:
+    if not service.plans or not request.state.user:
+        raise AppError("PERSONAL_ONLY", "需要正式个人账号", 403)
+    return {"batch_id": service.plans.related(request.state.user.user_id, sid, kind)}
+
+
 @router.post("/simulations/{simulation_id}/shipment")
 def shipment_summary(
     simulation_id: str,
     payload: ShipmentSelection,
     confirm: bool = False,
+    key: str = Header(default="", alias="Idempotency-Key", max_length=128),
     service: SimulationService = Depends(get_simulation_service),
 ) -> ShipmentSummary:
     return ShipmentSummary.model_validate(
-        service.shipment_summary(simulation_id, payload.revisions, confirm)
+        service.shipment_summary(
+            simulation_id,
+            payload.revisions,
+            confirm,
+            key,
+            payload.selection_version,
+            payload.acknowledge_duplicate,
+        )
     )
 
 
@@ -249,11 +302,16 @@ def recalculate(
 
 @router.get("/reports")
 def recent_reports(
+    request: Request,
     response: Response,
     before: int | None = Query(None, ge=0),
     service: SimulationService = Depends(get_simulation_service),
 ) -> list[ShipmentSummary]:
-    reports, cursor = service.archive.recent(before)
+    reports, cursor = (
+        service.plans.recent(request.state.user.user_id, before)
+        if service.plans
+        else service.archive.recent(before)
+    )
     if cursor:
         response.headers["X-Reports-Before"] = str(cursor)
     return [ShipmentSummary.model_validate(item) for item in reports]
@@ -270,7 +328,11 @@ def download_report(
     if request.state.workspace is not request.state.workspaces.original:
         filename = "示例-" + filename
     return StreamingResponse(
-        BytesIO(service.archive.download(simulation_id, kind.value)),
+        BytesIO(
+            service.plans.download(request.state.user.user_id, simulation_id, kind.value)
+            if service.plans
+            else service.archive.download(simulation_id, kind.value)
+        ),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"},
     )

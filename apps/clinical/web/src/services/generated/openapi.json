@@ -1357,6 +1357,17 @@
             "title": "Number",
             "type": "string"
           },
+          "plan_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Number"
+          },
           "position": {
             "anyOf": [
               {
@@ -2948,6 +2959,72 @@
         "title": "PackingRules",
         "type": "object"
       },
+      "PlanEntry": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "report_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Id"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "suppliers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Suppliers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "revision",
+          "suppliers",
+          "report_id"
+        ],
+        "title": "PlanEntry",
+        "type": "object"
+      },
+      "PlanSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "positions": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Positions",
+            "type": "array"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "positions",
+          "version"
+        ],
+        "title": "PlanSelection",
+        "type": "object"
+      },
       "Preferences": {
         "additionalProperties": false,
         "properties": {
@@ -3395,12 +3472,23 @@
       "ShipmentSelection": {
         "additionalProperties": false,
         "properties": {
+          "acknowledge_duplicate": {
+            "default": false,
+            "title": "Acknowledge Duplicate",
+            "type": "boolean"
+          },
           "revisions": {
             "additionalProperties": {
               "type": "integer"
             },
             "title": "Revisions",
             "type": "object"
+          },
+          "selection_version": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Selection Version",
+            "type": "integer"
           }
         },
         "required": [
@@ -3437,6 +3525,11 @@
             "title": "Destination",
             "type": "string"
           },
+          "duplicate": {
+            "default": false,
+            "title": "Duplicate",
+            "type": "boolean"
+          },
           "order_ids": {
             "items": {
               "type": "string"
@@ -3447,6 +3540,22 @@
           "origin": {
             "title": "Origin",
             "type": "string"
+          },
+          "remaining": {
+            "default": 0,
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "report_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Id"
           },
           "simulation_id": {
             "title": "Simulation Id",
@@ -3717,6 +3826,38 @@
             },
             "title": "Pending Orders",
             "type": "object"
+          },
+          "plan_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Plan Number"
+          },
+          "positions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Positions"
+          },
+          "selection_version": {
+            "default": 0,
+            "title": "Selection Version",
+            "type": "integer"
           },
           "simulation_id": {
             "maxLength": 128,
@@ -5636,6 +5777,31 @@
         ]
       }
     },
+    "/api/v1/plans": {
+      "get": {
+        "operationId": "list_plans_api_v1_plans_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlanEntry"
+                  },
+                  "title": "Response List Plans Api V1 Plans Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Plans",
+        "tags": [
+          "simulations"
+        ]
+      }
+    },
     "/api/v1/preferences": {
       "get": {
         "operationId": "get_preferences_api_v1_preferences_get",
@@ -5745,6 +5911,65 @@
           }
         },
         "summary": "Recent Reports",
+        "tags": [
+          "simulations"
+        ]
+      }
+    },
+    "/api/v1/reports/{sid}/batches/{kind}": {
+      "post": {
+        "operationId": "related_batch_api_v1_reports__sid__batches__kind__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "remaining",
+                "revision"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Related Batch Api V1 Reports  Sid  Batches  Kind  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Related Batch",
         "tags": [
           "simulations"
         ]
@@ -6384,6 +6609,62 @@
         ]
       }
     },
+    "/api/v1/simulations/{simulation_id}/selection": {
+      "put": {
+        "operationId": "choose_tickets_api_v1_simulations__simulation_id__selection_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "simulation_id",
+            "required": true,
+            "schema": {
+              "title": "Simulation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Choose Tickets Api V1 Simulations  Simulation Id  Selection Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose Tickets",
+        "tags": [
+          "simulations"
+        ]
+      }
+    },
     "/api/v1/simulations/{simulation_id}/shipment": {
       "post": {
         "operationId": "shipment_summary_api_v1_simulations__simulation_id__shipment_post",
@@ -6405,6 +6686,17 @@
               "default": false,
               "title": "Confirm",
               "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 128,
+              "title": "Idempotency-Key",
+              "type": "string"
             }
           }
         ],

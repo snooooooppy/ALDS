@@ -93,13 +93,8 @@ class ReportArchive:
                 raise AppError("REPORT_MISSING", "报表已过期，请刷新批次列表", 404)
             return self.entries[sid][1][kind]
 
-    def confirm(
-        self,
-        source: SimulationSession,
-        batch: SimulationSession,
-        summary: dict[str, Any],
-        publication: AbstractContextManager[None] | None = None,
-    ) -> None:
+    @staticmethod
+    def build_files(batch: SimulationSession, summary: dict[str, Any]) -> dict[str, bytes]:
         validation = validate_session(batch)
         if not validation["valid"]:
             raise AppError(
@@ -121,6 +116,16 @@ class ReportArchive:
             ),
             "appointment": build_appointment_workbook(orders),
         }
+        return files
+
+    def confirm(
+        self,
+        source: SimulationSession,
+        batch: SimulationSession,
+        summary: dict[str, Any],
+        publication: AbstractContextManager[None] | None = None,
+    ) -> None:
+        files = self.build_files(batch, summary)
         with publication or nullcontext(), self.lock:
             if source.expired:
                 raise AppError("SIMULATION_EXPIRED", "测算已过期", 409)

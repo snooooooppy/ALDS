@@ -1,3 +1,4 @@
+import { RelatedBatches } from './RelatedBatches';
 import { useLayoutEffect, useRef } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -32,9 +33,10 @@ function BatchRow({ batch }: { batch: Shipment }) {
         {[...new Set(batch.boxes.map((b) => b.supplier))].join('、')}
       </small>
       <small>
-        {batch.simulation_id.slice(0, 8)}
+        {batch.report_id || batch.simulation_id.slice(0, 8)}
         {batch.committed_at && ' · ' + timestamp.format(new Date(batch.committed_at))}
       </small>
+      <RelatedBatches batch={batch} />
       <div className="prep-downloads">
         <DownloadLink href={reportUrl(batch.simulation_id, 'simulation')}>
           <DownloadOutlined aria-hidden />

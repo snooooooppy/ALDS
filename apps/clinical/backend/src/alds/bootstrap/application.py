@@ -22,6 +22,7 @@ from alds.adapters.persistence.accounts import Accounts
 from alds.adapters.persistence.calculations import Calculations
 from alds.adapters.persistence.collaboration import Journal, Write, write_context
 from alds.adapters.persistence.db import Database, check_server_database
+from alds.adapters.persistence.plans import Plans
 from alds.adapters.persistence.repositories import DatasetRepository, PreferencesRepository
 from alds.api.exception_handlers import register_exception_handlers
 from alds.api.router import router as api_router
@@ -131,6 +132,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         dataset_repository.enable_collaboration(journal)
         calculations = Calculations(journal)
         calculations.initialize()
+        Plans(journal).initialize()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -259,6 +261,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 request.method + " " + path,
                 request.state.workspace.orders.batch,
                 request.headers.get("X-ALDS-Revision"),
+                request.state.user.csrf,
             )
         marker = write_context.set(context)
         try:
