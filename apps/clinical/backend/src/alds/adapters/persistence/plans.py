@@ -37,10 +37,9 @@ DDL = [
     sid TEXT NOT NULL REFERENCES shipment_report(sid),kind TEXT NOT NULL,
     checksum TEXT NOT NULL,content BLOB NOT NULL,PRIMARY KEY(sid,kind))""",
     """CREATE TABLE confirmed_ticket(root TEXT NOT NULL REFERENCES order_batch(id),
-    original TEXT NOT NULL, current TEXT NOT NULL,
+    original TEXT NOT NULL,
     sid TEXT NOT NULL REFERENCES shipment_report(sid),
     PRIMARY KEY(root,original))""",
-    "CREATE INDEX confirmed_current ON confirmed_ticket(current)",
     """CREATE TABLE related_batch(
     batch TEXT PRIMARY KEY REFERENCES order_batch(id),root TEXT NOT NULL REFERENCES order_batch(id),
     sid TEXT NOT NULL REFERENCES shipment_report(sid),kind TEXT NOT NULL)""",
@@ -118,11 +117,11 @@ def _claimed(db: sqlite3.Connection, root: str) -> set[str]:
 
 def _scope(
     db: sqlite3.Connection, sid: str, revisions: dict[str, int]
-) -> tuple[str, dict[str, str], int, bool]:
+) -> tuple[str, set[str], int, bool]:
     data = _input(db, sid)
     root = data["root"]
     taken = _claimed(db, root)
-    selected = {}
+    selected = set()
     rest = set()
     for row, line in zip(data["rows"], data["lines"], strict=True):
         oid = _ticket(row)
@@ -130,14 +129,15 @@ def _scope(
         if oid in revisions:
             if original in taken:
                 raise AppError("TICKET_CONFIRMED", "包含同源批次已确认的原票，请重新选择", 409)
-            selected[original] = oid
+            selected.add(original)
         elif original not in taken:
             rest.add(original)
     if rest.intersection(selected):
         raise AppError("SPLIT_TICKET", "同一原票被拆分，请完整选择或先核对订单", 409)
     duplicate = any(
         db.execute(
-            "SELECT 1 FROM confirmed_ticket WHERE current=? AND root!=? LIMIT 1", (oid, root)
+            "SELECT 1 FROM confirmed_current_ticket WHERE current=? AND root!=? LIMIT 1",
+            (oid, root),
         ).fetchone()
         for oid in revisions
     )
@@ -148,15 +148,42 @@ class Plans(Calculations):
     def initialize(self) -> None:
         with self.journal.transaction() as db:
             version = db.scalar(text("SELECT value FROM schema_meta WHERE key='plans'"))
-            if version == "1":
-                db.execute(text("SELECT 1 FROM shipment_plan,shipment_report,report_file LIMIT 0"))
+            if version == "2":
+                db.execute(
+                    text(
+                        "SELECT 1 FROM shipment_plan,shipment_report,report_file,"
+                        "confirmed_current_ticket LIMIT 0"
+                    )
+                )
                 return
-            if version is not None:
+            if version not in (None, "1"):
                 raise RuntimeError("方案库版本不兼容")
-            backup_database(self.path, self.journal.database.backup_dir / "before-plans")
-            for ddl in DDL:
-                db.execute(text(ddl))
-            db.execute(text("INSERT INTO schema_meta VALUES('plans','1')"))
+            backup = "before-ticket-keys" if version else "before-plans"
+            backup_database(self.path, self.journal.database.backup_dir / backup)
+            if version:
+                db.execute(text("DROP INDEX confirmed_current"))
+                db.execute(text("ALTER TABLE confirmed_ticket DROP COLUMN current"))
+            else:
+                for ddl in DDL:
+                    db.execute(text(ddl))
+            # Reservations are unique per original. Duplicate warnings cover every
+            # selected current key, including splits in expired v1 reports.
+            db.execute(
+                text("""CREATE TABLE confirmed_current_ticket(
+                sid TEXT NOT NULL REFERENCES shipment_report(sid),
+                root TEXT NOT NULL REFERENCES order_batch(id), current TEXT NOT NULL,
+                PRIMARY KEY(sid,current))""")
+            )
+            db.execute(
+                text("CREATE INDEX confirmed_current ON confirmed_current_ticket(current,root)")
+            )
+            db.execute(
+                text("""INSERT INTO confirmed_current_ticket
+                SELECT s.sid,t.root,k.key FROM shipment_report s
+                JOIN (SELECT DISTINCT sid,root FROM confirmed_ticket) t ON t.sid=s.sid
+                JOIN json_each(s.revisions) k""")
+            )
+            db.execute(text("INSERT OR REPLACE INTO schema_meta VALUES('plans','2')"))
 
     def history(self, owner: int, batch: str) -> list[Row]:
         with self.connect() as db:
@@ -317,8 +344,12 @@ class Plans(Calculations):
             db.execute("INSERT INTO shipment_request VALUES(?,?,?)", (owner, key, sid))
             db.executemany("INSERT INTO report_file VALUES(?,?,?,?)", originals)
             db.executemany(
-                "INSERT INTO confirmed_ticket VALUES(?,?,?,?)",
-                [(root, k, v, sid) for k, v in selected.items()],
+                "INSERT INTO confirmed_ticket(root,original,sid) VALUES(?,?,?)",
+                [(root, k, sid) for k in selected],
+            )
+            db.executemany(
+                "INSERT INTO confirmed_current_ticket VALUES(?,?,?)",
+                [(sid, root, oid) for oid in revisions],
             )
             return result
 

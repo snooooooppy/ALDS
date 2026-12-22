@@ -50,6 +50,10 @@ def test_batches_restart_and_drafts(tmp_path: Path) -> None:
         assert alice.put(API + "/orders", json={"rows": rows, "revision": 1}).status_code == 409
         draft = {"base": "2", "revision": 0, "payload": {"rows": [{"qty": "pending"}]}}
         alice.put(API + "/drafts/orders", json=draft).raise_for_status()
+        alice.put(
+            API + "/drafts/orders", json=dict(draft, revision=1, preserve=True, payload=None)
+        ).raise_for_status()
+        assert alice.get(API + "/drafts/orders").json()[0]["payload"] == draft["payload"]
         upload(alice, "P102")
         assert alice.get(API + "/drafts/orders").json() == []
         assert len(alice.get(API + "/batches").json()) == 2
