@@ -50,11 +50,24 @@ uv run pytest apps/clinical/tests/domain tests/integration/test_streamlit.py
 uv run pytest tests/api/docker_check.py
 # 使用更新后的网关与临床镜像，测试临时证书仅供本次客户端信任
 uv run pytest tests/integration/docker_https_check.py
+# 需已安装 Playwright Chromium，在 8501 空闲时串行运行。逐项日志含毫秒原始值
+uv run pytest -s tests/integration/docker_overlap_check.py
 # 事先将旧包临床镜像另标为 rollback，再加载新版。使用三个独立临时卷。
 ALDS_ROLLBACK_IMAGE=alds-clinical:rollback uv run pytest tests/integration/docker_rollback_check.py
 ```
 
 该测试独立于默认 pytest。它使用随机 Compose 项目、合成账号和临时卷，验证门户、深链接、网关转发和 Streamlit 健康接口，再停止该项目的商业化容器，验证临床仍可模拟、调整、提交和导出。结束时清理本次项目和卷。离线包安装、旧库升级及浏览器登录仍需按[发布清单](../docs/delivery/release-checklist.md)复核。
+
+## 个人工作区性能回放
+
+在仓库根目录运行，使用独立临时库、内置模拟报价和真实执行器。输出目录须为新路径，按轮保存完整结果。每组首轮预热，随后计算 5 次中位数。计时从提交到服务端写入完成，另列读取时延。RSS 按操作系统原生单位输出。
+
+```bash
+uv run --frozen python -u -m scripts.benchmark_personal dist/replay > replay.log
+uv run --frozen python -u -m scripts.benchmark_personal dist/extended --extended > extended.log
+```
+
+标准组为 50、变数量 300 和 100 票，末次确认 70 票并继续 30 票。扩展组为 100 个不同物料及 300 票双温区，其中 30 票缺少资料。两组都备份至空目录并验证恢复。耗时和业务判据见[验收记录](../docs/multi-user/release.md)。
 
 ## 说明
 

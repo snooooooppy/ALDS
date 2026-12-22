@@ -17,7 +17,13 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @contextmanager
-def running_gateway(tls: Path | None = None, *, http_trial: bool = False) -> Iterator[str]:
+def running_gateway(
+    tls: Path | None = None,
+    *,
+    http_trial: bool = False,
+    commercial_password: str | None = None,
+    five_users: bool = False,
+) -> Iterator[str]:
     project = "alds-check-" + uuid4().hex[:12]
     scheme = "https" if tls else "http"
     origin = f"{scheme}://127.0.0.1:8501"
@@ -44,7 +50,9 @@ def running_gateway(tls: Path | None = None, *, http_trial: bool = False) -> Ite
         (stage / "input_tables").mkdir()
         (stage / "config").mkdir()
         account = stage / "config/user_config.json"
-        account.write_text(json.dumps({"users": {"sample": {"password": uuid4().hex}}}))
+        account.write_text(
+            json.dumps({"users": {"sample": {"password": commercial_password or uuid4().hex}}})
+        )
         account.chmod(0o644)
 
         def compose(*args: str) -> None:
@@ -72,6 +80,20 @@ def running_gateway(tls: Path | None = None, *, http_trial: bool = False) -> Ite
                 compose(
                     "exec", "-T", "maintenance", "python", "-m", "alds.ops.maintenance", "--once"
                 )
+            if five_users:
+                assert http_trial
+                compose(
+                    "exec",
+                    "-T",
+                    "clinical",
+                    "python",
+                    "-c",
+                    "from alds.adapters.persistence.accounts import Accounts; "
+                    "from alds.config.settings import Settings; "
+                    "store=Accounts(Settings.from_env().paths.database_path); "
+                    "[store.manage('create', f'user{i}', 'synthetic-only') for i in range(1,5)]; "
+                    "store.manage('roles','user1',maintain=True)",
+                )
             if tls:
                 subprocess.run(["bash", "check.sh"], cwd=stage, check=True)
             with httpx.Client(
@@ -94,8 +116,9 @@ def running_gateway(tls: Path | None = None, *, http_trial: bool = False) -> Ite
                 assert slash.headers["location"] == "/clinical/api/v1/health?probe=a%2Fb"
                 assert client.get("/commercial/").status_code == 200
                 assert client.get("/commercial/_stcore/health").text == "ok"
-                compose("stop", "commercial")
-                assert client.get("/clinical/api/v1/health").json()["status"] == "ok"
+                if not commercial_password:
+                    compose("stop", "commercial")
+                    assert client.get("/clinical/api/v1/health").json()["status"] == "ok"
             yield origin
         finally:
             compose("down", "--volumes")
