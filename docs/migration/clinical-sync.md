@@ -35,13 +35,18 @@ services:
           create_host_path: false
 ```
 
+## P3.1 应用边界
+
+- 首次切换后在两个工作树分别执行 `uv sync --extra dev --locked`，再按下方步骤构建前端。日常使用 `uv run alds`。工作区入口放在 `infrastructure/integration/alds_integration/`，UAT 管理本机 Streamlit 进程与就绪跳转，Dev 提供新版商业化静态页面。Dev 的商业化 API 由独立后端提供。
+- `uv run alds-clinical --no-browser` 单独运行临床服务，直接打开其 `/clinical/`。此入口不注册商业化路由。两边共用临床配置、旧书签跳转和内网 HTTP 编辑逻辑。UAT 集成入口仍默认使用 Vite 5183，Dev 使用 5173，可用 `ALDS_VITE_PORT` 覆盖。
+- 服务器由各自网关分流。UAT 保留离线包和 Streamlit，Dev 保留新版商业化容器。集成测试放在 `tests/integration/` 和 `web/e2e/integration/`。两套 Docker 验收分别准备网关，再运行同一份临床发运测试。
+
 ## 读懂差异
 
-- `check` 以 Dev → UAT 显示文件状态。A 表示 UAT 独有，D 表示 Dev 独有，M 表示不同。用 `check --diff` 看新增差异的补丁。每侧最多列出 10 条相关历史，可能包含已移植的提交，需逐条查看。未提交文件只列状态，分别用 `git diff`、`git diff --cached` 检查。
-- 比较 `apps/clinical/`、`packages/`、临床 API、备份、夹具、选定的根测试及浏览器测试。跳过商业化专用浏览器用例与工作台隔离用例。精确范围见 [SCOPE](../../scripts/clinical_sync.py)。门户、商业化、根依赖清单和锁文件、部署、文档等需另行评审。
-- P1 的 UAT `feb5e11` 和 Dev `ce17f9b` 形成初始基线。6 个临床文件涉及启动、配置和内网 HTTP 编辑，另有 6 个跨应用测试文件。两端文件对象及模式完全符合原差异才标记为「基线」。任一侧再变会提示，双方一致时不列出。查看初始清单可运行 `git diff --stat ce17f9b feb5e11 -- apps/clinical packages tests/api tests/test_launcher.py tests/test_spreadsheet.py web/e2e/smoke.spec.ts`。
-- 退出码 0 表示范围内仅有已知差异或完全一致，1 表示有新偏差或检出的工作树有范围内的未提交改动，2 表示检查条件不满足或同步被拒绝。退出码 1 不代表应该自动覆盖 Dev。工具只比较两个分支的最终内容，不能证明业务效果相同。
-- 如确需更新基线，先核对所有偏差，清空待同步业务差异。记录剩余差异的文件、原因和验证结果，在两边同时更新脚本中的两个完整提交号并复测。不要用尚未核对的最新提交消除告警。
+- `check` 以 Dev → UAT 显示文件状态。A 表示 UAT 独有，D 表示 Dev 独有，M 表示不同。用 `check --diff` 看所有差异的补丁。每侧最多列出 10 条相关历史，可能包含已移植的提交，需逐条查看。未提交文件只列状态，分别用 `git diff`、`git diff --cached` 检查。
+- 逐文件比较 `apps/clinical/`、`packages/`、`tests/`、`web/e2e/` 的内容和文件模式。排除两处 integration 目录、测试说明、商业化专用浏览器用例与工作台隔离用例。精确范围见 [SCOPE](../../scripts/clinical_sync.py)。门户、集成层、商业化、根依赖清单和锁文件、部署、文档等需另行评审。
+- P3.1 已统一原有 6 个临床文件和 6 个测试文件涉及的共用逻辑。历史起点仅限制可移植的提交和日志范围，不豁免差异。不要通过改动起点或排除临床文件来消除告警。
+- 退出码 0 表示范围内完全一致且工作树无相关改动，1 表示存在差异或未提交改动，2 表示检查条件不满足或同步被拒绝。先核对原因再同步，文件一致后仍须双侧回归。
 
 ## 临床需求与提交
 
@@ -82,7 +87,7 @@ uv run python tests/run_all.py
 npm run test:e2e
 ```
 
-- 脚本仅可在 Dev 写入，通过 `git cherry-pick -x` 保留来源。它检查 UAT 基线之后的单父提交、变动路径和 Dev 文件起点。重复应用、缺失同文件前置变更、跨边界重命名、既有差异文件、范围外文件都需人工处理。不同文件之间的依赖仍需人核对。
+- 脚本仅可在 Dev 写入，通过 `git cherry-pick -x` 保留来源。它检查 UAT 历史起点之后的单父提交、变动路径和 Dev 文件起点。重复应用、缺失同文件前置变更、跨边界重命名、范围外文件都需人工处理。不同文件之间的依赖仍需人核对。
 - 如果脚本提前拒绝，先查 `git status`，不要重置工作树。混合提交或兼容层改动在 Dev 用 `git show "$sha" -- 路径` 对照手工移植业务部分，补齐测试并在提交说明记录源 SHA。若 Git 报告正在移植且出现冲突，核对后用 `git add` 和 `git cherry-pick --continue`，或用 `git cherry-pick --abort` 取消本次移植。已提交的错误移植可用 `git revert` 撤销对应 Dev 提交。
 - Dev 回归通过后独立推送 `git push origin refactor-v2`。记录源 SHA、目标 SHA、测试结论、剩余偏差和负责人。每次临床提交后、两边发版前和最终整合前都运行检查。临床紧急发版可以先行，未同步项保留到 Dev 验证完成。
 

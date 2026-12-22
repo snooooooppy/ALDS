@@ -30,7 +30,6 @@ from alds.infrastructure.logging.setup import configure_logging
 
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 _ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
-_DEV_ORIGINS = {"http://127.0.0.1:5173", "http://localhost:5173"}
 
 
 def _error(code: str, message: str, status_code: int) -> JSONResponse:
@@ -45,7 +44,7 @@ def _mount_web(app: FastAPI) -> None:
     index = web_dist / "index.html"
     if not index.is_file() and not (web_dist / "clinical/index.html").is_file():
         return
-    for prefix in ("", "clinical/", "commercial/"):
+    for prefix in ("", "clinical/"):
         assets = web_dist / prefix / "assets"
         if assets.is_dir():
             static = GZipMiddleware(
@@ -53,31 +52,34 @@ def _mount_web(app: FastAPI) -> None:
             )
             app.mount(f"/{prefix}assets", static)
 
-    @app.get("/{full_path:path}", include_in_schema=False)
-    async def serve_spa(request: Request, full_path: str) -> Response:
-        # Keep old clinical bookmarks valid during the move to subpaths.
-        if full_path in {
-            "master-data",
-            "data-preparation",
-            "order-verification",
-            "simulation-settings",
-            "simulation-results",
-            "validation-export",
-        }:
-            return RedirectResponse(request.url.replace(path=f"/clinical/{full_path}"))
-        if full_path in {"clinical", "commercial"}:
-            return RedirectResponse(request.url.replace(path=f"/{full_path}/"))
-        prefix, _, rest = full_path.partition("/")
-        if prefix in {"clinical", "commercial"}:
-            if rest.split("/", 1)[0] == "api":
-                raise HTTPException(status_code=404, detail="Not Found")
-            entry = web_dist / prefix / "index.html"
-            if full_path == "clinical/favicon.svg":
-                return FileResponse(web_dist / full_path)
-            if entry.is_file():
-                return FileResponse(entry)
-        if full_path in {"", "index.html"} and index.is_file():
+    # Keep old clinical bookmarks valid without matching /api/ routes.
+    async def redirect_bookmark(request: Request) -> Response:
+        return RedirectResponse(request.url.replace(path=f"/clinical{request.url.path}"))
+
+    for bookmark in (
+        "master-data",
+        "data-preparation",
+        "order-verification",
+        "simulation-settings",
+        "simulation-results",
+        "validation-export",
+    ):
+        app.add_api_route(f"/{bookmark}", redirect_bookmark, include_in_schema=False)
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/index.html", include_in_schema=False)
+    async def serve_portal() -> Response:
+        if index.is_file():
             return FileResponse(index)
+        raise HTTPException(status_code=404, detail="Not Found")
+
+    @app.get("/clinical/{rest:path}", include_in_schema=False)
+    async def serve_clinical(rest: str) -> Response:
+        if rest.split("/", 1)[0] == "api":
+            raise HTTPException(status_code=404, detail="Not Found")
+        entry = web_dist / "clinical" / ("favicon.svg" if rest == "favicon.svg" else "index.html")
+        if entry.is_file():
+            return FileResponse(entry)
         raise HTTPException(status_code=404, detail="Not Found")
 
 
@@ -85,7 +87,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app_settings = settings or Settings.from_env()
     server = os.getenv("ALDS_SERVER") == "1"
     public_port = os.getenv("ALDS_PUBLIC_PORT", "8501")
-    public_host = os.getenv("ALDS_PUBLIC_HOST", "alds.local").lower()
+    public_host = os.getenv("ALDS_PUBLIC_HOST", os.getenv("ALDS_SERVER_IP", "alds.local")).lower()
+    dev_origins = {f"http://{host}:{app_settings.vite_port}" for host in _ALLOWED_HOSTS}
     authorities = {f"{host}:{public_port}" for host in (*_ALLOWED_HOSTS, public_host)}
     if server:
         check_server_database(app_settings.paths.database_path)
@@ -100,9 +103,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        yield
-        _app.state.workspaces.close()
-        database.close()
+        try:
+            yield
+        finally:
+            _app.state.workspaces.close()
+            database.close()
 
     production = (
         server or bool(getattr(sys, "frozen", False)) or os.getenv("ALDS_PRODUCTION") == "1"
@@ -153,7 +158,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if not server:
                 allowed.add(f"https://{host_header}")
             if not production and not server:
-                allowed.update(_DEV_ORIGINS)
+                allowed.update(dev_origins)
             if origin and origin not in allowed:
                 return _error("INVALID_ORIGIN", "请求来源不合法", 403)
 

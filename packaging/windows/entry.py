@@ -6,5 +6,5 @@ import multiprocessing
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()
-    from alds.bootstrap.launcher import main
+    from alds_integration.launcher import main
     main()

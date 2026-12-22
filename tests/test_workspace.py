@@ -9,9 +9,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_backend_import_boundaries() -> None:
     for folder, forbidden in (
-        ("apps/clinical/backend/src", {"commercial"}),
-        ("apps/commercial/backend/src", {"alds"}),
-        ("packages/python", {"alds", "commercial"}),
+        ("apps/clinical/backend/src", {"transport_optimizer", "commercial", "alds_integration"}),
+        ("apps/commercial/backend/src", {"alds", "alds_integration"}),
+        ("commercial-logistics/src", {"alds", "alds_packing", "alds_spreadsheet"}),
+        ("packages/python", {"alds", "alds_integration", "commercial", "transport_optimizer"}),
     ):
         for path in (ROOT / folder).rglob("*.py"):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):

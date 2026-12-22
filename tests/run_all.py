@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _run(label: str, command: list[str]) -> None:
     print(f"\n=== {label} ===")
-    subprocess.run(command, cwd=ROOT, check=True)
+    cwd = ROOT / "web" if command[0] == "npm" else ROOT
+    subprocess.run(command, cwd=cwd, check=True)
 
 
 def main() -> int:
@@ -40,6 +41,7 @@ def main() -> int:
                     "format",
                     "--check",
                     "apps",
+                    "infrastructure/integration",
                     "packages/python",
                     "tests",
                     "scripts",
@@ -47,7 +49,17 @@ def main() -> int:
             )
             _run(
                 "ruff check",
-                ["uv", "run", "ruff", "check", "apps", "packages/python", "tests", "scripts"],
+                [
+                    "uv",
+                    "run",
+                    "ruff",
+                    "check",
+                    "apps",
+                    "infrastructure/integration",
+                    "packages/python",
+                    "tests",
+                    "scripts",
+                ],
             )
             _run("mypy", ["uv", "run", "mypy"])
             _run("pytest", ["uv", "run", "pytest"])

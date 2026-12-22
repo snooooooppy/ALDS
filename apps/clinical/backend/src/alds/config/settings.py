@@ -19,13 +19,18 @@ class Settings:
     port: int
     log_level: str
     paths: RuntimePaths
+    vite_port: int = 5173
 
-    @classmethod
-    def from_env(cls) -> Settings:
+    @staticmethod
+    def env_file() -> Path:
         root = config_root()
         frozen = bool(getattr(sys, "frozen", False))
         cwd_env = Path.cwd() / ".env"
-        env_file = root / ".env" if frozen or not cwd_env.is_file() else cwd_env
+        return root / ".env" if frozen or not cwd_env.is_file() else cwd_env
+
+    @classmethod
+    def from_env(cls, *, default_vite_port: int = 5173) -> Settings:
+        env_file = cls.env_file()
         values = dotenv_values(env_file, interpolate=False)
         env_dir = env_file.parent
 
@@ -47,4 +52,5 @@ class Settings:
             port=int(setting("ALDS_PORT", str(DEFAULT_PORT))),
             log_level=setting("ALDS_LOG_LEVEL", "INFO").upper(),
             paths=RuntimePaths.resolve(data_path),
+            vite_port=int(setting("ALDS_VITE_PORT", str(default_vite_port))),
         )

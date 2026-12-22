@@ -1,5 +1,7 @@
 # 测试总览
 
+临床及通用测试由两个分支共用。`tests/integration/` 和 `web/e2e/integration/` 存放各分支的商业化接入与门户测试。`tests/api/docker_check.py` 通过分支各自的网关运行同一套临床验收。详见[并行开发与同步](../docs/migration/clinical-sync.md)。
+
 ## 目录
 
 | 路径 | 内容 |

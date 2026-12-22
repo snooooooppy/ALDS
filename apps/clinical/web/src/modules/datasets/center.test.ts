@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  blank,
   identity,
   dimensionLossWarning,
   issues,
@@ -57,6 +58,18 @@ const data: Tables = {
 };
 
 describe('主数据的业务键和待维护状态', () => {
+  it('内网 HTTP 没有 randomUUID 时仍能新增和复制主数据行', () => {
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    try {
+      const row = blank('zones');
+      expect(row.enabled).toBe('1');
+      expect(row.id).toBeTruthy();
+      expect(blank('zones', row).id).not.toBe(row.id);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('允许不同供应商或温区分别维护相同箱名和尺寸，按三键检查引用', () => {
     const otherSupplier = { ...box, supplier_id: '乙', id: 'b' };
     const otherZone = { ...box, temperature: '15-25℃', id: 'c' };

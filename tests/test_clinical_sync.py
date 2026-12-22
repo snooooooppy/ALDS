@@ -46,7 +46,7 @@ def pair(tmp_path: Path) -> tuple[Path, Path]:
     shutil.copy(Path(__file__).parents[1] / "scripts/clinical_sync.py", dev / "scripts")
     base = commit(dev, {ENTRY: "dev", ".gitignore": "__pycache__/\n"})
     git(dev, "worktree", "add", "-qb", "refactor-commercial", str(uat))
-    version = commit(uat, {ENTRY: "uat"})
+    version = commit(uat, {"infrastructure/integration/uat.py": "uat"})
     runner = (
         "from scripts import clinical_sync as c\n"
         f"c.DEV_BASE = {base!r}\nc.UAT_BASE = {version!r}\n"
@@ -59,7 +59,7 @@ def pair(tmp_path: Path) -> tuple[Path, Path]:
 
 def test_round_trip(pair: tuple[Path, Path]) -> None:
     dev, uat = pair
-    assert "基线" in run(dev, "check")
+    assert "差异 0" in run(dev, "check")
     start = git(dev, "rev-parse", "HEAD")
     source = commit(uat, {CLINICAL: "feature", "tests/api/test_example.py": "test"})
     assert CLINICAL in run(dev, "check", "--diff", code=1)
@@ -73,10 +73,31 @@ def test_round_trip(pair: tuple[Path, Path]) -> None:
     run(dev, "sync", source, "--apply", code=2)
 
 
-def test_known_file_change_requires_review(pair: tuple[Path, Path]) -> None:
+def test_entry_change_is_checked_and_syncable(pair: tuple[Path, Path]) -> None:
     dev, uat = pair
     sha = commit(uat, {ENTRY: "changed"})
     assert "需核对" in run(dev, "check", code=1)
+    run(dev, "sync", sha, "--apply")
+    run(dev, "check")
+
+
+def test_history_anchor_cannot_hide_drift(pair: tuple[Path, Path]) -> None:
+    dev, uat = pair
+    sha = commit(uat, {ENTRY: "different"})
+    runner = dev / "run.py"
+    runner.write_text(
+        runner.read_text().replace("raise SystemExit", f"c.UAT_BASE = {sha!r}\nraise SystemExit")
+    )
+    assert ENTRY in run(dev, "check", code=1)
+
+
+@pytest.mark.parametrize(
+    "path", ["tests/integration/local.py", "web/e2e/integration/portal.spec.ts"]
+)
+def test_integration_is_branch_specific(pair: tuple[Path, Path], path: str) -> None:
+    dev, uat = pair
+    sha = commit(uat, {path: "local"})
+    run(dev, "check")
     run(dev, "sync", sha, "--apply", code=2)
 
 

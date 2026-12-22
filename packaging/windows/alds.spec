@@ -7,7 +7,7 @@ ROOT = Path(SPECPATH).resolve().parents[1]
 
 a = Analysis(
     [str(ROOT / "packaging" / "windows" / "entry.py")],
-    pathex=[str(ROOT / "apps/clinical/backend/src")],
+    pathex=[str(ROOT / "infrastructure/integration"), str(ROOT / "apps/clinical/backend/src")],
     binaries=[],
     datas=[
         (str(ROOT / "web" / "dist"), "web/dist"),

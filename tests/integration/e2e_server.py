@@ -3,9 +3,9 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from alds_integration.launcher import create_app as clinical
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from alds.bootstrap.application import create_app as clinical
 from commercial.application import create_app as commercial
 
 
