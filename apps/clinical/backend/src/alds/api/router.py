@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from alds.api.routes import (
+    batches,
     datasets,
     health,
     orders,
@@ -16,6 +17,7 @@ from alds.api.routes import (
 from alds.config.constants import API_PREFIX
 
 router = APIRouter(prefix=API_PREFIX)
+router.include_router(batches.router, tags=["batches"])
 router.include_router(health.router, tags=["health"])
 router.include_router(session.router, tags=["session"])
 router.include_router(system.router, tags=["system"])

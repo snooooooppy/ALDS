@@ -31,6 +31,7 @@ class DatasetStatus(ApiModel):
 
 
 class DatasetStatusResponse(ApiModel):
+    master_revision: str | None = None
     origins: list[str] = []
     box_count: int = 0
     sap_count: int = 0

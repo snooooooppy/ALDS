@@ -1,4 +1,38 @@
 export interface paths {
+    "/api/v1/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Batches */
+        get: operations["batches_api_v1_batches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/batches/{batch}/revisions/{revision}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Version */
+        get: operations["version_api_v1_batches__batch__revisions__revision__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/datasets": {
         parameters: {
             query?: never;
@@ -203,6 +237,24 @@ export interface paths {
         head?: never;
         /** Edit Row */
         patch: operations["edit_row_api_v1_datasets__kind__rows__index__patch"];
+        trace?: never;
+    };
+    "/api/v1/drafts/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Drafts */
+        get: operations["drafts_api_v1_drafts__kind__get"];
+        /** Save Draft */
+        put: operations["save_draft_api_v1_drafts__kind__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/health": {
@@ -1085,6 +1137,11 @@ export interface components {
             box_count: number;
             /** Datasets */
             datasets: components["schemas"]["DatasetStatus"][];
+            /**
+             * Master Revision
+             * @default null
+             */
+            master_revision: string | null;
             /** Missing */
             missing: components["schemas"]["DatasetKind"][];
             order_summary: components["schemas"]["OrderSummary"];
@@ -1177,6 +1234,22 @@ export interface components {
             draft_id: string;
             /** Expected Revision */
             expected_revision: number;
+        };
+        /** Draft */
+        Draft: {
+            /** Base */
+            base: string;
+            /** Payload */
+            payload: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Preserve
+             * @default false
+             */
+            preserve: boolean;
+            /** Revision */
+            revision: number;
         };
         /** ErrorDetail */
         ErrorDetail: {
@@ -1340,6 +1413,11 @@ export interface components {
         };
         /** OrderImportResult */
         OrderImportResult: {
+            /**
+             * Batch Id
+             * @default null
+             */
+            batch_id: string | null;
             /** Imported */
             imported: number;
             /** Orders */
@@ -2328,6 +2406,62 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    batches_api_v1_batches_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+        };
+    };
+    version_api_v1_batches__batch__revisions__revision__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch: string;
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_datasets_api_v1_datasets_get: {
         parameters: {
             query?: never;
@@ -2747,6 +2881,76 @@ export interface operations {
             };
         };
     };
+    drafts_api_v1_drafts__kind__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "orders" | "master";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_draft_api_v1_drafts__kind__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "orders" | "master";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Draft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_api_v1_health_get: {
         parameters: {
             query?: never;
@@ -3014,7 +3218,9 @@ export interface operations {
     };
     import_orders_api_v1_orders_import_post: {
         parameters: {
-            query?: never;
+            query?: {
+                check_duplicate?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;

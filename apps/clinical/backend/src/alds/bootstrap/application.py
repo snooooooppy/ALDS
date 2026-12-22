@@ -19,6 +19,7 @@ from starlette.responses import Response
 
 from alds import __version__
 from alds.adapters.persistence.accounts import Accounts
+from alds.adapters.persistence.collaboration import Journal, Write, write_context
 from alds.adapters.persistence.db import Database, check_server_database
 from alds.adapters.persistence.repositories import DatasetRepository, PreferencesRepository
 from alds.api.exception_handlers import register_exception_handlers
@@ -30,6 +31,7 @@ from alds.config.constants import API_PREFIX, APP_DISPLAY_NAME
 from alds.config.runtime_paths import resource_root
 from alds.config.settings import Settings
 from alds.infrastructure.logging.setup import configure_logging
+from alds.shared.errors import AppError
 
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 _ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
@@ -123,6 +125,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     accounts.initialize(enabled, database.backup_dir)
     dataset_repository = DatasetRepository(database.session_factory)
     load_initial_master_data(dataset_repository)
+    if enabled:
+        dataset_repository.enable_collaboration(Journal(database))
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -146,6 +150,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = app_settings
     app.state.database = database
+    app.state.journal = dataset_repository.journal
     app.state.accounts = accounts if enabled else None
     app.state.personal = PersonalWorkspaces(dataset_repository)
     app.state.workspaces = Workspaces(dataset_repository)
@@ -193,7 +198,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 return _error("LOGIN_REQUIRED", "请登录临床工作台", 401)
             request.state.user = user
             request.state.csrf = user.csrf
-            request.state.workspaces = app.state.personal.get(user.user_id)
+            batch = request.headers.get("X-ALDS-Batch", "")
+            if path.startswith(f"{API_PREFIX}/session") or path == f"{API_PREFIX}/batches":
+                batch = ""
+            try:
+                request.state.workspaces = await run_in_threadpool(
+                    app.state.personal.get, user.user_id, batch
+                )
+            except AppError as exc:
+                return _error(exc.code, exc.message, exc.status_code)
             request.state.preferences = PreferencesService(
                 PreferencesRepository(database.session_factory, user.user_id)
             )
@@ -230,7 +243,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ) and origin not in allowed:
                 return _error("INVALID_ORIGIN", "请求来源不合法", 403)
 
-        response = await call_next(request)
+        expected = request.headers.get("X-ALDS-Workspace")
+        if request.state.user and expected and expected != request.state.workspace.workspace_id:
+            return _error("WORKSPACE_CHANGED", "工作区已变化，请刷新后重试", 409)
+        context = None
+        if request.state.user and request.state.workspace is request.state.workspaces.original:
+            context = Write(
+                request.state.user.user_id,
+                request.headers.get("X-ALDS-Master"),
+                request.method + " " + path,
+                request.state.workspace.orders.batch,
+                request.headers.get("X-ALDS-Revision"),
+            )
+        marker = write_context.set(context)
+        try:
+            response = await call_next(request)
+        finally:
+            write_context.reset(marker)
         response.headers["X-Request-ID"] = request_id
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")

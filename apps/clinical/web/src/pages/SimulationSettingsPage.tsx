@@ -1,4 +1,5 @@
-import { account } from '@/services/httpClient';
+import { usePrivateDraft } from '@/services/usePrivateDraft';
+import { account, selection } from '@/services/httpClient';
 import { adoptLegacyKey, storageKey } from '@alds/workbench/storage';
 import {
   ArrowRightOutlined,
@@ -80,6 +81,13 @@ export function SimulationSettingsPage() {
   const [attempt, retry] = useState(0);
   const draft = useDraft();
   const { rows, lines, dirty } = draft;
+  const payload = useMemo(() => (dirty ? { rows } : null), [dirty, rows]);
+  const sync = usePrivateDraft(
+    'orders',
+    account.id && selection.batch && source && !data?.sample_mode ? String(source.revision) : '',
+    payload,
+    (restored) => useDraft.setState({ ...projectDraft(restored.rows), dirty: true }),
+  );
   const ticketCount = useMemo(() => new Set(lines.map(orderKey)).size, [lines]);
   const [filters, setFilters] = useState<Filters>({});
   const review = useOrderReview(
@@ -124,6 +132,8 @@ export function SimulationSettingsPage() {
     void Promise.all([getDatasets(), getOrders(), getPreferences()])
       .then(([dataset, orders, prefs]) => {
         if (!active) return;
+        if (account.id && dataset.order_summary.revision !== orders.revision)
+          throw new Error('订单在载入期间已更新，请重新加载');
         useWorkbenchStore.setState({ sample: dataset.sample_mode });
         const key = dataset.workspace_id + ':' + orders.revision;
         if (key !== useDraft.getState().key)
@@ -211,10 +221,12 @@ export function SimulationSettingsPage() {
     try {
       if (dirty) {
         setPhase('正在保存订单…');
+        await sync.flush();
         const saved = await saveOrders(
           rows.map((r) => ({ ...r, qty: Number(r.qty) })),
           source.revision,
         );
+        await sync.clear(String(saved.revision));
         checkLines = accept(saved);
         if (openSizes) {
           if (saved.dimension_items?.length) setSizes(true);
@@ -320,6 +332,7 @@ export function SimulationSettingsPage() {
         </>
       }
     >
+      {sync.panel}
       {source.warnings?.map((w, i) => (
         <div className="notice notice--warn" key={i}>
           {w}
@@ -383,6 +396,7 @@ export function SimulationSettingsPage() {
               undo={
                 undo
                   ? () => {
+                      if (!undo.dirty) void sync.clear();
                       useDraft.setState(undo);
                       setUndo(undefined);
                       setError('');
@@ -436,6 +450,7 @@ export function SimulationSettingsPage() {
             zones={data.temperatures}
             busy={busy}
             update={(next, pasted) => {
+              if (pasted) sync.paste({ rows: next });
               setUndo(pasted ? draft : undefined);
               if (error) setError('');
               useDraft.setState({ ...projectDraft(next, draft), dirty: true });

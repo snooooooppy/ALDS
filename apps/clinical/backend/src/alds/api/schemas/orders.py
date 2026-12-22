@@ -18,6 +18,7 @@ class OrderImportRequest(ApiModel):
 
 
 class OrderImportResult(ApiModel):
+    batch_id: str | None = None
     orders: list[OrderRow]
     imported: int = Field(ge=0)
     warnings: list[str] = Field(default_factory=list)

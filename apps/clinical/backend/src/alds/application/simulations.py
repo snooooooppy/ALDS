@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
+from alds.adapters.persistence.collaboration import write_context
 from alds.adapters.persistence.repositories import DatasetRepository
 from alds.adapters.spreadsheets.workbooks import (
     build_appointment_workbook,
@@ -74,17 +75,26 @@ class SimulationService:
         publication: AbstractContextManager[None] | None = None,
     ) -> SimulationSession:
         generation = self._store.generation
-        if order_rows is None:
+        write = write_context.get() if self._datasets.journal and order_rows is None else None
+        if order_rows is None and not write:
             # New runs use the workspace master. Replays keep their frozen parameters.
             parameters = {**parameters, **self._datasets.calculation_settings()}
-        current_rows, _, _, _, temporary = self._orders.snapshot()
+        current_rows, _, revision, _, temporary = self._orders.snapshot()
         rows = order_rows if order_rows is not None else current_rows
         if not rows:
             raise AppError("ORDERS_EMPTY", "请先导入订单", 409)
 
+        if write:
+            if not write.batch or write.revision != str(revision):
+                raise AppError("ORDERS_CHANGED", "批次或订单版本已变化，请重新核对", 409)
+            if not write.master or self._datasets.revision() != write.master:
+                raise AppError("STALE_DATA", "主数据版本已变化，请重新核对", 409)
+            datasets, temperatures, settings = self._datasets.frozen(write.master)
+            parameters = {**parameters, **settings}
+        else:
+            datasets, temperatures = self._datasets.latest_with_temperatures(list(master.FIELDS))
         origin = str(parameters.get("default_origin_city") or "苏州").strip() or "苏州"
         alpha = str(parameters.get("alpha") or SCH.DEFAULT_ALPHA)
-        datasets, temperatures = self._datasets.latest_with_temperatures(list(master.FIELDS))
         ctx, cfg = build_context(datasets, rows, origin, alpha, temperatures, temporary)
         mode = parameters.get("mode", "enforce_3d")
         rules = parameters.get("rules", {})
@@ -208,6 +218,8 @@ class SimulationService:
             names=names,
         )
         with publication or nullcontext():
+            if write and self._datasets.revision() != write.master:
+                raise AppError("STALE_DATA", "计算期间主数据已变化，请重新核对", 409)
             self._store.add(session, generation)
         return session
 

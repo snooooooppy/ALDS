@@ -48,6 +48,7 @@ def _replace_master(client: TestClient, **tables: list[list[str]]) -> None:
         data[kind] = [dict(zip(FIELDS[kind], row, strict=True)) for row in rows]
     response = client.put(url, json={"revision": state["revision"], "data": data})
     assert response.is_success, response.text
+    client.headers["X-ALDS-Master"] = response.json()["revision"]
 
 
 def _seed_datasets(client: TestClient) -> None:

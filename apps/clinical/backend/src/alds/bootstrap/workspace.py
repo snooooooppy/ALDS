@@ -104,14 +104,20 @@ class PersonalWorkspaces:
 
     def __init__(self, repository: DatasetRepository):
         self._repository = repository
-        self._users: dict[int, Workspaces] = {}
+        self._users: dict[tuple[int, str], Workspaces] = {}
         self._lock = RLock()
 
-    def get(self, user_id: int) -> Workspaces:
+    def get(self, user_id: int, batch: str = "") -> Workspaces:
+        key = (user_id, batch)
         with self._lock:
-            if user_id not in self._users:
-                self._users[user_id] = Workspaces(self._repository, self.master_changed)
-            return self._users[user_id]
+            if key not in self._users:
+                spaces = Workspaces(self._repository, self.master_changed)
+                if batch:
+                    assert self._repository.journal
+                    spaces.original.orders.restore(self._repository.journal, user_id, batch)
+                    spaces.original.expire_master()
+                self._users[key] = spaces
+            return self._users[key]
 
     def master_changed(self) -> None:
         with self._lock:

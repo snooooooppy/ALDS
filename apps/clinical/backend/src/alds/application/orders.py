@@ -1,4 +1,4 @@
-"""当次订单会话（仅进程内存，应用退出即清空）。"""
+"""当次订单会话（正式批次保存订单修订，示例仅在内存）。"""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable
 
 from pydantic import ValidationError
 
+from alds.adapters.persistence.collaboration import Journal
 from alds.adapters.spreadsheets.orders import parse_order_table
 from alds.adapters.spreadsheets.reader import TableReadError, read_table
 from alds.application.master_data import has_dimensions
@@ -25,6 +26,22 @@ class OrderSession:
         self._ticket_count: int | None = 0
         self._lock = threading.RLock()
         self._sizes: dict[str, dict[str, str]] = {}
+
+        self.batch = ""
+        self._owner = 0
+        self._journal: Journal | None = None
+
+    def restore(self, journal: Journal, owner: int, batch: str) -> None:
+        restored = journal.read(owner, batch)
+        self.batch = batch
+        self._journal = journal
+        self._owner = owner
+        self._rows = restored["rows"]
+        self._ticket_count = None
+        self._sizes = restored["sizes"]
+        self.revision = restored["revision"]
+        self.filename = restored["filename"]
+        self.warnings = restored["warnings"]
 
     def import_file(
         self, filename: str, data: bytes, *, warnings: list[str] | None = None
@@ -92,16 +109,24 @@ class OrderSession:
         with self._lock:
             if revision is not None and revision != self.revision:
                 raise AppError("ORDERS_CHANGED", "订单已被替换，请刷新后重新核对", 409)
-            self.revision += 1
-            self.warnings = []
+            sizes = self.temporary_sizes()
             if revision is None:
-                self._sizes.clear()
+                sizes.clear()
             elif self._sizes:
                 # In-place edits retain only unchanged SAP/packaging-unit pairs.
                 units: dict[str, set[str]] = {}
                 for r in materialized:
                     units.setdefault(r["drug_sap"].strip(), set()).add(r["unit"].strip())
-                self._sizes = {k: v for k, v in self._sizes.items() if units.get(k) == {v["unit"]}}
+                sizes = {k: v for k, v in self._sizes.items() if units.get(k) == {v["unit"]}}
+            if self._journal:
+                if revision is None:
+                    raise AppError("ORDERS_CHANGED", "缺少订单修订，请刷新", 409)
+                if materialized == self._rows and sizes == self._sizes:
+                    return self.rows()
+                self._journal.save(self._owner, self.batch, revision, materialized, sizes)
+            self.revision += 1
+            self.warnings = []
+            self._sizes = sizes
             self._rows = materialized
             self._ticket_count = None
             if self._on_change:
@@ -119,6 +144,11 @@ class OrderSession:
     def retire_completed_sizes(self, products: Iterable[dict[str, str]]) -> None:
         """A later gap in master data must never reactivate an old batch value."""
         with self._lock:
+            if self._journal and self._sizes:
+                state = self._journal.read(self._owner, self.batch)
+                self._sizes = state["sizes"]
+                self.revision = state["revision"]
+                return
             for product in products:
                 sap = product["sap_code"]
                 if sap in self._sizes and has_dimensions(product):
@@ -129,6 +159,8 @@ class OrderSession:
         revision: int,
         sap: str,
         resolve: Callable[[list[dict[str, str]], dict[str, str] | None], dict[str, str] | None],
+        *,
+        published: bool = False,
     ) -> None:
         with self._lock:
             if revision != self.revision:
@@ -137,10 +169,14 @@ class OrderSession:
             updated = resolve(self.rows(), previous)
             if updated == previous:
                 return
+            sizes = self.temporary_sizes()
             if updated is None:
-                self._sizes.pop(sap, None)
+                sizes.pop(sap, None)
             else:
-                self._sizes[sap] = updated
+                sizes[sap] = updated
+            if self._journal and not published:
+                self._journal.save(self._owner, self.batch, revision, self.rows(), sizes)
+            self._sizes = sizes
             self.revision += 1
             if self._on_change:
                 self._on_change()

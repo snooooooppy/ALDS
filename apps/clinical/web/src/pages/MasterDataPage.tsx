@@ -1,3 +1,5 @@
+import { account } from '@/services/httpClient';
+import { usePrivateDraft } from '@/services/usePrivateDraft';
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { Form } from 'antd';
 import { CalculationForm } from '@/modules/datasets/CalculationForm';
@@ -56,11 +58,15 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
   const [form] = Form.useForm<SettingsDraft>();
   const initial = useMemo(() => settingsDraft(base.settings), [base.settings]);
   const [settingsDirty, setSettingsDirty] = useState(false);
+  const [editedSettings, setEditedSettings] = useState<SettingsDraft>();
   function changed() {
+    setEditedSettings(form.getFieldsValue(true));
     setSettingsDirty(JSON.stringify(form.getFieldsValue(true)) !== JSON.stringify(initial));
     setFailure('');
   }
   function revert() {
+    void sync.clear();
+    setEditedSettings(undefined);
     setData(base.data);
     form.resetFields();
     setSettingsDirty(false);
@@ -100,6 +106,36 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
     }
   const tableCount = dirty.size + [...original.keys()].filter((id) => !present.has(id)).length;
   const count = tableCount + Number(settingsDirty);
+  const draftPayload = useMemo(
+    () =>
+      count
+        ? {
+            data,
+            settings: settingsDirty ? editedSettings : undefined,
+            imports: kinds.flatMap((k) =>
+              data[k].filter((r) => imported.current.has(r)).map((r) => r.id),
+            ),
+          }
+        : null,
+    [data, count, settingsDirty, editedSettings],
+  );
+  const sync = usePrivateDraft(
+    'master',
+    account.id && account.maintain && !base.sample ? base.revision : '',
+    draftPayload,
+    (restored) => {
+      const ids = new Set(restored.imports);
+      imported.current = new WeakSet(
+        kinds.flatMap((k) => restored.data[k].filter((r) => ids.has(r.id))),
+      );
+      setData(restored.data);
+      if (restored.settings) {
+        form.setFieldsValue(restored.settings);
+        setEditedSettings(restored.settings);
+        setSettingsDirty(true);
+      }
+    },
+  );
   const unsaved = !!count || !!batch;
   useBlocker(
     ({ currentLocation, nextLocation }) =>
@@ -109,7 +145,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
         !window.confirm(
           currentLocation.pathname === nextLocation.pathname
             ? '还有未保存的修改。切换后会保留本页草稿，继续吗？'
-            : '还有未保存的修改，离开将丢弃草稿。确认离开？',
+            : '还有未正式保存的修改，确认离开？',
         )),
   );
   useEffect(() => {
@@ -220,6 +256,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
         const warning = dimensionLossWarning(base.data.pv, data.pv);
         if (warning && !window.confirm(warning + '确定覆盖并保存吗？')) return;
       }
+      await sync.flush();
       const result = await snapshot(
         base,
         tableCount ? data : undefined,
@@ -227,6 +264,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
         imported.current,
       );
       setSettingsDirty(false);
+      await sync.clear(result.revision);
       setData(result.data);
       saved(result);
       setRemoved(undefined);
@@ -357,6 +395,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
           </button>
         </div>
       )}
+      {sync.panel}
       {failure && <div role="alert">{failure}</div>}
       <section className="mc-card">
         <nav aria-label="基础主数据">

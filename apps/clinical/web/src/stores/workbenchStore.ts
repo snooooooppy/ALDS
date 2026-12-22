@@ -1,4 +1,4 @@
-import { account } from '@/services/httpClient';
+import { account, selection } from '@/services/httpClient';
 import { adoptLegacyKey, storageKey } from '@alds/workbench/storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
@@ -16,7 +16,10 @@ type WorkbenchState = {
   reset: () => void;
 };
 
-const sessionKey = storageKey('clinical', 'workbench' + (account.id ? '.' + account.id : ''));
+const sessionKey = storageKey(
+  'clinical',
+  'workbench' + (account.id ? '.' + account.id + '.' + selection.batch : ''),
+);
 
 export const useWorkbenchStore = create<WorkbenchState>()(
   persist(

@@ -609,3 +609,14 @@ button.dispatch-next {
     transform: none;
   }
 }
+
+.batch-select {
+  max-width: min(40vw, 320px);
+  padding: 5px 8px;
+  border: 1px solid #b9cedb;
+  border-radius: 6px;
+  background: white;
+  color: #194562;
+  font: inherit;
+  font-size: 13px;
+}
