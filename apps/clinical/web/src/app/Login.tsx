@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { API_PREFIX, sessionChanged } from '@/services/httpClient';
 
 export function Login() {
+  const secure = window.location.protocol === 'https:';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function submit(values: { username: string; password: string; remember?: boolean }) {
@@ -45,9 +46,18 @@ export function Login() {
           >
             <Input.Password autoComplete="current-password" maxLength={256} />
           </Form.Item>
-          <Form.Item name="remember" valuePropName="checked">
-            <Checkbox>在个人设备上保持登录 7 天</Checkbox>
-          </Form.Item>
+          {secure ? (
+            <Form.Item name="remember" valuePropName="checked">
+              <Checkbox>在个人设备上保持登录 7 天</Checkbox>
+            </Form.Item>
+          ) : (
+            <Alert
+              type="warning"
+              showIcon
+              title="内网 HTTP 测试 · 1 小时后重新登录"
+              description="连接未加密。仅用专用测试口令和模拟数据，请勿使用公司密码。"
+            />
+          )}
           {error && <Alert type="error" role="alert" title={error} />}
           <Button type="primary" block loading={busy} htmlType="submit">
             登录

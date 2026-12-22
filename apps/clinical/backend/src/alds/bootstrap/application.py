@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import secrets
 import sys
@@ -17,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 
 from alds import __version__
-from alds.adapters.persistence.accounts import SESSION_COOKIE, Accounts
+from alds.adapters.persistence.accounts import Accounts
 from alds.adapters.persistence.db import Database, check_server_database
 from alds.adapters.persistence.repositories import DatasetRepository, PreferencesRepository
 from alds.api.exception_handlers import register_exception_handlers
@@ -95,13 +96,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if public_scheme not in {"http", "https"}:
         raise ValueError("ALDS_PUBLIC_SCHEME 必须为 http 或 https")
     authorities = {f"{public_host}:{public_port}"}
-    if public_scheme == "http":
-        authorities.update(f"{host}:{public_port}" for host in _ALLOWED_HOSTS)
     login_mode = os.getenv("ALDS_REQUIRE_LOGIN", "0")
-    if login_mode not in {"0", "1"} or (
-        login_mode == "1" and (not server or public_scheme != "https")
+    enabled = login_mode != "0"
+    if enabled and (
+        not server or {"1": "https", "http-test": "http"}.get(login_mode) != public_scheme
     ):
-        raise ValueError("ALDS_REQUIRE_LOGIN=1 仅允许在 HTTPS 服务器模式启用")
+        raise ValueError("个人账号须使用 HTTPS，受控内网 HTTP 测试须显式设置 http-test")
+    if login_mode == "http-test":
+        address = ipaddress.IPv4Address(public_host)
+        if not any(
+            address in ipaddress.IPv4Network(net)
+            for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8")
+        ):
+            raise ValueError("HTTP 测试账号仅允许内网 IPv4 或回环地址")
+    if public_scheme == "http" and not enabled:
+        authorities.update(f"{host}:{public_port}" for host in _ALLOWED_HOSTS)
     if server:
         check_server_database(app_settings.paths.database_path)
     app_settings.paths.ensure()
@@ -110,8 +119,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     database = Database(app_settings.paths.database_path, app_settings.paths.backup_dir)
     database.initialize()
 
-    accounts = Accounts(database.path)
-    accounts.initialize(login_mode == "1", database.backup_dir)
+    accounts = Accounts(database.path, secure=public_scheme == "https")
+    accounts.initialize(enabled, database.backup_dir)
     dataset_repository = DatasetRepository(database.session_factory)
     load_initial_master_data(dataset_repository)
 
@@ -137,7 +146,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = app_settings
     app.state.database = database
-    app.state.accounts = accounts if login_mode == "1" else None
+    app.state.accounts = accounts if enabled else None
     app.state.personal = PersonalWorkspaces(dataset_repository)
     app.state.workspaces = Workspaces(dataset_repository)
     app.state.session_token = secrets.token_urlsafe(32)
@@ -178,7 +187,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             and not login
         ):
             user = await run_in_threadpool(
-                accounts.resolve, request.cookies.get(SESSION_COOKIE, "")
+                accounts.resolve, request.cookies.get(accounts.cookie, "")
             )
             if user is None:
                 return _error("LOGIN_REQUIRED", "请登录临床工作台", 401)
@@ -192,7 +201,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if login:
             if (
                 not app.state.accounts
-                or request.headers.get("origin") != f"https://{public_host}:{public_port}"
+                or request.headers.get("origin") != f"{public_scheme}://{public_host}:{public_port}"
             ):
                 return _error("INVALID_ORIGIN", "登录入口未启用或来源不合法", 403)
         elif path.startswith(API_PREFIX) and (

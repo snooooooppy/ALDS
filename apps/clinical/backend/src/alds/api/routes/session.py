@@ -5,7 +5,6 @@ from urllib.parse import quote
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field, SecretStr
 
-from alds.adapters.persistence.accounts import SESSION_COOKIE
 from alds.api.schemas.common import SessionResponse
 from alds.shared.errors import AppError
 
@@ -33,15 +32,17 @@ def login(request: Request, body: Login) -> Response:
     accounts = request.app.state.accounts
     if not accounts:
         raise AppError("LOGIN_DISABLED", "未启用登录", 403)
-    lifetime = 7 * 86400 if body.remember else 8 * 3600
+    if body.remember and not accounts.secure:
+        raise AppError("REMEMBER_DISABLED", "HTTP 测试模式禁止保持登录", 400)
+    lifetime = (7 * 86400 if body.remember else 8 * 3600) if accounts.secure else 3600
     token = accounts.login(body.username, body.password.get_secret_value(), lifetime)
-    accounts.logout(request.cookies.get(SESSION_COOKIE, ""))
+    accounts.logout(request.cookies.get(accounts.cookie, ""))
     response = Response(status_code=204)
     response.set_cookie(
-        SESSION_COOKIE,
+        accounts.cookie,
         token,
         path="/clinical/",
-        secure=True,
+        secure=accounts.secure,
         httponly=True,
         samesite="strict",
         max_age=lifetime if body.remember else None,
@@ -51,10 +52,12 @@ def login(request: Request, body: Login) -> Response:
 
 @router.post("/session/logout", status_code=204)
 def logout(request: Request) -> Response:
-    if request.app.state.accounts:
-        request.app.state.accounts.logout(request.cookies.get(SESSION_COOKIE, ""))
+    accounts = request.app.state.accounts
+    if not accounts:
+        return Response(status_code=204)
+    accounts.logout(request.cookies.get(accounts.cookie, ""))
     response = Response(status_code=204)
     response.delete_cookie(
-        SESSION_COOKIE, path="/clinical/", secure=True, httponly=True, samesite="strict"
+        accounts.cookie, path="/clinical/", secure=accounts.secure, httponly=True, samesite="strict"
     )
     return response
