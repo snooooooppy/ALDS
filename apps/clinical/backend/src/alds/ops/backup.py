@@ -38,8 +38,14 @@ def restore_database(backup: Path, target: Path) -> Path:
     if not backup.exists():
         raise FileNotFoundError(f"备份不存在：{backup}")
     target.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(backup) as src, sqlite3.connect(target) as dst:
+    with closing(sqlite3.connect(backup)) as src, closing(sqlite3.connect(target)) as dst:
         src.backup(dst)
+        # Restoring an older snapshot must not revive a revoked login.
+        if dst.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='clinical_session'"
+        ).fetchone():
+            with dst:
+                dst.execute("DELETE FROM clinical_session")
     return target
 
 

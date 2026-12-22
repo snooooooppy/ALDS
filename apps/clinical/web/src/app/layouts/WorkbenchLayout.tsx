@@ -1,3 +1,4 @@
+import { account, request, API_PREFIX, sessionChanged } from '@/services/httpClient';
 import { WorkbenchFrame } from '@alds/workbench/layout';
 import './landing.css';
 import './decision.css';
@@ -100,17 +101,37 @@ export function WorkbenchLayout() {
           >
             <summary>
               <span>调度员：</span>
-              {import.meta.env.VITE_OPERATOR || '测试001'}
+              {account.name || import.meta.env.VITE_OPERATOR || '测试001'}
             </summary>
             <div className="operator-menu">
-              <NavLink
-                to="/master-data"
-                onClick={() => {
-                  if (operator.current) operator.current.open = false;
-                }}
-              >
-                主数据维护
-              </NavLink>
+              {(account.maintain || sample) && (
+                <NavLink
+                  to="/master-data"
+                  onClick={() => {
+                    if (operator.current) operator.current.open = false;
+                  }}
+                >
+                  主数据维护
+                </NavLink>
+              )}
+              {account.id && (
+                <button
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      await request(API_PREFIX + '/session/logout', { method: 'POST' });
+                      await useWorkbenchStore.persist.clearStorage();
+                      sessionChanged();
+                    } catch {
+                      setBusy(false);
+                      showToast('退出失败，请重试', 'error');
+                    }
+                  }}
+                >
+                  退出登录
+                </button>
+              )}
               {import.meta.env.VITE_ALDS_SERVER !== '1' && (
                 <button
                   disabled={busy}

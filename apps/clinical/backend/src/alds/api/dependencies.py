@@ -21,7 +21,7 @@ def get_dataset_service(request: Request) -> DatasetService:
 
 
 def get_preferences_service(request: Request) -> PreferencesService:
-    return cast(PreferencesService, request.app.state.preferences_service)
+    return cast(PreferencesService, request.state.preferences)
 
 
 def get_order_session(request: Request) -> OrderSession:
@@ -30,3 +30,14 @@ def get_order_session(request: Request) -> OrderSession:
 
 def get_simulation_service(request: Request) -> SimulationService:
     return cast(SimulationService, request.state.workspace.simulations)
+
+
+def require_maintenance(request: Request) -> None:
+    user = request.state.user
+    if user and not user.maintain and request.state.workspace is request.state.workspaces.original:
+        raise AppError("MAINTENANCE_REQUIRED", "需要主数据维护权限", 403)
+
+
+def get_maintenance_service(request: Request) -> DatasetService:
+    require_maintenance(request)
+    return get_dataset_service(request)

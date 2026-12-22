@@ -10,19 +10,21 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 
 from alds import __version__
+from alds.adapters.persistence.accounts import SESSION_COOKIE, Accounts
 from alds.adapters.persistence.db import Database, check_server_database
 from alds.adapters.persistence.repositories import DatasetRepository, PreferencesRepository
 from alds.api.exception_handlers import register_exception_handlers
 from alds.api.router import router as api_router
 from alds.application.initial_data import load_initial_master_data
 from alds.application.preferences import PreferencesService
-from alds.bootstrap.workspace import Workspaces
+from alds.bootstrap.workspace import PersonalWorkspaces, Workspaces
 from alds.config.constants import API_PREFIX, APP_DISPLAY_NAME
 from alds.config.runtime_paths import resource_root
 from alds.config.settings import Settings
@@ -95,6 +97,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     authorities = {f"{public_host}:{public_port}"}
     if public_scheme == "http":
         authorities.update(f"{host}:{public_port}" for host in _ALLOWED_HOSTS)
+    login_mode = os.getenv("ALDS_REQUIRE_LOGIN", "0")
+    if login_mode not in {"0", "1"} or (
+        login_mode == "1" and (not server or public_scheme != "https")
+    ):
+        raise ValueError("ALDS_REQUIRE_LOGIN=1 仅允许在 HTTPS 服务器模式启用")
     if server:
         check_server_database(app_settings.paths.database_path)
     app_settings.paths.ensure()
@@ -103,6 +110,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     database = Database(app_settings.paths.database_path, app_settings.paths.backup_dir)
     database.initialize()
 
+    accounts = Accounts(database.path)
+    accounts.initialize(login_mode == "1", database.backup_dir)
     dataset_repository = DatasetRepository(database.session_factory)
     load_initial_master_data(dataset_repository)
 
@@ -111,6 +120,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            _app.state.personal.close()
             _app.state.workspaces.close()
             database.close()
 
@@ -127,6 +137,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = app_settings
     app.state.database = database
+    app.state.accounts = accounts if login_mode == "1" else None
+    app.state.personal = PersonalWorkspaces(dataset_repository)
     app.state.workspaces = Workspaces(dataset_repository)
     app.state.session_token = secrets.token_urlsafe(32)
     app.state.preferences_service = PreferencesService(
@@ -138,7 +150,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
-        request.state.workspace = request.app.state.workspaces.current
+        request.state.user = None
+        request.state.workspaces = app.state.workspaces
+        request.state.preferences = app.state.preferences_service
+        request.state.csrf = app.state.session_token
         host_header = request.headers.get("host", "")
         host = host_header.split(":", 1)[0].lower()
         if server:
@@ -154,17 +169,56 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
         request.state.request_id = request_id
 
-        if request.method not in _SAFE_METHODS and request.url.path.startswith(API_PREFIX):
+        path = request.url.path
+        login = path == f"{API_PREFIX}/session/login" and request.method == "POST"
+        if (
+            app.state.accounts
+            and path.startswith(API_PREFIX)
+            and path.rstrip("/") != f"{API_PREFIX}/health"
+            and not login
+        ):
+            user = await run_in_threadpool(
+                accounts.resolve, request.cookies.get(SESSION_COOKIE, "")
+            )
+            if user is None:
+                return _error("LOGIN_REQUIRED", "请登录临床工作台", 401)
+            request.state.user = user
+            request.state.csrf = user.csrf
+            request.state.workspaces = app.state.personal.get(user.user_id)
+            request.state.preferences = PreferencesService(
+                PreferencesRepository(database.session_factory, user.user_id)
+            )
+        request.state.workspace = request.state.workspaces.current
+        if login:
+            if (
+                not app.state.accounts
+                or request.headers.get("origin") != f"https://{public_host}:{public_port}"
+            ):
+                return _error("INVALID_ORIGIN", "登录入口未启用或来源不合法", 403)
+        elif path.startswith(API_PREFIX) and (
+            request.method not in _SAFE_METHODS
+            or (request.state.user and "X-ALDS-Token" in request.headers)
+        ):
             token = request.headers.get("X-ALDS-Token", "")
-            if not token or not secrets.compare_digest(token, app.state.session_token):
-                return _error("INVALID_SESSION_TOKEN", "会话令牌无效", 403)
+            if (
+                not token.isascii()
+                or not token
+                or not secrets.compare_digest(token, request.state.csrf)
+            ):
+                return _error(
+                    "SESSION_CHANGED" if app.state.accounts else "INVALID_SESSION_TOKEN",
+                    "登录会话已变化，请刷新",
+                    403,
+                )
             origin = request.headers.get("origin")
             allowed = {f"{public_scheme}://{host_header}"}
             if not server:
                 allowed.add(f"https://{host_header}")
             if not production and not server:
                 allowed.update(dev_origins)
-            if origin and origin not in allowed:
+            if (
+                origin or request.state.user and request.method not in _SAFE_METHODS
+            ) and origin not in allowed:
                 return _error("INVALID_ORIGIN", "请求来源不合法", 403)
 
         response = await call_next(request)

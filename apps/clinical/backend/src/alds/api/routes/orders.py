@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, Request, UploadFile
 from fastapi.responses import StreamingResponse
 
 from alds.adapters.spreadsheets.templates import build_template
-from alds.api.dependencies import get_dataset_service, get_order_session
+from alds.api.dependencies import get_dataset_service, get_order_session, require_maintenance
 from alds.api.schemas.orders import (
     DimensionItem,
     DimensionUpdate,
@@ -49,15 +49,15 @@ def order_template(service: DatasetService = Depends(get_dataset_service)) -> St
 
 @router.post("/orders/sample", response_model=OrderImportResult)
 def load_sample_orders(request: Request) -> OrderImportResult:
-    rows = request.app.state.workspaces.switch(True)
+    rows = request.state.workspaces.switch(True)
     return OrderImportResult(orders=_to_models(rows), imported=len(rows), warnings=[])
 
 
 @router.delete("/orders/sample", response_model=OrderListResponse)
 def exit_sample(request: Request) -> OrderListResponse:
-    request.app.state.workspaces.switch(False)
+    request.state.workspaces.switch(False)
     return list_orders(
-        request.app.state.workspaces.original.orders, request.app.state.workspaces.original.datasets
+        request.state.workspaces.original.orders, request.state.workspaces.original.datasets
     )
 
 
@@ -107,6 +107,8 @@ def set_dimensions(
     service: DatasetService = Depends(get_dataset_service),
     session: OrderSession = Depends(get_order_session),
 ) -> OrderListResponse:
+    if payload.action == "publish":
+        require_maintenance(request)
     update_dimensions(
         session,
         service.repository,
@@ -117,6 +119,12 @@ def set_dimensions(
         dimensions=payload.dimensions.model_dump() if payload.dimensions else None,
         name=payload.name,
         temperature=payload.temperature,
-        sample=request.state.workspace is not request.app.state.workspaces.original,
+        sample=request.state.workspace is not request.state.workspaces.original,
     )
+    if (
+        payload.action == "publish"
+        and request.state.user
+        and request.state.workspace is request.state.workspaces.original
+    ):
+        request.app.state.personal.master_changed()
     return list_orders(session, service)

@@ -10,7 +10,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 from alds.adapters.spreadsheets.templates import build_template
-from alds.api.dependencies import get_dataset_service, get_order_session
+from alds.api.dependencies import get_dataset_service, get_maintenance_service, get_order_session
 from alds.api.schemas.datasets import (
     DatasetKind,
     DatasetPreview,
@@ -43,7 +43,7 @@ def list_datasets(
         order_summary=orders.summary(),
         workspace_id=request.state.workspace.workspace_id,
         temperatures=overview.temperatures,
-        sample_mode=request.state.workspace is not request.app.state.workspaces.original,
+        sample_mode=request.state.workspace is not request.state.workspaces.original,
         datasets=[
             DatasetStatus(
                 kind=status.kind,
@@ -123,7 +123,7 @@ def validate(
 @router.post("/datasets/{kind}/import", response_model=ImportResult)
 def import_dataset(
     kind: DatasetKind,
-    service: DatasetService = Depends(get_dataset_service),
+    service: DatasetService = Depends(get_maintenance_service),
     files: list[UploadFile] = File(...),
 ) -> ImportResult:
     payloads = [(upload.filename or "upload", upload.file.read()) for upload in files]
@@ -157,7 +157,7 @@ def preview_dataset(
 @router.delete("/datasets/{kind}", status_code=204)
 def clear_dataset(
     kind: DatasetKind,
-    service: DatasetService = Depends(get_dataset_service),
+    service: DatasetService = Depends(get_maintenance_service),
 ) -> Response:
     service.clear(kind)
     return Response(status_code=204)
@@ -183,7 +183,7 @@ def edit_row(
     before: list[str],
     values: list[str],
     expected_version: int | None = Body(default=None, ge=1),
-    service: DatasetService = Depends(get_dataset_service),
+    service: DatasetService = Depends(get_maintenance_service),
 ) -> None:
     service.edit(kind, index, before, values, expected_version)
 
@@ -209,7 +209,7 @@ def update_temperatures(
     before: list[str],
     values: list[str],
     orders: OrderSession = Depends(get_order_session),
-    service: DatasetService = Depends(get_dataset_service),
+    service: DatasetService = Depends(get_maintenance_service),
 ) -> list[str]:
     return service.replace_temperatures(before, values, orders.rows())
 
@@ -219,7 +219,7 @@ def add_row(
     kind: DatasetKind,
     values: list[str],
     expected_version: int = Body(ge=0),
-    service: DatasetService = Depends(get_dataset_service),
+    service: DatasetService = Depends(get_maintenance_service),
 ) -> None:
     service.edit(kind, None, [], values, expected_version)
 
@@ -230,7 +230,7 @@ def delete_row(
     index: int,
     before: list[str],
     expected_version: int = Body(ge=1),
-    service: DatasetService = Depends(get_dataset_service),
+    service: DatasetService = Depends(get_maintenance_service),
 ) -> None:
     service.edit(kind, index, before, None, expected_version)
 
@@ -246,7 +246,7 @@ def master_center(
         box_options=options,
         data=data,
         workspace=request.state.workspace.workspace_id,
-        sample=request.state.workspace is not request.app.state.workspaces.original,
+        sample=request.state.workspace is not request.state.workspaces.original,
     )
 
 
@@ -254,7 +254,7 @@ def master_center(
 def master_logs(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
-    service: DatasetService = Depends(get_dataset_service),
+    service: DatasetService = Depends(get_maintenance_service),
 ) -> dict[str, object]:
     return service.repository.change_log(limit, offset)
 
@@ -267,7 +267,7 @@ def save_center(
     imported_keys: dict[str, list[str]] | None = Body(None),
     settings: CalculationSettings | None = Body(None),
     orders: OrderSession = Depends(get_order_session),
-    service: DatasetService = Depends(get_dataset_service),
+    service: DatasetService = Depends(get_maintenance_service),
 ) -> dict[str, object]:
     if (
         settings
@@ -281,7 +281,7 @@ def save_center(
         revision,
         data,
         orders.rows(),
-        request.state.workspace is not request.app.state.workspaces.original,
+        request.state.workspace is not request.state.workspaces.original,
         settings.model_dump(mode="json", exclude={"strategy"}) if settings else None,
         imported_keys,
     ):

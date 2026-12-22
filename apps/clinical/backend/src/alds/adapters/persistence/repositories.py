@@ -393,14 +393,13 @@ class DatasetRepository:
 
 
 class PreferencesRepository:
-    KEY = "preferences"
-
-    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+    def __init__(self, session_factory: sessionmaker[Session], user_id: int | None = None) -> None:
+        self.key = "preferences" if user_id is None else f"preferences.{user_id}"
         self._session_factory = session_factory
 
     def get(self) -> dict[str, Any]:
         with self._session_factory() as session:
-            record = session.get(Preference, self.KEY)
+            record = session.get(Preference, self.key)
         if record is None:
             return {}
         data = json.loads(record.value)
@@ -409,8 +408,8 @@ class PreferencesRepository:
     def save(self, payload: Mapping[str, Any]) -> None:
         value = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         with self._session_factory() as session, session.begin():
-            record = session.get(Preference, self.KEY)
+            record = session.get(Preference, self.key)
             if record is None:
-                session.add(Preference(key=self.KEY, value=value))
+                session.add(Preference(key=self.key, value=value))
             else:
                 record.value = value

@@ -19,6 +19,34 @@ const SAFE_METHODS = new Set<string>(['GET', 'HEAD', 'OPTIONS']);
 
 let sessionToken: string | null = null;
 
+export const account = { id: '', name: '', maintain: true };
+const channel =
+  import.meta.env.VITE_ALDS_SERVER === '1' && typeof BroadcastChannel !== 'undefined'
+    ? new BroadcastChannel('alds-clinical-session')
+    : null;
+if (channel) channel.onmessage = () => window.location.reload();
+
+export function sessionChanged() {
+  channel?.postMessage('changed');
+  window.location.reload();
+}
+
+export async function openSession() {
+  const response = await fetch(API_PREFIX + '/session', {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+  });
+  if (response.status === 401) return false;
+  if (!response.ok) throw new Error('会话初始化失败');
+  const data = await response.json();
+  if (typeof data.token !== 'string' || !data.token) throw new Error('会话令牌无效');
+  sessionToken = data.token;
+  account.id = response.headers.get('X-ALDS-User-ID') || '';
+  account.name = decodeURIComponent(response.headers.get('X-ALDS-Username') || '');
+  account.maintain = response.headers.get('X-ALDS-Maintain') !== '0';
+  return true;
+}
+
 async function fetchSessionToken(signal: AbortSignal): Promise<string> {
   if (sessionToken !== null) {
     return sessionToken;
@@ -78,7 +106,11 @@ async function execute<T>(
   }
 
   try {
-    const token = SAFE_METHODS.has(method) ? null : await fetchSessionToken(controller.signal);
+    const token = SAFE_METHODS.has(method)
+      ? account.id
+        ? sessionToken
+        : null
+      : await fetchSessionToken(controller.signal);
     const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
     const response = await fetch(path, {
       method,
@@ -96,7 +128,10 @@ async function execute<T>(
 
     if (!response.ok) {
       const payload = await readErrorPayload(response);
+      if (account.id && (response.status === 401 || payload?.code === 'SESSION_CHANGED'))
+        window.location.reload();
       if (
+        !account.id &&
         payload &&
         payload.code === 'INVALID_SESSION_TOKEN' &&
         allowTokenRetry &&

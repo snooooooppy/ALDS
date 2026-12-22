@@ -1,14 +1,60 @@
-"""本机会话令牌：只用于阻止跨站伪造的写请求。"""
+"""临床登录与会话绑定的写入令牌。"""
 
-from __future__ import annotations
+from urllib.parse import quote
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
+from pydantic import BaseModel, Field, SecretStr
 
+from alds.adapters.persistence.accounts import SESSION_COOKIE
 from alds.api.schemas.common import SessionResponse
+from alds.shared.errors import AppError
 
 router = APIRouter()
 
 
+class Login(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: SecretStr = Field(min_length=1, max_length=256)
+    remember: bool = False
+
+
 @router.get("/session", response_model=SessionResponse)
-def get_session(request: Request) -> SessionResponse:
-    return SessionResponse(token=str(request.app.state.session_token))
+def get_session(request: Request, response: Response) -> SessionResponse:
+    user = request.state.user
+    if user:
+        response.headers["X-ALDS-Username"] = quote(user.username, safe="")
+        response.headers["X-ALDS-User-ID"] = str(user.user_id)
+        response.headers["X-ALDS-Maintain"] = "1" if user.maintain else "0"
+    return SessionResponse(token=request.state.csrf)
+
+
+@router.post("/session/login", status_code=204)
+def login(request: Request, body: Login) -> Response:
+    accounts = request.app.state.accounts
+    if not accounts:
+        raise AppError("LOGIN_DISABLED", "未启用登录", 403)
+    lifetime = 7 * 86400 if body.remember else 8 * 3600
+    token = accounts.login(body.username, body.password.get_secret_value(), lifetime)
+    accounts.logout(request.cookies.get(SESSION_COOKIE, ""))
+    response = Response(status_code=204)
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        path="/clinical/",
+        secure=True,
+        httponly=True,
+        samesite="strict",
+        max_age=lifetime if body.remember else None,
+    )
+    return response
+
+
+@router.post("/session/logout", status_code=204)
+def logout(request: Request) -> Response:
+    if request.app.state.accounts:
+        request.app.state.accounts.logout(request.cookies.get(SESSION_COOKIE, ""))
+    response = Response(status_code=204)
+    response.delete_cookie(
+        SESSION_COOKIE, path="/clinical/", secure=True, httponly=True, samesite="strict"
+    )
+    return response
