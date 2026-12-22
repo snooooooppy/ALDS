@@ -239,6 +239,10 @@ class PackingJobs:
             elif require_existing:
                 raise AppError("NOT_FOUND", "预览已释放，请重新计算", 404)
 
+    def busy(self) -> bool:
+        with self.lock:
+            return any(job["status"] == "RUNNING" for job in self.jobs.values())
+
     def close(self) -> None:
         with self.lock:
             self.closed = True

@@ -1,8 +1,10 @@
 """将订单、主数据和模拟结果作为一个整体切换，示例库只存在于内存。"""
 
-from collections.abc import Callable
+from collections import Counter, OrderedDict
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from threading import RLock
-from uuid import uuid4
+from uuid import uuid4, uuid5
 
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import sessionmaker
@@ -16,6 +18,7 @@ from alds.application.orders import OrderSession
 from alds.application.packing_jobs import PackingJobs
 from alds.application.samples import load_sample_datasets, sample_orders
 from alds.application.simulations import SimulationService, SimulationStore
+from alds.shared.errors import AppError
 
 
 class Workspace:
@@ -27,7 +30,7 @@ class Workspace:
     ):
         self.workspace_id = uuid4().hex
         self.engine = engine
-        store = SimulationStore()
+        store = SimulationStore(limit=4 if notify else 20)
         catalog = DatasetCatalog()
         self.orders = OrderSession(store.expire_all)
 
@@ -104,20 +107,53 @@ class PersonalWorkspaces:
 
     def __init__(self, repository: DatasetRepository):
         self._repository = repository
-        self._users: dict[tuple[int, str], Workspaces] = {}
+        self._users: OrderedDict[tuple[int, str], Workspaces] = OrderedDict()
+        self._leases: Counter[tuple[int, str]] = Counter()
+        self._namespace = uuid4()
+        self._limit = 16
         self._lock = RLock()
 
-    def get(self, user_id: int, batch: str = "") -> Workspaces:
+    @contextmanager
+    def lease(self, user_id: int, batch: str = "") -> Iterator[Workspaces]:
         key = (user_id, batch)
         with self._lock:
             if key not in self._users:
+                while len(self._users) >= self._limit:
+                    idle = [
+                        k
+                        for k, v in self._users.items()
+                        if not self._leases[k] and not v.current.simulations.jobs.busy()
+                    ]
+                    if not idle:
+                        raise AppError("WORKSPACE_BUSY", "工作区繁忙，请稍后重试", 503)
+                    # Prefer recoverable plans over ephemeral sample workspaces.
+                    victim = next(
+                        (k for k in idle if self._users[k].current is self._users[k].original),
+                        idle[0],
+                    )
+                    self._users.pop(victim).close()
                 spaces = Workspaces(self._repository, self.master_changed)
-                if batch:
-                    assert self._repository.journal
-                    spaces.original.orders.restore(self._repository.journal, user_id, batch)
-                    spaces.original.expire_master()
+                try:
+                    # A cache miss must not invalidate a tab's real workspace token.
+                    spaces.original.workspace_id = uuid5(self._namespace, f"{user_id}/{batch}").hex
+                    if batch:
+                        assert self._repository.journal
+                        spaces.original.orders.restore(self._repository.journal, user_id, batch)
+                        spaces.original.expire_master()
+                except Exception:
+                    spaces.close()
+                    raise
                 self._users[key] = spaces
-            return self._users[key]
+            self._users.move_to_end(key)
+            self._leases[key] += 1
+            current = self._users[key]
+        try:
+            yield current
+        finally:
+            with self._lock:
+                self._leases[key] -= 1
+                if not self._leases[key]:
+                    del self._leases[key]
 
     def master_changed(self) -> None:
         with self._lock:
