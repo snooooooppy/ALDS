@@ -1,5 +1,7 @@
 # ALDS · 物流智能决策工作台
 
+[并行开发、临床差异检查与独立发版](docs/migration/clinical-sync.md) · 在仓库根目录运行 `python3 scripts/clinical_sync.py check`。
+
 [统一首页](http://127.0.0.1:8501/)提供两个入口。[临床工作台](http://127.0.0.1:8501/clinical/)支持订单导入、温区装箱、多供应商比价、人工调整、校验和导出。[商业化工作台](http://127.0.0.1:8501/commercial/)支持[主数据、订单复核和发运批次](docs/migration/p5-commercial.md)。可直接点击[载入示例](docs/migration/p6-trucks.md#一键载入示例)体验四种场景。确认批次后可[生成冷链车方案](docs/migration/p6-trucks.md)，查看逐车费用和实际装车图，也可[整批比较冷链车与独立零担温控箱](docs/migration/p7-comparison.md)。通过[调度与仓库复核](docs/migration/p8-delivery.md)保存方案版本并分承运商导出。[3D 装车示例](docs/migration/p4-packing.md)仍可独立使用。
 
 [商业化首轮验收](docs/acceptance/commercial-uat-01.md)的汇总箱数修复已发布至 [8501 商业化工作台](http://127.0.0.1:8501/commercial/)。演练请使用「载入示例」。
