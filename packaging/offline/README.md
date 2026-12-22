@@ -75,14 +75,17 @@ IP 和端口可以保留。新包支持 `https://服务器IP:8501`。由公司 C
 
 ### 临床个人账号试验（仅限独立测试卷）
 
-HTTPS 默认仍是共享模式。启用账号前先停写、导出结果并独立备份，确保新包及配置完整。以下命令仅适用于支持登录的新包。首位账号获得管理和主数据维护权限并接收旧偏好，口令交互输入，至少 12 个字符。商业化账号不变。
+HTTP 和 HTTPS 默认均为共享模式。在原部署目录运行 `sudo bash /新包目录/baseline.sh /旧包路径/旧包.tar.gz` 可只读核对包摘要、实际镜像 ID、端口、挂载目标、协议和资源。未指定旧包时跳过包摘要。核对输出仅限内部保管。
+
+暂时没有证书时，限受控私网 IPv4、模拟数据和专用测试口令。HTTP 口令、会话和业务内容均可能被截获或篡改。请勿复用公司口令。单次登录最多 1 小时，不支持保持登录。启用账号前先停写、导出结果并独立备份，确保新包及配置完整。以下命令仅适用于支持登录的新包。首位账号获得管理和主数据维护权限并接收旧偏好，口令交互输入，至少 12 个字符。商业化账号不变。
 
 ```bash
-sudo bash deploy.sh "$SERVER_IP" https 1
+# 首次启用选择一种协议。有证书时将下一行改为 sudo bash deploy.sh "$SERVER_IP" https 1
+sudo bash deploy.sh "$SERVER_IP" http http-test
 sudo docker compose exec clinical python -m alds.ops.accounts create operator01
 ```
 
-仅服务器控制台可运行账号维护命令。将 `create operator01` 换成 `reset operator01`、`disable operator01`、`enable operator01` 或 `revoke operator01` 分别重置口令、停用、启用或撤销全部登录。`roles operator01 --admin --maintain` 整体设置权限，省略的权限会移除。普通登录最长 8 小时，个人设备可选 7 天。升级保留 .env 的 `ALDS_REQUIRE_LOGIN=1`。回退旧版必须恢复启用账号前的配套备份，禁止让旧版直接接管账号库。订单和结果仍在内存中，不开放多人灰度。
+仅服务器控制台可运行账号维护命令。将 `create operator01` 换成 `reset operator01`、`disable operator01`、`enable operator01` 或 `revoke operator01` 分别重置口令、停用、启用或撤销全部登录。`roles operator01 --admin --maintain` 整体设置权限，省略的权限会移除。HTTPS 登录最长 8 小时，个人设备可选 7 天。重复部署保留 .env 的登录模式。由 HTTP 试验升至 HTTPS 时使用 `sudo bash deploy.sh "$SERVER_IP" https 1`，原会话全部失效，须在控制台逐一执行 `sudo docker compose exec clinical python -m alds.ops.accounts reset operator01` 并改用新口令。禁止降级。回退旧版必须恢复启用账号前的配套备份，禁止让旧版直接接管账号库。订单和结果仍在内存中，不开放多人灰度。
 
 ## 4. 办公电脑访问
 
@@ -113,6 +116,6 @@ sudo docker compose exec -T clinical python -c 'from alds.ops.backup import main
 sudo docker compose cp clinical:/var/lib/alds/backups ./clinical-backups
 ```
 
-停机用 `sudo docker compose down`，勿加 -v。重新启动用 `sudo docker compose up -d --no-build --pull never --wait`。回滚时先备份并停止新版本，再回旧目录加载上一版兼容镜像及配置，必要时恢复配套数据库备份。旧版镜像标签 `offline-ip-v1` 与本次标签分开。回滚后按旧版自检脚本复核访问，再验证临床导出和商业化登录。
+停机用 `sudo docker compose down`，勿加 -v。重新启动用 `sudo docker compose up -d --no-build --pull never --wait`。回滚时先备份并停止新版本，再回旧目录加载上一版兼容镜像及配置，必要时恢复配套数据库备份。多个版本可能复用同一标签，务必核对包摘要和运行镜像 ID。回滚后按旧版自检脚本复核访问，再验证临床导出和商业化登录。
 
 商业化沿用 Streamlit 和文件配置。包内不含业务订单、报价及完整优化主数据。请在 input_tables/ 补齐旧项目要求的 detailer_config.yaml 等路线、车型及箱型资料，保证容器 UID 10001 可读。

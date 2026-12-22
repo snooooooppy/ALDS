@@ -21,13 +21,23 @@ scheme=${scheme:-http}
 login=${3:-}
 if [[ -z $login && -f .env ]]; then login=$(sed -n 's/^ALDS_REQUIRE_LOGIN=//p' .env); fi
 login=${login:-0}
-if [[ $login != 0 && ( $login != 1 || $scheme != https ) ]]; then
-    echo "登录开关只接受 0 或 1，启用时必须使用 https"
-    exit 1
-fi
-if [[ $login == 0 && -f .env ]] && grep -qx 'ALDS_REQUIRE_LOGIN=1' .env; then
-    echo '已启用个人账号，禁止退回共享模式'
-    exit 1
+case "$scheme/$login" in
+    https/1|https/0|http/0) ;;
+    http/http-test)
+        if [[ ! $ip =~ ^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.) ]]; then
+            echo 'HTTP 测试只允许私网 IPv4'; exit 1
+        fi
+        echo 'HTTP 连接未加密，仅可使用专用测试口令和模拟数据'
+        ;;
+    *) echo '个人账号请使用 https 1 或受控内网 http http-test'; exit 1 ;;
+esac
+if [[ -f .env ]]; then
+    if [[ $login == 0 ]] && grep -Eq '^ALDS_REQUIRE_LOGIN=(1|http-test)$' .env; then
+        echo '已启用个人账号，禁止退回共享模式'; exit 1
+    fi
+    if [[ $scheme == http ]] && grep -qx 'ALDS_PUBLIC_SCHEME=https' .env; then
+        echo '禁止将 HTTPS 部署降级到 HTTP'; exit 1
+    fi
 fi
 case "$scheme" in
     https)

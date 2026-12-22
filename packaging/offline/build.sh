@@ -10,7 +10,7 @@ out=$tmp/alds-offline
 archive=alds-office-ubuntu24.04-amd64.tar.gz
 tag=offline-uat-p1
 mkdir -p "$out/docker-debs" "$tmp/commercial/app"
-cp "$src"/{README.md,compose.yaml,deploy.sh,install-docker.sh,check.sh} "$out/"
+cp "$src"/{README.md,compose.yaml,deploy.sh,baseline.sh,install-docker.sh,check.sh} "$out/"
 # Only the explicitly requested test accounts may enter this internal archive.
 install -m 600 "${ALDS_TEST_USERS_FILE:-commercial-logistics/user_config.json}" "$out/test-users.json"
 uv run --no-sync python - "$out/test-users.json" <<'PYTHON'
@@ -45,7 +45,7 @@ for app in clinical commercial; do
     docker build --platform linux/amd64 -f "$src/Python.Dockerfile" -t "alds-$app:$tag" "$tmp/$app"
 done
 docker image save -o "$out/images.tar" alds-{gateway,commercial,clinical}:"$tag"
-(cd "$out" && shasum -a 256 images.tar test-users.json docker-debs.sha256 install-docker.sh deploy.sh check.sh compose.yaml README.md > SHA256SUMS)
+(cd "$out" && shasum -a 256 images.tar test-users.json docker-debs.sha256 install-docker.sh deploy.sh baseline.sh check.sh compose.yaml README.md > SHA256SUMS)
 umask 077
 COPYFILE_DISABLE=1 tar -C "$tmp" -czf "$tmp/$archive" alds-offline
 (cd "$tmp" && shasum -a 256 "$archive" > "$archive.sha256")
