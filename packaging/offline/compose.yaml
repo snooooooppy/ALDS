@@ -43,7 +43,22 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
+  calculator:
+    <<: *app
+    image: alds-clinical:offline-uat-p1
+    init: true
+    cpus: 2.0
+    depends_on:
+      clinical:
+        condition: service_healthy
+    environment:
+      ALDS_REQUIRE_LOGIN: "${ALDS_REQUIRE_LOGIN:-0}"
+      ALDS_DATA_DIR: /var/lib/alds
+    command: ["python", "-m", "alds.ops.calculator"]
+    volumes:
+      - clinical-data:/var/lib/alds
   commercial:
+    cpus: 2.0
     <<: *app
     image: alds-commercial:offline-uat-p1
     command: ["python", "-m", "streamlit", "run", "src/transport_optimizer/web_app.py", "--global.developmentMode=false", "--server.address=0.0.0.0", "--server.port=8501", "--server.baseUrlPath=commercial", "--server.headless=true", "--browser.gatherUsageStats=false"]

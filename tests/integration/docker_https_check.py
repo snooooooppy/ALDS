@@ -2,12 +2,13 @@
 
 import ssl
 import subprocess
+import time
 from pathlib import Path
 
 import httpx
 
 from tests.api import test_full_flow
-from tests.api.test_simulations import _order_csv, _order_row
+from tests.api.test_simulations import _order_csv, _order_row, _seed_datasets
 from tests.integration.gateway import running_gateway
 
 
@@ -79,6 +80,7 @@ def test_http_trial_gateway() -> None:
         client.headers["X-ALDS-Token"] = (
             client.get("/api/v1/session").raise_for_status().json()["token"]
         )
+        _seed_datasets(client)
         data = _order_csv([_order_row("P501", "01", "10")])
         imported = (
             client.post("/api/v1/orders/import", files={"file": ("a.csv", data, "text/csv")})
@@ -88,6 +90,26 @@ def test_http_trial_gateway() -> None:
         client.headers["X-ALDS-Batch"] = imported["batch_id"]
         assert client.get("/api/v1/orders").json()["rows"][0]["plan_id"] == "P501"
         assert client.get("/api/v1/batches").json()[0]["id"] == imported["batch_id"]
+        overview = client.get("/api/v1/datasets").raise_for_status().json()
+        response = client.post(
+            "/api/v1/calculation-jobs",
+            headers={
+                "X-ALDS-Master": overview["master_revision"],
+                "X-ALDS-Revision": "1",
+                "Idempotency-Key": "docker-http",
+            },
+            json={"parameters": {"suppliers": ["S1", "S2"]}},
+        )
+        assert response.status_code == 202, response.text
+        jid = response.json()["id"]
+        for _ in range(90):
+            job = client.get("/api/v1/calculation-jobs/" + jid).raise_for_status().json()
+            if job["status"] not in ("queued", "running"):
+                break
+            time.sleep(1)
+        assert job["status"] == "succeeded", job
+        result = client.get("/api/v1/simulations/" + jid).raise_for_status().json()
+        assert result["orders"] and not result["expired"]
         del client.headers["X-ALDS-Batch"]
         test_full_flow.test_full_execution_flow(client)
         client.post("/api/v1/session/logout").raise_for_status()

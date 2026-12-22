@@ -63,7 +63,7 @@ read -rp '请输入服务器内网 IPv4 地址: ' SERVER_IP
 sudo bash deploy.sh "$SERVER_IP"
 ```
 
-脚本验证 IP 已分配给本机，写入部署目录的 .env 并加载镜像。启动三个服务前会检查临床网页资源及已有数据库的完整性、结构版本和主数据标记。检查失败时请核对挂载和备份，保留原卷并暂停升级。首次部署自动复制测试账号到 config/user_config.json。重复执行 sudo bash deploy.sh 沿用已保存的 IP 和账号。变更地址时重新指定 IP。修改账号文件后，运行 sudo docker compose up -d --no-build --pull never --force-recreate commercial。
+脚本验证 IP 已分配给本机，写入部署目录的 .env 并加载镜像。启动四个服务前会检查临床网页资源及已有数据库的完整性、结构版本和主数据标记。检查失败时请核对挂载和备份，保留原卷并暂停升级。首次部署自动复制测试账号到 config/user_config.json。重复执行 sudo bash deploy.sh 沿用已保存的 IP 和账号。变更地址时重新指定 IP。修改账号文件后，运行 sudo docker compose up -d --no-build --pull never --force-recreate commercial。
 
 ### 使用内网 IP 证书
 
@@ -87,7 +87,13 @@ sudo docker compose exec clinical python -m alds.ops.accounts create operator01
 
 仅服务器控制台可运行账号维护命令。将 `create operator01` 换成 `reset operator01`、`disable operator01`、`enable operator01` 或 `revoke operator01` 分别重置口令、停用、启用或撤销全部登录。`roles operator01 --admin --maintain` 整体设置权限，省略的权限会移除。HTTPS 登录最长 8 小时，个人设备可选 7 天。重复部署保留 .env 的登录模式。由 HTTP 试验升至 HTTPS 时使用 `sudo bash deploy.sh "$SERVER_IP" https 1`，原会话全部失效，须在控制台逐一执行 `sudo docker compose exec clinical python -m alds.ops.accounts reset operator01` 并改用新口令。禁止降级。回退旧版必须恢复启用账号前的配套备份，禁止让旧版直接接管账号库。
 
-个人账号首次启用协作表前，系统在备份目录的 `before-collaboration` 下备份。回退到仅有账号的版本须恢复该升级前备份。回退会丢失升级后的变更，先另存当前库。正式工作区的订单批次、临时尺寸和已同步草稿可跨重启恢复，数据库与备份均包含业务数据，须限制访问。共享模式和示例订单仍在内存中。所有模式的测算结果与调整仍会随重启丢失，重启前请导出，不开放多人灰度。
+个人账号首次启用协作表前，系统在备份目录的 `before-collaboration` 下备份。回退到仅有账号的版本须恢复该升级前备份。回退会丢失升级后的变更，先另存当前库。正式工作区的订单批次、临时尺寸和已同步草稿可跨重启恢复，数据库与备份均包含业务数据，须限制访问。共享模式和示例订单仍在内存中。个人账号正式测算可恢复原始推荐，人工调整和报表重启前仍须导出，不开放多人灰度。
+
+### 独立测算执行器
+
+`calculator` 复用临床镜像和数据卷，不开放端口。个人登录模式自动处理队列，共享模式待机。源码调试时需在 API 初始化完成后，以相同的 `ALDS_DATA_DIR` 和 `ALDS_REQUIRE_LOGIN` 运行 `uv run --frozen python -m alds.ops.calculator`（Linux 或 macOS）。用 `sudo docker compose ps clinical calculator` 核对两项服务。若任务一直排队，检查执行器状态和挂载，避免重复提交。
+
+单独重启 API 不取消测算。正常重启执行器保留排队任务，正在执行的任务中断后由本人恢复。异常退出由重新启动的执行器在心跳超过 30 秒后识别。回退到 P2 先停执行器和 API，使用 `before-calculations` 中的配套备份。整库恢复后重新登录，逐项核对中断任务再恢复。
 
 ## 4. 办公电脑访问
 

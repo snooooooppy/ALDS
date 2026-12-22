@@ -34,7 +34,13 @@
 
 ## 测算与装箱
 
-`POST /simulations` 创建测算。`parameters.suppliers` 指定本次竞价池，至少勾选一家。以下请求只让两家参与推荐，全库供应商仍可参与基准核价。
+个人账号正式工作区使用 `POST /calculation-jobs`，携带批次、版本和 `Idempotency-Key`（1–128 个字母、数字、点、下划线或短横线）。202 返回任务和相对查询地址。同账号同键重发返回原任务，换参返回 409。相同输入的活跃任务复用，完成后用新键重新计算。每人最多 5 项，全局 50 项，超限返回 429。
+
+- `GET /calculation-jobs` 返回本人最多 50 项，优先显示活跃和中断任务。可用 `batch` 筛选。每 3 秒查询，排队位置从 1 开始，时间为 Unix 秒。
+- `GET /calculation-jobs/{id}` 查询单项。`POST /calculation-jobs/{id}/cancel` 取消排队或执行中的任务。`POST /calculation-jobs/{id}/resume` 按原输入恢复中断任务。查看和操作他人任务均返回 404。
+- `succeeded` 后带任务所属批次请求 `GET /simulations/{id}`。输入已变化时 `stale=true`，结果标为过期。排队前检查请求结构和版本，求解阶段的业务错误通过任务 `failed` 和 `message` 返回。
+
+本机、共享模式和示例继续使用 `POST /simulations` 同步创建测算。`parameters.suppliers` 指定本次竞价池，至少勾选一家。以下请求只让两家参与推荐，全库供应商仍可参与基准核价。
 
 ```json
 {
@@ -46,7 +52,7 @@
 ```
 
 - `GET /simulations/{sid}` 读取结果。`parameters` 返回生效参数。`settings.strategy` 和 `parameters.strategy` 仅支持 `cost`。单箱与多箱一起按运费比较。三维约束和求解参数见[三维装箱](../packing3d.md)。
-- 测算独立复核订单。资料缺失或同票收货地址、到货时间冲突等问题按整票列入 `pending_orders`，不计入本次 `cost_summary.total`。全部待维护时返回 `422 ORDER_LINES_EXCLUDED`。
+- 测算独立复核订单。资料缺失或同票收货地址、到货时间冲突等问题按整票列入 `pending_orders`，不计入本次 `cost_summary.total`。同步测算全部待维护时返回 `422 ORDER_LINES_EXCLUDED`。
 - `orders[].proposals[]` 只包含池内供应商。各家可以使用不同的箱型组合。先按已通过校验的整票 `total_amount` 选最低价，每票全部温区由同一家承运。再固定所选箱单核价，若发现池内更便宜且可执行的同箱单报价，自动推荐同步更新承运商、金额和布局。池外供应商只能参与基准比较。
 - `orders[].selected_supplier_id`、`current_amount` 表示当前执行供应商和金额。`selection_source` 为 `recommended_auto` 或 `manual`。`rows[].temporary_dimensions` 记录本批次临时采用的三个尺寸，使用主数据时为空。
 - `proposals[].segments[]` 按运输温区分段，使用 `unit_id` 定位。`max_box_count` 为本票该温区所有订单行的件数之和，每箱至少一件。自动和人工都使用该上限。单温区超过 50,000 件时停止求解。`box_count` 是该段总箱数，混用多种箱型时从 `box_parts[]` 读取各自的 `box_id`、`count` 和 `unit_price`。
