@@ -198,7 +198,7 @@ class Accounts:
                 "AND enabled AND NOT reset_required",
                 (name,),
             ).fetchone()
-            if not _VERIFY.acquire(blocking=False):
+            if not _VERIFY.acquire(timeout=2):
                 raise AppError("LOGIN_BUSY", "请稍后重试", 429)
             try:
                 derived = _derive(password, row[1] if row else bytes(16))

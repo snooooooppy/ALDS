@@ -263,3 +263,20 @@ def test_preview_capacity_is_shared_and_released(monkeypatch):
         release.set()
         for worker in workers:
             worker.close()
+
+
+def test_five_simultaneous_logins(tmp_path):
+    app = create_app(_settings(tmp_path))
+    with ExitStack() as stack:
+        clients = [stack.enter_context(TestClient(app, base_url=BASE)) for _ in range(5)]
+        for i in range(5):
+            app.state.accounts.manage("create", f"operator{i}", PASSWORD)
+        gate = Barrier(5)
+
+        def sign_in(index):
+            gate.wait(timeout=10)
+            login(clients[index], f"operator{index}")
+            return clients[index].headers["X-ALDS-Token"]
+
+        with ThreadPoolExecutor(5) as pool:
+            assert len(set(pool.map(sign_in, range(5)))) == 5
