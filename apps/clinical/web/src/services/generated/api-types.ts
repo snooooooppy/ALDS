@@ -1531,6 +1531,11 @@ export interface components {
             confirmed: boolean;
             /** Created */
             created: number;
+            /**
+             * Draft Count
+             * @default 0
+             */
+            draft_count: number;
             /** Engine */
             engine: string;
             /** Finished */
@@ -2768,6 +2773,8 @@ export interface operations {
         parameters: {
             query?: {
                 batch?: string | null;
+                ended?: boolean;
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -3507,7 +3514,9 @@ export interface operations {
     };
     change_plan_api_v1_governance_plans__sid___action__post: {
         parameters: {
-            query?: never;
+            query?: {
+                discard_stale_drafts?: boolean;
+            };
             header?: never;
             path: {
                 sid: string;

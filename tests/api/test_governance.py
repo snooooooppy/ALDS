@@ -234,3 +234,51 @@ def test_cleanup_only_after_valid_backup(workspace, tmp_path):
     assert a.get(URL + "/" + sid).status_code == 404
     daily(paths, later)
     assert not log.exists()
+
+
+def test_end_stale_draft_keeps_saved_adjustment(workspace):
+    from urllib.parse import quote
+
+    app, a, _ = workspace
+    path = run(app, a, "stale")
+    sid = path.split("/")[-1]
+    end = G + "/plans/" + sid + "/end"
+    order = path + "/orders/" + quote(a.get(path).json()["orders"][0]["order_id"], safe="")
+    saved = (
+        a.patch(order, json={"expected_revision": 0, "supplier_id": "S2"})
+        .raise_for_status()
+        .json()["order"]
+    )
+    a.post(
+        order + "/preview", json={"expected_revision": 1, "supplier_id": "S1"}
+    ).raise_for_status()
+    assert a.post(end + "?discard_stale_drafts=true").status_code == 409
+    master = a.get(API + "/master").json()
+    a.put(
+        API + "/master",
+        json={"revision": master["revision"], "settings": {**master["settings"], "alpha": "0.70"}},
+    ).raise_for_status()
+    assert a.post(end).status_code == 409
+    assert a.get(URL + "/" + sid).json()["draft_count"] == 1
+    a.post(end + "?discard_stale_drafts=true").raise_for_status()
+    a.post(G + "/plans/" + sid + "/reopen").raise_for_status()
+    assert a.get(path).raise_for_status().json()["orders"][0] == saved
+
+
+def test_ended_pagination(workspace):
+    app, a, _ = workspace
+    sid = run(app, a, "oldest").split("/")[-1]
+    a.post(G + "/plans/" + sid + "/end").raise_for_status()
+    with app.state.calculations.connect(True) as db:
+        db.executemany(
+            """INSERT INTO calculation_job
+            (id,owner,batch,revision,master,engine,params,digest,status,created)
+        SELECT ?,owner,batch,revision,master,engine,params,digest,status,created
+        FROM calculation_job WHERE id=?""",
+            [(f"recent{i}", sid) for i in range(51)],
+        )
+    assert len(a.get(URL).json()) == 50
+    assert [j["id"] for j in a.get(URL + "?ended=true&offset=50").json()] == ["recent0", sid]
+    assert a.get(URL + "?offset=-1").status_code == 422
+    a.post(G + "/plans/" + sid + "/reopen").raise_for_status()
+    assert len(a.get(URL + "?ended=true&offset=50").json()) == 1

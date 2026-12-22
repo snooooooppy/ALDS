@@ -11,7 +11,7 @@ from time import time
 
 from sqlalchemy import text
 
-from alds.adapters.persistence.calculations import Calculations
+from alds.adapters.persistence.calculations import STALE, Calculations
 from alds.adapters.persistence.collaboration import Row
 from alds.ops.backup import backup_database
 from alds.shared.errors import AppError
@@ -104,10 +104,15 @@ class Governance(Calculations):
                 replicated=bool(last and last[1]) if admin else None,
             )
 
-    def change_plan(self, owner: int, sid: str, action: str) -> None:
+    def change_plan(
+        self, owner: int, sid: str, action: str, *, discard_stale_drafts: bool = False
+    ) -> None:
         with self.connect(True) as db:
             record = db.execute(
-                """SELECT status FROM calculation_job WHERE id=? AND owner=?""", (sid, owner)
+                f"""SELECT j.status,{STALE} FROM calculation_job j
+                JOIN order_batch b ON b.id=j.batch
+                WHERE j.id=? AND j.owner=?""",
+                (sid, owner),
             ).fetchone()
             if not record:
                 raise AppError("JOB_NOT_FOUND", "测算任务不存在", 404)
@@ -120,7 +125,18 @@ class Governance(Calculations):
                 if db.execute(
                     "SELECT 1 FROM ticket_change WHERE sid=? AND draft IS NOT NULL", (sid,)
                 ).fetchone():
-                    raise AppError("UNSAVED_ORDER", "请先保存或撤销调整草稿", 409)
+                    if not (record[1] and discard_stale_drafts):
+                        raise AppError(
+                            "UNSAVED_ORDER", "请先保存或撤销调整草稿，过期方案请刷新后确认放弃", 409
+                        )
+                    # Stale inputs forbid all ticket edits. Restore the saved snapshot
+                    # atomically with ending, leaving saved timestamps and revisions intact.
+                    db.execute(
+                        """UPDATE ticket_change SET draft=NULL,
+                        payload=json_object('work',json_extract(payload,'$.prior'),'prior',NULL)
+                        WHERE sid=? AND draft IS NOT NULL""",
+                        (sid,),
+                    )
                 db.execute("UPDATE shipment_plan SET ended=unixepoch() WHERE sid=?", (sid,))
                 db.execute("UPDATE calculation_job SET status='ended' WHERE id=?", (sid,))
             elif action == "reopen" and state == "ended":

@@ -1365,6 +1365,11 @@
             "title": "Created",
             "type": "number"
           },
+          "draft_count": {
+            "default": 0,
+            "title": "Draft Count",
+            "type": "integer"
+          },
           "engine": {
             "title": "Engine",
             "type": "string"
@@ -4223,6 +4228,28 @@
               ],
               "title": "Batch"
             }
+          },
+          {
+            "in": "query",
+            "name": "ended",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Ended",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -5290,6 +5317,16 @@
               ],
               "title": "Action",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "discard_stale_drafts",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Discard Stale Drafts",
+              "type": "boolean"
             }
           }
         ],

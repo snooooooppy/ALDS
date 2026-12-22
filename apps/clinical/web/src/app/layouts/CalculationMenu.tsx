@@ -45,6 +45,14 @@ export function CalculationMenu() {
     refetchInterval: 3000,
     retry: false,
   });
+  const [offset, setOffset] = useState<number | null>(null);
+  const history = useQuery({
+    queryKey: [...jobsKey, 'ended', account.id, offset],
+    queryFn: () => request<Job[]>(jobsUrl + '?ended=true&offset=' + offset),
+    enabled: open && offset !== null,
+  });
+  const pageSize = 20;
+  const visible = offset === null ? data : (history.data ?? []).slice(0, pageSize);
   const cache = useQueryClient();
   const governance = API_PREFIX + '/governance';
   const { data: health } = useQuery({
@@ -99,22 +107,36 @@ export function CalculationMenu() {
       } else {
         if (action === 'purge' && !window.confirm('永久清除此记录及其方案，无法撤销。继续？'))
           return;
-        if (
-          action === 'end' &&
-          !window.confirm('结束后将按保留期自动清除，清除前可重新打开。继续？')
-        )
-          return;
+        const discard = action === 'end' && job.stale && job.draft_count > 0;
+        if (action === 'end') {
+          const warning = discard
+            ? '输入已更新，将永久放弃 ' + job.draft_count + ' 票未保存的调整，保留已保存版本。'
+            : '';
+          if (!window.confirm(warning + '结束后将按保留期自动清除，清除前可重新打开。继续？'))
+            return;
+        }
         const lifecycle = ['end', 'reopen', 'purge'].includes(action);
-        await request((lifecycle ? governance + '/plans' : jobsUrl) + '/' + job.id + '/' + action, {
-          method: 'POST',
-        });
+        await request(
+          (lifecycle ? governance + '/plans' : jobsUrl) +
+            '/' +
+            job.id +
+            '/' +
+            action +
+            (discard ? '?discard_stale_drafts=true' : ''),
+          {
+            method: 'POST',
+          },
+        );
         if (lifecycle) {
           if (action === 'end' && useWorkbenchStore.getState().simulationId === job.id)
             useWorkbenchStore.setState({ simulationId: null, shipmentDraft: undefined });
+          if (offset !== null && visible.length === 1) setOffset(Math.max(0, offset - pageSize));
+          void cache.invalidateQueries({ queryKey: [...jobsKey, 'ended'] });
           void cache.invalidateQueries({ queryKey: ['saved-plans'] });
           void cache.invalidateQueries({ queryKey: ['governance'] });
         }
         await refetch();
+        if (action === 'reopen' && offset !== null) await act(job, 'open');
       }
     } catch (error) {
       showToast(error instanceof Error ? error.message : '操作失败', 'error');
@@ -169,8 +191,40 @@ export function CalculationMenu() {
               ))}
             </div>
           )}
-          {isError ? '暂时无法查询，正在重试' : !data.length ? '暂无测算记录' : null}
-          {data.map((job) => (
+          <div>
+            <Button size="small" onClick={() => setOffset(offset === null ? 0 : null)}>
+              {offset === null ? '查看已结束方案' : '返回最近测算'}
+            </Button>
+            {offset !== null && (
+              <>
+                <Button
+                  type="link"
+                  size="small"
+                  disabled={!offset}
+                  onClick={() => setOffset(offset - pageSize)}
+                >
+                  上一页
+                </Button>
+                第 {offset / pageSize + 1} 页
+                <Button
+                  type="link"
+                  size="small"
+                  disabled={(history.data?.length ?? 0) <= pageSize}
+                  onClick={() => setOffset(offset + pageSize)}
+                >
+                  下一页
+                </Button>
+              </>
+            )}
+          </div>
+          {(offset === null ? isError : history.isError)
+            ? '暂时无法查询'
+            : offset !== null && history.isPending
+              ? '加载中'
+              : !visible.length
+                ? '暂无测算记录'
+                : null}
+          {visible.map((job) => (
             <div key={job.id} style={{ padding: '10px 0', borderTop: '1px solid #e2e8f0' }}>
               <strong>
                 {job.number} · 第 {job.revision} 版

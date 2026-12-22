@@ -79,9 +79,18 @@ class SimulationService:
         return encode(output)
 
     def reopen(self, queue: Calculations, owner: int, batch: str, sid: str) -> None:
+        status = queue.get(owner, sid)
+        if status["status"] != "succeeded":
+            raise AppError("PLAN_CLOSED", "方案已结束或已过保留期", 409)
         try:
             session = self._store.get(sid)
         except AppError:
+            session = None
+        if session and status["stale"] and session.pending and not status["draft_count"]:
+            # A stale plan can reopen after its drafts were explicitly discarded.
+            self._store.detach(sid)
+            session = None
+        if session is None:
             job = queue.result(owner, batch, sid)
             session = self._create_session(json.loads(job["params"]), frozen=(job, queue))
             assert self.plans
@@ -104,11 +113,8 @@ class SimulationService:
                 session.committed = True
                 session.committed_at = report["committed_at"]
                 session.shipment_ids = report["order_ids"]
-            session.expired = bool(queue.get(owner, sid)["stale"])
+            session.expired = bool(status["stale"])
             session = self._store.attach(session)
-        status = queue.get(owner, sid)
-        if status["status"] != "succeeded":
-            raise AppError("PLAN_CLOSED", "方案已结束或已过保留期", 409)
         if not session.expired and status["stale"]:
             session.expired = True
 

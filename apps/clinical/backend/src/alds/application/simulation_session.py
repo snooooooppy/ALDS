@@ -155,6 +155,10 @@ class SimulationStore:
             raise AppError("SIMULATION_NOT_FOUND", "模拟会话不存在或已过期", 404)
         return session
 
+    def detach(self, simulation_id: str) -> None:
+        with self._lock:
+            self._items.pop(simulation_id, None)
+
     def expire_all(self) -> None:
         with self._lock:
             self.generation += 1

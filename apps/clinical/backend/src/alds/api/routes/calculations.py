@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Header, Request, Response
+from fastapi import APIRouter, Header, Query, Request, Response
 from pydantic import BaseModel
 
 from alds.adapters.persistence.calculations import Calculations
@@ -28,6 +28,7 @@ class Job(BaseModel):
     started: float | None
     finished: float | None
     message: str | None
+    draft_count: int = 0
     stale: bool
     position: int | None
 
@@ -56,9 +57,19 @@ def submit(
 
 
 @router.get("")
-def jobs(request: Request, batch: str | None = None) -> list[Job]:
+def jobs(
+    request: Request,
+    batch: str | None = None,
+    ended: bool = False,
+    offset: Annotated[int, Query(ge=0, le=2147483647)] = 0,
+) -> list[Job]:
     uid = owner(request)
-    return [Job(**r) for r in request.app.state.calculations.list_jobs(uid, batch=batch)]
+    return [
+        Job(**r)
+        for r in request.app.state.calculations.list_jobs(
+            uid, batch=batch, ended=ended, offset=offset
+        )
+    ]
 
 
 @router.get("/{jid}")
