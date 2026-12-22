@@ -110,7 +110,7 @@ ALDS 同时核对业务下界。对底面严格对齐的细长包装，如果长
 - POST /api/v1/simulations/{sid}/orders/{oid}/packing-jobs?revision=0 返回 job_id。可加 deep=true。
 - GET /api/v1/packing-jobs/{id} 查询进度，追加 /plans 获取摘要，追加 /plans/{pid}/bins/{bid} 返回布局。DELETE 取消并释放。修改订单版本后原任务失效。
 - 坐标采用箱内最小角，XYZ 分别为长、宽、高，接口单位 mm。前端映射到 Three.js 的 X、-Z、Y。步骤从 1 开始。
-- Windows 发布使用 packaging/windows/alds.spec。需在干净的离线 Windows x64 设备确认启动、Packvium 子进程求解、WebGL2 和无 GPU 降级。第三方声明包含 Packvium、Three.js、React Three Fiber、Drei。
+- [办公网离线验收](delivery/release-checklist.md)需核对 Packvium 子进程求解、WebGL2 预览和无 GPU 时的降级体验。
 
 ### 多箱预览与摆放切换
 

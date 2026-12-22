@@ -9,7 +9,7 @@
 
 - `GET /master` 返回三张业务表、温区字典、测算设置和工作区版本标识。各表列及业务键见[主数据契约](dataset-contracts.md)。
 - `GET /master/{tab}/template` 与 `POST /master/{tab}/preview` 支持 `pv`、`geo` 和 `quotes`。预览只做解析与格式归一，保留错误值供修正。
-- `PUT /master` 提交 `revision`、核对后的完整 `data` 和可选 `settings`。可通过 `imported_keys` 标明导入记录的业务键。并发修改返回 `409 STALE_DATA`。
+- `PUT /master` 提交 `revision`、核对后的完整 `data` 和可选 `settings`。仅修改公共测算设置时可只提交 `revision` 和 `settings`。可通过 `imported_keys` 标明导入记录的业务键。并发修改返回 `409 STALE_DATA`。
 - `GET /master/logs?limit=25&offset=0` 分页读取本工作区的操作日志。
 - `POST /datasets/{kind}/import` 新增、跳过同值行，遇到待确认更新返回 `409 CONFIRM_UPDATE` 和变更前后数据。请在维护页预览确认后提交。
 - `GET /datasets` 的 `row_count` 为已保存条数，`blocked_count` 为暂不能参与测算的条数。产品和箱型检查尺寸，报价检查对应规格、单价及线路时效。
@@ -143,7 +143,7 @@
 | 发运汇总、发运确认和核对清单导出 | 120 秒 |
 | 创建测算和恢复推荐 | 300 秒 |
 
-请求支持 `AbortSignal` 取消。超时与取消分别映射为 `TIMEOUT`、`CANCELED`，前端可区分展示。
+请求支持 `AbortSignal` 取消。超时与取消分别映射为 `TIMEOUT`、`CANCELED`，前端可区分展示。浏览器中止等待不保证后台同步测算已经停止。
 
 ## 生成流程
 

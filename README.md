@@ -6,7 +6,9 @@
 
 > 仓库内全部为模拟测试数据，不代表任何真实报价、订单或供应商价格。
 
-查看 [ALDS 产品功能总览](docs/product-guide.md)，或下载 [PDF 版](docs/ALDS-product-guide.pdf)。
+[文档导航](docs/README.md) · [产品指南](docs/product-guide.md) · [原版 PDF](docs/ALDS-product-guide.pdf) · [临床多人设计（待实施）](docs/multi-user/README.md)
+
+**当前灰度限制**　临床工作区由所有访问者共享。导入、测算、调整和导出期间只安排一人操作，暂停主数据更新和示例切换。重启前下载需要的结果。
 
 Ubuntu 24.04 x86_64 服务器请参阅[内网离线部署](packaging/offline/README.md)。办公电脑直接访问 `http://服务器IP:8501/`。离线包包含本机四个测试账号的明文配置，仅限受控内网。在装有 Docker、uv 和 npm 且能联网的构建机上可用 `bash packaging/offline/build.sh` 重新打包。
 
@@ -90,7 +92,7 @@ uv run python tests/run_all.py
 
 ## 四步流程
 
-**数据准备 → 参数设置 → 模拟结果 → 校验与导出**
+**发运配置 → 订单明细核对 → 测算结果 → 确认与导出**
 
 - 在「调度员 → 主数据维护」维护产品（6 列）、箱型规格（6 列）、供应商报价（7 列）和运输温区字典。支持增量导入、差异确认、在线编辑与操作日志。详见[主数据契约](docs/data-contracts/dataset-contracts.md)。
 - 新工作区从 `docs/template` 载入 232 个产品、15 条箱型规格和 5,345 条报价。其中 209 个产品、15 条箱型规格和 2,280 条报价可用于测算。详见[初始化核对清单](docs/data-contracts/主数据初始化核对清单.csv)。
@@ -103,11 +105,11 @@ uv run python tests/run_all.py
 ## 核心不变式
 
 1. 数据导入先全部校验，再事务写入；失败保留旧版本。
-2. 模拟会话冻结数据集版本、参数与订单；数据或参数变化使结果过期。
-3. 每票独立 `revision`；预览零写入，保存后才更新权威状态。
+2. 模拟期间使用当次输入。新测算或工作区数据更新会令旧方案过期。
+3. 每票独立 `revision`。预览会产生内存草稿，保存才递增单票修订。
 4. 金额用 `Decimal`，API 传输定点字符串；前端不参与金额运算。
 5. 温区禁止混装；一票只选一家供应商。
-6. 未提交、已过期或校验失败的方案不能导出；任何保存都会撤销提交。
+6. 普通提交后再次编辑需要重新提交。已确认发运的选票范围锁定，归档仅在本次运行中保留。
 
 ## 本地数据
 
@@ -124,11 +126,3 @@ uv run python tests/run_all.py
 ## 打包
 
 内网交付请按[离线部署指南](packaging/offline/README.md)构建、校验并演练回滚。原工作树中的账号和输入表不会随 Git 工作树创建自动复制。
-
-## 文档索引
-
-- [架构](docs/architecture/persistence.md) · [前端页面](docs/architecture/frontend-pages.md)
-- [领域规则](docs/business-rules/simulation-and-manual-adjustment.md)
-- [数据契约](docs/data-contracts/dataset-contracts.md) · [API 契约](docs/data-contracts/api-contracts.md)
-- [领域迁移](docs/migration/domain-migration.md)
-- [导出说明](docs/delivery/export-spec.md) · [安全](docs/delivery/security.md) · [发布清单](docs/delivery/release-checklist.md)
