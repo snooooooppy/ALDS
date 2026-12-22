@@ -43,11 +43,15 @@ DDL = [
        UPDATE calculation_job SET status='cancelling'
        WHERE owner=NEW.id AND status='running'; END""",
 ]
-FIELDS = """j.id,j.batch,j.revision,j.master,j.engine,j.status,j.created,j.started,
+STALE = (
+    "(j.master!=(SELECT value FROM schema_meta WHERE key='master_head') OR b.revision!=j.revision)"
+)
+FIELDS = f"""j.id,j.batch,j.revision,j.master,j.engine,j.status,j.created,j.started,
 j.finished,j.attempt,j.message,b.number,
 EXISTS(SELECT 1 FROM shipment_report WHERE sid=j.id) confirmed,
 (SELECT number FROM shipment_plan WHERE sid=j.id) plan_number,
-(j.master!=(SELECT value FROM schema_meta WHERE key='master_head') OR b.revision!=j.revision) stale,
+{STALE} stale,
+(SELECT count(*) FROM ticket_change WHERE sid=j.id AND draft IS NOT NULL) draft_count,
 CASE WHEN j.status='queued' THEN
 (SELECT count(*) FROM calculation_job WHERE status='queued' AND seq<=j.seq) END position"""
 LEASE_MATCH = (
@@ -151,14 +155,23 @@ class Calculations:
         if total >= 50 or own >= 5:
             raise AppError("QUEUE_FULL", "待处理测算已达上限，请稍后再试", 429)
 
-    def list_jobs(self, owner: int, jid: str | None = None, batch: str | None = None) -> list[Row]:
+    def list_jobs(
+        self,
+        owner: int,
+        jid: str | None = None,
+        batch: str | None = None,
+        *,
+        ended: bool = False,
+        offset: int = 0,
+    ) -> list[Row]:
         with self.connect() as db:
             rows = db.execute(
                 f"""SELECT {FIELDS} FROM calculation_job j JOIN order_batch b ON b.id=j.batch
               WHERE j.owner=? AND (? IS NULL OR j.id=?) AND (? IS NULL OR j.batch=?)
+              AND (NOT ? OR j.status='ended')
               ORDER BY j.status IN ('queued','running','cancelling','interrupted') DESC,
-              j.seq DESC LIMIT 50""",
-                (owner, jid, jid, batch, batch),
+              j.seq DESC LIMIT 50 OFFSET ?""",
+                (owner, jid, jid, batch, batch, ended, offset),
             )
             return [dict(r) for r in rows]
 

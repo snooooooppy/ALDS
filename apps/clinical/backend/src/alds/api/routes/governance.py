@@ -41,10 +41,15 @@ def status(request: Request) -> Row:
 
 @router.post("/plans/{sid}/{action}")
 def change_plan(
-    request: Request, sid: str, action: Literal["end", "reopen", "purge"]
+    request: Request,
+    sid: str,
+    action: Literal["end", "reopen", "purge"],
+    discard_stale_drafts: bool = False,
 ) -> dict[str, bool]:
     owner = personal().owner
-    request.app.state.governance.change_plan(owner, sid, action)
+    request.app.state.governance.change_plan(
+        owner, sid, action, discard_stale_drafts=discard_stale_drafts
+    )
     return {"ok": True}
 
 
