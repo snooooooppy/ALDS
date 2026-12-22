@@ -71,7 +71,12 @@ def test_clinical_backup_reopens_in_fresh_application(client: TestClient, tmp_pa
     settings = client.app.state.settings
     url = "/api/v1/preferences"
     saved = client.put(url, json={"hidden_order_columns": ["药物名称"]}).raise_for_status().json()
-    master = client.get("/api/v1/master").raise_for_status().json()["data"]
+    initial = client.get("/api/v1/master").raise_for_status().json()
+    initial["settings"]["alpha"] = "0.83"
+    initial["data"]["pv"][0]["name"] = "合成备份样本"
+    master = client.put("/api/v1/master", json=initial).raise_for_status().json()
+    logs = client.get("/api/v1/master/logs").raise_for_status().json()
+    assert logs["total"] > 0 and master["revision"] != initial["revision"]
     backup = backup_database(settings.paths.database_path, tmp_path / "off-volume")
     client.put(url, json={"hidden_order_columns": []}).raise_for_status()
 
@@ -79,5 +84,15 @@ def test_clinical_backup_reopens_in_fresh_application(client: TestClient, tmp_pa
     restore_database(backup, paths.database_path)
     with TestClient(create_app(replace(settings, paths=paths)), base_url="http://127.0.0.1") as app:
         assert app.get(url).raise_for_status().json() == saved
-        assert app.get("/api/v1/master").raise_for_status().json()["data"] == master
+        restored = app.get("/api/v1/master").raise_for_status().json()
+        for key in ("revision", "data", "settings"):
+            assert restored[key] == master[key]
+        assert app.get("/api/v1/master/logs").raise_for_status().json() == logs
+        assert restored["workspace"] != master["workspace"]
+        stale = app.put(
+            url,
+            json={"hidden_order_columns": []},
+            headers={"X-ALDS-Token": client.headers["X-ALDS-Token"]},
+        )
+        assert stale.status_code == 403
     assert client.get(url).raise_for_status().json() != saved
