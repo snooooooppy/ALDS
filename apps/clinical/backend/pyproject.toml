@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.scripts]
-alds = "alds.bootstrap.launcher:main"
+alds-clinical = "alds.bootstrap.launcher:main"
 alds-backup = "alds.ops.backup:main"
 
 [build-system]

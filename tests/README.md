@@ -1,11 +1,13 @@
 # 测试总览
 
+临床及通用测试由两个分支共用。`tests/integration/` 和 `web/e2e/integration/` 存放各分支的商业化接入与门户测试。`tests/api/docker_check.py` 通过分支各自的网关运行同一套临床验收。详见[并行开发与同步](../docs/migration/clinical-sync.md)。
+
 ## 目录
 
 | 路径 | 内容 |
 |---|---|
 | `tests/test_workspace.py` | 跨应用导入及工作区包依赖检查 |
-| `tests/api/test_commercial.py` | 本地 Streamlit 的进程、就绪探测、门户跳转 |
+| `tests/integration/test_streamlit.py` | 本地 Streamlit 的进程、就绪探测、门户跳转 |
 | `tests/test_spreadsheet.py` | 共享表格读写、工作表格式和公式防护 |
 | `tests/api/` | HTTP 接口：健康/会话安全、数据集导入、订单导入与编辑、模拟/调整/批量、提交与导出、契约、示例数据、全流程 |
 | `apps/clinical/tests/application/` | 应用服务：内置示例数据种子 |
@@ -34,7 +36,7 @@ uv run pytest tests/api -q
 uv run python tests/run_all.py
 
 # 按业务复跑回归用例
-uv run pytest apps/clinical/tests/domain tests/api/test_commercial.py
+uv run pytest apps/clinical/tests/domain tests/integration/test_streamlit.py
 
 # 浏览器端到端测试（单独运行）
 (cd web && npm run test:e2e)

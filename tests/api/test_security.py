@@ -83,7 +83,7 @@ def test_production_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     assert app.docs_url is app.redoc_url is app.openapi_url is None
     with TestClient(app, base_url="http://127.0.0.1:18765") as client:
         token = client.get("/api/v1/session").json()["token"]
-        for port, expected in [(5183, 403), (18765, 200)]:
+        for port, expected in [(5173, 403), (5183, 403), (18765, 200)]:
             response = client.put(
                 "/api/v1/preferences",
                 json={"hidden_order_columns": []},
@@ -100,7 +100,7 @@ def test_entrypoints_and_legacy_links(client: TestClient) -> None:
     assert entry.text != portal
     assert client.get("/clinical/api/v1/unknown").status_code == 404
     assert client.get("/clinical/assets/unknown.js").status_code == 404
-    assert client.get("/commercial/").status_code == 503
+    assert client.get("/commercial/").status_code == 404
     assert client.get("/commercial/api/v1/unknown").status_code == 404
     old = client.get("/master-data?source=bookmark", follow_redirects=False)
     assert old.status_code == 307

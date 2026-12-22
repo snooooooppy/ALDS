@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 
@@ -22,7 +22,6 @@ from alds.api.exception_handlers import register_exception_handlers
 from alds.api.router import router as api_router
 from alds.application.initial_data import load_initial_master_data
 from alds.application.preferences import PreferencesService
-from alds.bootstrap.commercial import CommercialService
 from alds.bootstrap.workspace import Workspaces
 from alds.config.constants import API_PREFIX, APP_DISPLAY_NAME
 from alds.config.runtime_paths import resource_root
@@ -38,22 +37,6 @@ def _error(code: str, message: str, status_code: int) -> JSONResponse:
         status_code=status_code,
         content={"code": code, "message": message, "details": [], "request_id": ""},
     )
-
-
-def _mount_commercial(app: FastAPI) -> None:
-    @app.api_route("/commercial/", methods=["GET", "HEAD"], include_in_schema=False)
-    def commercial_entry(request: Request) -> Response:
-        service: CommercialService | None = app.state.commercial
-        headers = {"Cache-Control": "no-store"}
-        if service is None or not service.ready():
-            return PlainTextResponse(
-                "商业化服务暂不可用，请返回首页稍后重试。", status_code=503, headers=headers
-            )
-        if request.method == "HEAD":
-            return Response(status_code=204, headers=headers)
-        return RedirectResponse(
-            f"http://127.0.0.1:{service.port}/", status_code=302, headers=headers
-        )
 
 
 def _mount_web(app: FastAPI) -> None:
@@ -100,11 +83,7 @@ def _mount_web(app: FastAPI) -> None:
         raise HTTPException(status_code=404, detail="Not Found")
 
 
-def create_app(
-    settings: Settings | None = None,
-    *,
-    start_commercial: Callable[[Settings], CommercialService | None] | None = None,
-) -> FastAPI:
+def create_app(settings: Settings | None = None) -> FastAPI:
     app_settings = settings or Settings.from_env()
     server = os.getenv("ALDS_SERVER") == "1"
     public_port = os.getenv("ALDS_PUBLIC_PORT", "8501")
@@ -124,15 +103,11 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        commercial = start_commercial(app_settings) if start_commercial and not server else None
-        _app.state.commercial = commercial
         try:
             yield
         finally:
             _app.state.workspaces.close()
             database.close()
-            if commercial is not None:
-                commercial.stop()
 
     production = (
         server or bool(getattr(sys, "frozen", False)) or os.getenv("ALDS_PRODUCTION") == "1"
@@ -146,7 +121,6 @@ def create_app(
         openapi_url=None if production else "/openapi.json",
     )
     app.state.settings = app_settings
-    app.state.commercial = None
     app.state.database = database
     app.state.workspaces = Workspaces(dataset_repository)
     app.state.session_token = secrets.token_urlsafe(32)
@@ -206,7 +180,5 @@ def create_app(
 
     register_exception_handlers(app)
     app.include_router(api_router)
-    if not server:
-        _mount_commercial(app)
     _mount_web(app)
     return app

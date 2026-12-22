@@ -1,12 +1,21 @@
 from __future__ import annotations
 
 import http.client
+from collections.abc import Iterator
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from alds_integration.commercial import CommercialService
+from alds_integration.launcher import create_app
 from fastapi.testclient import TestClient
 
-from alds.bootstrap.commercial import CommercialService
+
+@pytest.fixture
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    monkeypatch.setenv("ALDS_DATA_DIR", str(tmp_path))
+    with TestClient(create_app(), base_url="http://127.0.0.1") as test:
+        yield test
 
 
 def test_no_service_does_not_fall_back_to_spa(client: TestClient) -> None:

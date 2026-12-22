@@ -41,6 +41,7 @@ def main() -> int:
                     "format",
                     "--check",
                     "apps",
+                    "infrastructure/integration",
                     "packages/python",
                     "tests",
                     "scripts",
@@ -48,7 +49,17 @@ def main() -> int:
             )
             _run(
                 "ruff check",
-                ["uv", "run", "ruff", "check", "apps", "packages/python", "tests", "scripts"],
+                [
+                    "uv",
+                    "run",
+                    "ruff",
+                    "check",
+                    "apps",
+                    "infrastructure/integration",
+                    "packages/python",
+                    "tests",
+                    "scripts",
+                ],
             )
             _run("mypy", ["uv", "run", "mypy"])
             _run("pytest", ["uv", "run", "pytest"])

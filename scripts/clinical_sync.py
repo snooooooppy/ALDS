@@ -10,18 +10,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 UAT = "refactor-commercial"
 DEV = "refactor-v2"
-# 首次共同验收版本。比较两端的 Git 对象与文件模式，不按文件名永久跳过。
+# 历史起点仅用于限制移植和展示日志，不豁免任何差异。
 UAT_BASE = "feb5e11673f234fe5e826ba92a3fd6c2f02da036"
 DEV_BASE = "ce17f9b37aba81608f75afd39f1d3fba38009743"
 SCOPE = (
     "apps/clinical/",
     "packages/",
-    "tests/api/",
-    "tests/ops/",
-    "tests/fixtures/",
-    "tests/conftest.py",
-    "tests/test_launcher.py",
-    "tests/test_spreadsheet.py",
+    "tests/",
+    ":(exclude)tests/integration/**",
+    ":(exclude)tests/README.md",
+    ":(exclude)web/e2e/integration/**",
     "web/e2e/",
     ":(exclude)web/e2e/commercial-*.spec.ts",
     ":(exclude)web/e2e/workbench-isolation.spec.ts",
@@ -60,12 +58,10 @@ def pending(*paths: str) -> bool:
     return dirty
 
 
-def check(uat: str, dev: str, baseline: dict[str, str], show_diff: bool) -> int:
-    current = changes(dev, uat, *SCOPE)
-    drift = [p for p in current if current[p] != baseline.get(p)]
-    for path, meta in current.items():
-        label = "需核对" if path in drift else "基线"
-        print(f"{label} {meta.split()[-1]} {path}")
+def check(uat: str, dev: str, show_diff: bool) -> int:
+    drift = changes(dev, uat, *SCOPE)
+    for path, meta in drift.items():
+        print(f"需核对 {meta.split()[-1]} {path}")
     if drift:
         for label, base, tip in (("UAT", UAT_BASE, uat), ("Dev", DEV_BASE, dev)):
             history = git(
@@ -87,11 +83,11 @@ def check(uat: str, dev: str, baseline: dict[str, str], show_diff: bool) -> int:
         )
     dirty = pending(*SCOPE)
     state = "有未提交改动" if dirty else "无未提交改动"
-    print(f"已知差异 {len(current) - len(drift)}，新增或变化 {len(drift)}，检查范围内{state}")
+    print(f"临床及通用测试差异 {len(drift)}，检查范围内{state}")
     return int(bool(drift) or dirty)
 
 
-def sync(args: argparse.Namespace, uat: str, dev: str, baseline: dict[str, str]) -> None:
+def sync(args: argparse.Namespace, uat: str, dev: str) -> None:
     if not re.fullmatch(r"[a-fA-F0-9]{7,40}", args.commit):
         raise ValueError("请提供单个 UAT 提交的十六进制 SHA")
     commit = git("rev-parse", "--verify", args.commit + "^{commit}")
@@ -103,7 +99,7 @@ def sync(args: argparse.Namespace, uat: str, dev: str, baseline: dict[str, str])
     require_ancestor(UAT_BASE, parent)
     files = changes(parent, commit)
     allowed = changes(parent, commit, *SCOPE)
-    blocked = (files.keys() - allowed.keys()) | (files.keys() & baseline.keys())
+    blocked = files.keys() - allowed.keys()
     if not files or blocked:
         raise ValueError(f"空提交、混合提交或分支专属文件，请人工拆分核对 {sorted(blocked)}")
     if any(p.startswith("packages/") for p in files) and not args.include_shared:
@@ -140,7 +136,7 @@ def sync(args: argparse.Namespace, uat: str, dev: str, baseline: dict[str, str])
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("check").add_argument("--diff", action="store_true", help="显示新增差异")
+    commands.add_parser("check").add_argument("--diff", action="store_true", help="显示所有差异")
     pick = commands.add_parser("sync", help="预览单个 UAT 临床提交")
     pick.add_argument("commit")
     pick.add_argument("--include-shared", action="store_true", help="允许共享包变更")
@@ -150,11 +146,10 @@ def main() -> int:
         uat, dev = (git("rev-parse", "--verify", f"refs/heads/{b}") for b in (UAT, DEV))
         require_ancestor(UAT_BASE, uat)
         require_ancestor(DEV_BASE, dev)
-        baseline = changes(DEV_BASE, UAT_BASE, *SCOPE)
         print(f"Dev {dev[:12]} → UAT {uat[:12]}（差异显示方向）")
         if args.command == "check":
-            return check(uat, dev, baseline, args.diff)
-        sync(args, uat, dev, baseline)
+            return check(uat, dev, args.diff)
+        sync(args, uat, dev)
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"检查或同步未完成，{exc}", file=sys.stderr)

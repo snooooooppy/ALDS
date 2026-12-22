@@ -7,19 +7,18 @@ import http.client
 import json
 import os
 import socket
-import sys
 import threading
 import time
 import webbrowser
+from collections.abc import Callable
 from dataclasses import replace
 
 import uvicorn
+from fastapi import FastAPI
 
 from alds import __version__
 from alds.bootstrap.application import create_app
-from alds.bootstrap.commercial import CommercialService
 from alds.config.constants import PORT_SCAN_LIMIT
-from alds.config.runtime_paths import resource_root
 from alds.config.settings import Settings
 
 
@@ -74,34 +73,15 @@ def _open_when_ready(host: str, port: int, url: str, timeout: float = 15.0) -> N
         time.sleep(0.2)
 
 
-def _start_commercial(settings: Settings) -> CommercialService | None:
-    if getattr(sys, "frozen", False):
-        return None
-    port = settings.commercial_port
-    if not 1 <= port <= 65535:
-        print("商业化端口配置无效，临床工作台仍可使用。")
-        return None
-    if os.environ.get("ALDS_COMMERCIAL_MODE") == "compose":
-        return CommercialService(port)
-    root = resource_root() / "commercial-logistics"
-    if not (root / "src/transport_optimizer/web_app.py").is_file():
-        return None
-    if port == settings.port or not _is_free("127.0.0.1", port):
-        print(f"商业化端口 {port} 已占用，请调整 ALDS_COMMERCIAL_PORT。")
-        return None
-    try:
-        return CommercialService.launch(root, port)
-    except (OSError, ValueError, KeyError) as exc:
-        print(f"商业化服务启动失败，临床工作台仍可使用。{exc}")
-        return None
-
-
 def launch_workbench(
     open_browser: bool = True,
     host: str | None = None,
     port: int | None = None,
+    *,
+    factory: Callable[[Settings], FastAPI] = create_app,
+    default_vite_port: int = 5173,
 ) -> None:
-    settings = Settings.from_env()
+    settings = Settings.from_env(default_vite_port=default_vite_port)
     host = host or settings.host
     port = port or settings.port
 
@@ -120,7 +100,7 @@ def launch_workbench(
 
     print(f"ALDS 启动中：{url}")
     print("提示：退出后当次订单与模拟结果将被清除。")
-    app = create_app(runtime_settings, start_commercial=_start_commercial)
+    app = factory(runtime_settings)
     config = uvicorn.Config(app, host=host, port=port, log_config=None)
     server = uvicorn.Server(config)
     app.state.shutdown_hook = lambda: setattr(server, "should_exit", True)
@@ -132,13 +112,21 @@ def launch_workbench(
         print("ALDS 已退出；当次订单与模拟结果已清除。")
 
 
-def main() -> None:
+def main(
+    *, factory: Callable[[Settings], FastAPI] = create_app, default_vite_port: int = 5173
+) -> None:
     parser = argparse.ArgumentParser(description="ALDS 临床冷链箱型智能推荐工作台")
     parser.add_argument("--no-browser", action="store_true", help="启动后不自动打开浏览器")
     parser.add_argument("--host", default=None, help="监听地址，默认 127.0.0.1")
     parser.add_argument("--port", type=int, default=None, help="监听端口，默认 18765")
     args = parser.parse_args()
-    launch_workbench(open_browser=not args.no_browser, host=args.host, port=args.port)
+    launch_workbench(
+        open_browser=not args.no_browser,
+        host=args.host,
+        port=args.port,
+        factory=factory,
+        default_vite_port=default_vite_port,
+    )
 
 
 if __name__ == "__main__":
