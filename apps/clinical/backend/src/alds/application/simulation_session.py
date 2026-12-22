@@ -139,6 +139,11 @@ class SimulationStore:
             while len(self._items) > self._limit:
                 self._items.popitem(last=False)
 
+    def attach(self, session: SimulationSession) -> SimulationSession:
+        # Reopening an old result must never invalidate or evict live adjustments.
+        with self._lock:
+            return self._items.setdefault(session.simulation_id, session)
+
     def get(self, simulation_id: str) -> SimulationSession:
         with self._lock:
             session = self._items.get(simulation_id)

@@ -23,9 +23,12 @@ export const account = { id: '', name: '', maintain: true };
 export const selection = { batch: '', master: '', revision: 0, workspace: '' };
 const batchKey = () => 'alds:clinical:batch.' + account.id;
 
-export function selectBatch(id: string) {
+export function selectBatch(id: string, result?: string) {
   sessionStorage.setItem(batchKey(), id);
-  window.location.assign(import.meta.env.BASE_URL + 'order-verification');
+  if (result) sessionStorage.setItem(batchKey() + '.result', result);
+  window.location.assign(
+    import.meta.env.BASE_URL + (result ? 'simulation-results' : 'order-verification'),
+  );
 }
 
 const channel =

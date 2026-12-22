@@ -11,8 +11,9 @@ from alds.adapters.persistence.accounts import SESSION_COOKIE, Accounts
 from alds.application import simulations
 from alds.bootstrap.application import create_app
 from alds.ops.backup import backup_database, restore_database
+from alds.ops.calculator import solve
 from tests.api.test_security import _settings
-from tests.api.test_simulations import _create, _order_csv, _order_row, _seed_datasets
+from tests.api.test_simulations import _order_csv, _order_row, _seed_datasets
 
 BASE = "https://192.0.2.10:8501"
 API = "/api/v1"
@@ -82,7 +83,25 @@ def test_personal_workspaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
             list(pool.map(upload, [a, b], ["P101", "P102"]))
         for client, plan in [(a, "P101"), (b, "P102")]:
             assert client.get(API + "/orders").json()["rows"][0]["plan_id"] == plan
-        saved = _create(b)
+        queue = app.state.calculations
+
+        def run_request(key: str) -> dict:
+            response = b.post(
+                API + "/calculation-jobs",
+                headers={"Idempotency-Key": key},
+                json={"parameters": {"suppliers": ["S1", "S2"]}},
+            )
+            assert response.status_code == 202, response.text
+            job = queue.claim("test")
+            assert job["id"] == response.json()["id"]
+            return job
+
+        def run_result(key: str) -> dict:
+            job = run_request(key)
+            assert queue.finish(job, "succeeded", result=solve(queue, job))
+            return b.get(API + "/simulations/" + job["id"]).raise_for_status().json()
+
+        saved = run_result("first")
         archived = saved["simulation_id"]
         b.post(
             API + "/simulations/" + archived + "/shipment?confirm=true",
@@ -91,7 +110,7 @@ def test_personal_workspaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         report = API + "/reports/" + archived + "/simulation"
         before = b.get(report).raise_for_status().content
         assert a.get(report).status_code == 404
-        sim = _create(b)
+        sim = run_result("second")
         path = API + "/simulations/" + sim["simulation_id"]
         order = path + "/orders/" + quote(sim["orders"][0]["order_id"], safe="")
         job = (
@@ -150,13 +169,9 @@ def test_personal_workspaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
             return answer
 
         monkeypatch.setattr(simulations, "run_scope", disable_during_solve)
-        result = b.post(
-            API + "/simulations",
-            json={
-                "parameters": {"suppliers": ["S1"], "default_origin_city": "苏州", "alpha": "0.80"}
-            },
-        )
-        assert result.status_code == 401
+        job = run_request("disable")
+        assert not queue.finish(job, "succeeded", result=solve(queue, job))
+        assert queue.get(job["owner"], job["id"])["status"] == "cancelled"
         with closing(accounts.connect()) as db:
             assert db.execute(
                 "SELECT action FROM clinical_account_event ORDER BY id"

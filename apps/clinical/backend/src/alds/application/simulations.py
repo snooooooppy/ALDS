@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import uuid
+from base64 import b64decode, b64encode
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
@@ -8,7 +10,8 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from alds.adapters.persistence.collaboration import write_context
+from alds.adapters.persistence.calculations import Calculations
+from alds.adapters.persistence.collaboration import Row, encode, write_context
 from alds.adapters.persistence.repositories import DatasetRepository
 from alds.adapters.spreadsheets.workbooks import (
     build_appointment_workbook,
@@ -67,15 +70,46 @@ class SimulationService:
     ) -> dict[str, Any]:
         return presenter.view(self._create_session(parameters, order_rows))
 
+    def calculate(self, job: Row, queue: Calculations) -> str:
+        output: Row = {}
+        self._create_session(json.loads(job["params"]), frozen=(job, queue), output=output)
+        return encode(output)
+
+    def reopen(self, queue: Calculations, owner: int, batch: str, sid: str) -> None:
+        try:
+            session = self._store.get(sid)
+        except AppError:
+            job = queue.result(owner, batch, sid)
+            session = self._create_session(json.loads(job["params"]), frozen=(job, queue))
+            session.expired = bool(queue.get(owner, sid)["stale"])
+            session = self._store.attach(session)
+        if not session.expired and queue.get(owner, sid)["stale"]:
+            session.expired = True
+
+    def _publication(self, sid: str) -> AbstractContextManager[None]:
+        write = write_context.get()
+        if self._datasets.journal and write:
+            return Calculations(self._datasets.journal).publication(write.owner, write.batch, sid)
+        return nullcontext()
+
     def _create_session(
         self,
         parameters: dict[str, Any],
         order_rows: list[dict[str, str]] | None = None,
         *,
         publication: AbstractContextManager[None] | None = None,
+        frozen: tuple[Row, Calculations] | None = None,
+        output: Row | None = None,
     ) -> SimulationSession:
         generation = self._store.generation
         write = write_context.get() if self._datasets.journal and order_rows is None else None
+        if frozen:
+            job, queue = frozen
+            write = None
+            snapshot = queue.journal.read(job["owner"], job["batch"], job["revision"])
+            order_rows = snapshot["rows"]
+            datasets, temperatures, settings = self._datasets.frozen(job["master"])
+            parameters = {**parameters, **settings}
         if order_rows is None and not write:
             # New runs use the workspace master. Replays keep their frozen parameters.
             parameters = {**parameters, **self._datasets.calculation_settings()}
@@ -84,7 +118,9 @@ class SimulationService:
         if not rows:
             raise AppError("ORDERS_EMPTY", "请先导入订单", 409)
 
-        if write:
+        if frozen:
+            temporary = snapshot["sizes"]
+        elif write:
             if not write.batch or write.revision != str(revision):
                 raise AppError("ORDERS_CHANGED", "批次或订单版本已变化，请重新核对", 409)
             if not write.master or self._datasets.revision() != write.master:
@@ -101,6 +137,7 @@ class SimulationService:
         cfg = replace(cfg, volume_sim_mode=mode)
         ctx.update(
             cfg=cfg,
+            queued=output is not None,
             worker=self.worker,
             mode=mode,
             rules=rules,
@@ -173,15 +210,35 @@ class SimulationService:
         )
         rate_issues: list[Any] = []
         rate_index = pricing.build_rate_index(ctx["rates"], [], rate_issues)
-        result = V.canonical_data(
-            run_scope(
-                ctx,
-                scope,
-                suppliers_override=selected,
-                rate_index=rate_index,
-                rate_issues=rate_issues,
+        if frozen and output is None:
+            saved = json.loads(frozen[0]["result"])
+            ctx["verified_layouts"] = {
+                (uid, supplier): {
+                    **value,
+                    "counts": tuple(map(tuple, value["counts"])),
+                    "layout": b64decode(value["layout"]),
+                }
+                for uid, supplier, value in saved["layouts"]
+            }
+        result = (
+            saved["result"]
+            if frozen and output is None
+            else V.canonical_data(
+                run_scope(
+                    ctx,
+                    scope,
+                    suppliers_override=selected,
+                    rate_index=rate_index,
+                    rate_issues=rate_issues,
+                )
             )
         )
+        if output is not None:
+            output["result"] = dict(result)
+            output["layouts"] = [
+                [uid, supplier, {**value, "layout": b64encode(value["layout"]).decode("ascii")}]
+                for (uid, supplier), value in ctx.get("verified_layouts", {}).items()
+            ]
         result["temporary_dimensions"] = ctx["temporary_dimensions"]
         result["pending_orders"] = pending
         result["review_issues"] = review
@@ -199,8 +256,10 @@ class SimulationService:
             rows_by_order.setdefault(order_id(row), []).append(row)
 
         session = SimulationSession(
-            simulation_id=uuid.uuid4().hex,
-            created_at=_now(),
+            simulation_id=frozen[0]["id"] if frozen else uuid.uuid4().hex,
+            created_at=datetime.fromtimestamp(frozen[0]["started"], UTC).isoformat()
+            if frozen
+            else _now(),
             parameters=SimulationParametersView(
                 suppliers=selected,
                 default_origin_city=origin,
@@ -217,6 +276,8 @@ class SimulationService:
             cfg=cfg,
             names=names,
         )
+        if frozen:
+            return session
         with publication or nullcontext():
             if write and self._datasets.revision() != write.master:
                 raise AppError("STALE_DATA", "计算期间主数据已变化，请重新核对", 409)
@@ -345,7 +406,7 @@ class SimulationService:
             summary = totals(batch)
             if confirm:
                 summary["committed_at"] = _now()
-                self.archive.confirm(session, batch, summary)
+                self.archive.confirm(session, batch, summary, self._publication(sid))
                 session.shipment_ids = batch.order_ids
                 session.committed = True
                 session.committed_at = summary["committed_at"]
@@ -410,8 +471,10 @@ class SimulationService:
                 raise AppError(
                     "VALIDATION_FAILED", "存在阻断项，无法提交方案", 409, validation["blockers"]
                 )
-            session.committed = True
-            session.committed_at = _now()
+            with self._publication(simulation_id):
+                self._ensure_active(session)
+                session.committed = True
+                session.committed_at = _now()
             return {
                 "simulation_id": session.simulation_id,
                 "committed_at": session.committed_at,

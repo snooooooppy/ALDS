@@ -249,6 +249,8 @@ def run_scope(
     cache = selection_cache if selection_cache is not None else {}
     selections = ctx["worker"].select(requests(), cache)
     refine(ctx["worker"], requests(), selections, cache)
+    if ctx.get("queued") and any(item["status"] == "ENGINE_ERROR" for item in selections.values()):
+        raise AppError("ENGINE_ERROR", "装箱进程异常，请重试", 503)
     layouts = ctx.setdefault("verified_layouts", {})
     comparisons: list[dict[str, Any]] = []
     for oid in sorted(by_order):
