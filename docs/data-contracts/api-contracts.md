@@ -105,7 +105,7 @@
 
 1. `POST /preview` 预览调整。请求传入订单的 `expected_revision`，可选 `supplier_id` 和要修改的 `segments[]`。再次预览或保存草稿时携带最新 `order.draft_id`。`expected_revision` 始终取 `order.revision`，预览响应顶层的 `revision` 为拟保存版本。订单或草稿冲突分别返回 `409 REVISION_CONFLICT`、`409 DRAFT_CONFLICT`。
 2. 用 `PATCH /simulations/{sid}/orders/{oid}` 保存。可直接提交调整，也可只传 `expected_revision` 和 `draft_id` 保存当前草稿。`POST /discard` 使用同样两项标识丢弃草稿。
-3. `POST /recalculate?revision=N&confirm_reset=true` 重新计算本票并恢复自动推荐。已有保存修改时，缺少确认返回 `409 RESET_CONFIRMATION_REQUIRED`。
+3. `POST /recalculate?revision=N&confirm_reset=true` 个人账号正式方案恢复本票冻结推荐，其他模式重新计算。已有保存修改时，缺少确认返回 `409 RESET_CONFIRMATION_REQUIRED`。
 
 每个修改段用 `unit_id` 标识，同次请求不得重复。指定 `box_id` 和 `box_count` 时，要求使用 1 至 `max_box_count` 个确切的非空箱。找不到符合指定数量的完整布局时返回 422，保留原方案和版本。历次调整只替换相应温区。`unit_price` 为人工单价，`reset_price=true` 清除人工单价，两者互斥。订单与温区段的 `manual_changes` 仅列出实际变化字段及其对照值。
 
@@ -118,8 +118,11 @@
 ## 发运与报表
 
 - `GET /simulations/{sid}/validation` 返回校验结果与 `blockers`。`POST /simulations/{sid}/shipment` 接收本次发运订单及各自的保存版本，例如 `{"revisions":{"P122|1027|0010000022":0}}`。返回 `order_ids`、按供应商和箱型合并的 `boxes` 及限定在本次订单的 `cost` 等信息。空集合或范围错误返回 `422 DISPATCH_RANGE`，订单版本变化返回 `409 DISPATCH_CHANGED`。
-- 同一发运请求加 `?confirm=true`，校验选中的订单后锁定发运范围并保存两份报表。`GET /reports` 按确认时间倒序返回当前工作区内存中的发运摘要，每次最多三条。响应头含 `X-Reports-Before` 时，将其值作为下一次请求的 `before` 参数获取更早批次。`GET /reports/{sid}/{kind}` 下载确认时的文件，过期返回 `404 REPORT_MISSING`。
-- 整批提交可使用 `POST /simulations/{sid}/commit`，提交后通过 `GET /simulations/{sid}/exports/{kind}` 下载。`kind=simulation` 为含比价明细的内部报表，`kind=appointment` 为供应商发运预约单，不含全库核价数据。
+- 正式个人工作区按 `X-ALDS-Batch` 选择批次。`GET /plans` 按完成时间倒序返回本批方案、供应商和确认编号。`PUT /simulations/{sid}/selection` 提交 `positions`（订单的 `source_order`）和 `version`（读取方案时的 `selection_version`），返回新版本。版本冲突须刷新。
+- 确认时传 `Idempotency-Key`（默认方案 ID）与 `selection_version`。相同方案、选票和修订返回原确认，换参或同源重复确认返回 409。跨批疑似重复时预览返回 `duplicate=true`，复核后方可传 `acknowledge_duplicate=true`。响应含 `report_id` 和确认时剩余票数 `remaining`。
+- `POST /reports/{sid}/batches/remaining` 从完整来源扣除已占用原票，含待维护行，重复请求返回同一 `batch_id`。`POST /reports/{sid}/batches/revision` 每次显式创建一份已确认范围的业务修订。两者只允许本人调用。
+- 同一发运请求加 `?confirm=true`，校验选中的订单后锁定发运范围并保存两份报表。`GET /reports` 按确认时间倒序返回本人发运摘要（非正式工作区仅保留内存记录），每次最多三条。响应头含 `X-Reports-Before` 时，将其值作为下一次请求的 `before` 参数获取更早批次。`GET /reports/{sid}/{kind}` 下载确认时的文件，过期返回 `404 REPORT_MISSING`。
+- 正式个人工作区拒绝旧式整批提交，`/exports/{kind}` 仅读取已确认原件。本机、共享模式和示例整批提交可使用 `POST /simulations/{sid}/commit`，提交后通过 `GET /simulations/{sid}/exports/{kind}` 下载。`kind=simulation` 为含比价明细的内部报表，`kind=appointment` 为供应商发运预约单，不含全库核价数据。
 
 ## 金额
 

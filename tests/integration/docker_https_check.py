@@ -110,7 +110,24 @@ def test_http_trial_gateway() -> None:
         assert job["status"] == "succeeded", job
         result = client.get("/api/v1/simulations/" + jid).raise_for_status().json()
         assert result["orders"] and not result["expired"]
+        assert client.get("/api/v1/plans").json()[0]["id"] == jid
+        confirmed = (
+            client.post(
+                "/api/v1/simulations/" + jid + "/shipment?confirm=true",
+                json={"revisions": {result["orders"][0]["order_id"]: 0}},
+            )
+            .raise_for_status()
+            .json()
+        )
+        assert confirmed["report_id"].startswith("RPT-")
         del client.headers["X-ALDS-Batch"]
+        assert client.get("/api/v1/reports").json() == [confirmed]
+        for kind in ("appointment", "simulation"):
+            assert (
+                client.get("/api/v1/reports/" + jid + "/" + kind)
+                .raise_for_status()
+                .content.startswith(b"PK")
+            )
         test_full_flow.test_full_execution_flow(client)
         client.post("/api/v1/session/logout").raise_for_status()
         assert client.get("/api/v1/session").status_code == 401

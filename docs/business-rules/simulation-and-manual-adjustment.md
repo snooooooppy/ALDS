@@ -4,7 +4,7 @@
 
 ## 创建测算
 
-个人账号正式工作区通过 `POST /api/v1/calculation-jobs` 排队，提交时固定订单版本、供应商、发货城市和公共快照（含 α 与装箱规则）。成功后任务编号就是 `simulation_id`。可按原始推荐重新打开，订单或公共快照变化后旧结果仅供查看。人工调整仍在内存中。
+个人账号正式工作区通过 `POST /api/v1/calculation-jobs` 排队，提交时固定订单版本、供应商、发货城市和公共快照（含 α 与装箱规则）。成功后任务编号就是 `simulation_id`。可按原始推荐重新打开，订单或公共快照变化后旧结果仅供查看。人工调整、预览草稿与勾选按方案保存，多个方案互不覆盖。
 
 本机、共享模式与示例通过 `POST /api/v1/simulations` 同步创建内存会话。新测算或工作区数据变化会使旧会话过期。
 
@@ -42,7 +42,7 @@
 
 ## 恢复推荐与摆放预览
 
-「恢复系统推荐」使用原始订单行重新计算本票的装箱方案和报价，成功后版本递增。已有保存记录的票（`revision > 0`）须显式传入 `confirm_reset=true`，否则返回 `409 RESET_CONFIRMATION_REQUIRED`。未保存的草稿、版本冲突、锁定发运和会话过期会阻止恢复。普通提交后恢复推荐会取消该次提交。
+「恢复系统推荐」在个人账号正式工作区读取该方案冻结的本票原始推荐，本机、共享模式与示例仍按原始行重新计算。成功后版本递增。已有保存记录的票（`revision > 0`）须显式传入 `confirm_reset=true`，否则返回 `409 RESET_CONFIRMATION_REQUIRED`。未保存的草稿、版本冲突、锁定发运和会话过期会阻止恢复。普通提交后恢复推荐会取消该次提交。
 
 3D 预览中的「重新摆放」不改变承运商、箱型、箱数、费用或订单版本。
 
@@ -64,7 +64,7 @@
 
 普通提交前可通过 `GET /api/v1/simulations/{id}/validation` 核对阻断项。会话过期、未保存草稿、订单被排除、方案不完整、箱数或容量不合规、三维强校验未通过等情况均可阻止提交。普通提交后若再调整，需重新提交才能导出。
 
-发运确认用 `revisions` 指定发运范围和订单版本。系统只汇总该范围内的执行金额及对应的可比票，确认时再次校验并锁定本批。已锁定的批次不再接受编辑。归档在内存中保留当前工作区本次运行期间已确认的报表，首页先显示最近三批，向下滚动可查看更早批次，退出应用后请使用已经下载的文件。
+发运确认用 `revisions` 指定发运范围和订单版本。系统只汇总该范围内的执行金额及对应的可比票，确认时再次校验并锁定本批。已锁定的批次不再接受编辑。个人账号正式工作区按账号归档两份原件，首页先显示最近三批，可向下滚动。确认后可从完整输入中扣除已确认原票，生成唯一剩余批次。需要更改已确认订单时，明确创建业务修订。其他模式仅在本次运行期间保留报表。
 
 ## 接口
 
@@ -74,14 +74,16 @@
 |---|---|
 | POST | `/orders/import` |
 | GET / PUT | `/orders` |
-| POST | `/simulations` |
+| POST | `/calculation-jobs` 个人账号正式测算，其他模式用 `/simulations` |
+| GET | `/plans` 本批个人方案 |
+| PUT | `/simulations/{id}/selection` 保存勾选 |
 | GET | `/simulations/{id}` |
 | POST | `/simulations/{id}/orders/{orderId}/preview` |
 | POST | `/simulations/{id}/orders/{orderId}/discard` |
 | PATCH | `/simulations/{id}/orders/{orderId}` |
 | POST | `/simulations/{id}/orders/{orderId}/recalculate?revision={revision}&confirm_reset=true` |
 | GET | `/simulations/{id}/validation` |
-| POST | `/simulations/{id}/commit` |
+| POST | `/simulations/{id}/commit` 仅本机、共享模式或示例 |
 | POST | `/simulations/{id}/shipment` 预览发运，追加 `?confirm=true` 确认并归档 |
 | GET | `/simulations/{id}/exports/{kind}` |
 | GET | `/reports` |

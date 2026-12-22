@@ -87,7 +87,9 @@ sudo docker compose exec clinical python -m alds.ops.accounts create operator01
 
 仅服务器控制台可运行账号维护命令。将 `create operator01` 换成 `reset operator01`、`disable operator01`、`enable operator01` 或 `revoke operator01` 分别重置口令、停用、启用或撤销全部登录。`roles operator01 --admin --maintain` 整体设置权限，省略的权限会移除。HTTPS 登录最长 8 小时，个人设备可选 7 天。重复部署保留 .env 的登录模式。由 HTTP 试验升至 HTTPS 时使用 `sudo bash deploy.sh "$SERVER_IP" https 1`，原会话全部失效，须在控制台逐一执行 `sudo docker compose exec clinical python -m alds.ops.accounts reset operator01` 并改用新口令。禁止降级。回退旧版必须恢复启用账号前的配套备份，禁止让旧版直接接管账号库。
 
-个人账号首次启用协作表前，系统在备份目录的 `before-collaboration` 下备份。回退到仅有账号的版本须恢复该升级前备份。回退会丢失升级后的变更，先另存当前库。正式工作区的订单批次、临时尺寸和已同步草稿可跨重启恢复，数据库与备份均包含业务数据，须限制访问。共享模式和示例订单仍在内存中。个人账号正式测算可恢复原始推荐，人工调整和报表重启前仍须导出，不开放多人灰度。
+个人账号首次启用协作表前，系统在备份目录的 `before-collaboration` 下备份。回退到仅有账号的版本须恢复该升级前备份。回退会丢失升级后的变更，先另存当前库。正式工作区的订单批次、临时尺寸和已同步草稿可跨重启恢复，数据库与备份均包含业务数据，须限制访问。共享模式和示例订单仍在内存中。个人账号正式测算的原始推荐、调整、勾选和报表原件可跨重启恢复。当前仍不开放多人灰度。
+
+从 P3 升级前导出旧版内存中的调整结果和报表。停止执行器和 API 后备份再升级，首次迁移自动另存 `before-plans`。回退 P3 使用配套升级前备份。正式归档的两份 Excel 与数据库一同备份，容量估算须包含备份副本。下载校验失败时保全现库，从可信备份在隔离卷核对原件。
 
 ### 独立测算执行器
 
