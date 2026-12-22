@@ -1,6 +1,6 @@
 # 临床多人工作台 · 技术设计
 
-[业务范围](README.md) · [实施与验收](release.md) · 待实施，以下接口及约束为设计建议。
+[业务范围](README.md) · [实施与验收](release.md) · 下文描述目标，实施进度见验收页。
 
 ## 服务边界 〔Q8 Q25 Q57 Q58 Q59〕
 
@@ -21,7 +21,7 @@ flowchart LR
 ## 鉴权 〔Q40 Q41 Q46 Q47〕
 
 - 以个人会话替代全局身份。服务器必须 HTTPS，显式核对外部 Host、Origin 及跨站请求防护。只有明确启用的本机回环开发环境允许开发身份。服务器退出仅撤销当前登录并清理缓存，禁用网页关机。
-- 用成熟库保存密码摘要，建议 Argon2id。首位管理员受控初始化。登录会话服务端可撤销，Cookie 设置 Secure、HttpOnly、适当的 SameSite 及有效期。每次请求检查账号、能力和对象归属，包括下载、取消、列表、示例与旧接口。参照 [OWASP 授权](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)和[会话指南](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)。
+- 现阶段使用标准库 scrypt（N=131072、r=8、p=1，每个账号独立随机盐），参数参照 [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#scrypt)。首位管理员受控初始化。登录会话服务端可撤销，Cookie 设置 Secure、HttpOnly、适当的 SameSite 及有效期。每次请求检查账号、能力和对象归属，包括下载、取消、列表、示例与旧接口。参照 [OWASP 授权](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)和[会话指南](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)。
 - 所有角色能处理本人工作。维护员可发布、导入、停用、清空、恢复和读审计。管理员可创建、改名、授权、重置、停用及管理任务状态，默认无他人业务明细权，发布需兼任维护员。事务内保留至少一名有效管理员。
 - 停用撤销全部会话，停止新调度，在安全边界停止或隔离在途结果。留存作者及归档，未完成工作仅可授权交接。重置凭据后撤销旧会话。运行日志不含业务明细或凭据。
 

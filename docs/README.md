@@ -1,6 +1,6 @@
 # ALDS 文档导航
 
-[多人工作台首版范围](multi-user/README.md) · [技术设计](multi-user/design.md) · [实施与验收](multi-user/release.md)（均待实施）
+[多人工作台首版范围](multi-user/README.md) · [技术设计](multi-user/design.md) · [实施与验收](multi-user/release.md)（实施中，未放行）
 
 ## 当前使用与交付
 
