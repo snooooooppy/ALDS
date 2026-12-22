@@ -85,7 +85,9 @@ sudo bash deploy.sh "$SERVER_IP" http http-test
 sudo docker compose exec clinical python -m alds.ops.accounts create operator01
 ```
 
-仅服务器控制台可运行账号维护命令。将 `create operator01` 换成 `reset operator01`、`disable operator01`、`enable operator01` 或 `revoke operator01` 分别重置口令、停用、启用或撤销全部登录。`roles operator01 --admin --maintain` 整体设置权限，省略的权限会移除。HTTPS 登录最长 8 小时，个人设备可选 7 天。重复部署保留 .env 的登录模式。由 HTTP 试验升至 HTTPS 时使用 `sudo bash deploy.sh "$SERVER_IP" https 1`，原会话全部失效，须在控制台逐一执行 `sudo docker compose exec clinical python -m alds.ops.accounts reset operator01` 并改用新口令。禁止降级。回退旧版必须恢复启用账号前的配套备份，禁止让旧版直接接管账号库。订单和结果仍在内存中，不开放多人灰度。
+仅服务器控制台可运行账号维护命令。将 `create operator01` 换成 `reset operator01`、`disable operator01`、`enable operator01` 或 `revoke operator01` 分别重置口令、停用、启用或撤销全部登录。`roles operator01 --admin --maintain` 整体设置权限，省略的权限会移除。HTTPS 登录最长 8 小时，个人设备可选 7 天。重复部署保留 .env 的登录模式。由 HTTP 试验升至 HTTPS 时使用 `sudo bash deploy.sh "$SERVER_IP" https 1`，原会话全部失效，须在控制台逐一执行 `sudo docker compose exec clinical python -m alds.ops.accounts reset operator01` 并改用新口令。禁止降级。回退旧版必须恢复启用账号前的配套备份，禁止让旧版直接接管账号库。
+
+个人账号首次启用协作表前，系统在备份目录的 `before-collaboration` 下备份。回退到仅有账号的版本须恢复该升级前备份。回退会丢失升级后的变更，先另存当前库。正式工作区的订单批次、临时尺寸和已同步草稿可跨重启恢复，数据库与备份均包含业务数据，须限制访问。共享模式和示例订单仍在内存中。所有模式的测算结果与调整仍会随重启丢失，重启前请导出，不开放多人灰度。
 
 ## 4. 办公电脑访问
 

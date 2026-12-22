@@ -7,6 +7,7 @@ from pathlib import Path
 import httpx
 
 from tests.api import test_full_flow
+from tests.api.test_simulations import _order_csv, _order_row
 from tests.integration.gateway import running_gateway
 
 
@@ -78,6 +79,16 @@ def test_http_trial_gateway() -> None:
         client.headers["X-ALDS-Token"] = (
             client.get("/api/v1/session").raise_for_status().json()["token"]
         )
+        data = _order_csv([_order_row("P501", "01", "10")])
+        imported = (
+            client.post("/api/v1/orders/import", files={"file": ("a.csv", data, "text/csv")})
+            .raise_for_status()
+            .json()
+        )
+        client.headers["X-ALDS-Batch"] = imported["batch_id"]
+        assert client.get("/api/v1/orders").json()["rows"][0]["plan_id"] == "P501"
+        assert client.get("/api/v1/batches").json()[0]["id"] == imported["batch_id"]
+        del client.headers["X-ALDS-Batch"]
         test_full_flow.test_full_execution_flow(client)
         client.post("/api/v1/session/logout").raise_for_status()
         assert client.get("/api/v1/session").status_code == 401

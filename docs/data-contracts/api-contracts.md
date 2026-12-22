@@ -5,6 +5,13 @@
 - 使用 `GET /session` 获取 `token`，写请求通过 `X-ALDS-Token` 传入。
 - 操作主数据或补录尺寸时，通过 `X-ALDS-Workspace` 传入 `GET /datasets` 的 `workspace_id` 或 `GET /master` 的 `workspace`。工作区已切换时返回 `409 WORKSPACE_CHANGED`。
 
+## 个人账号正式工作区
+
+- `GET /batches` 仅列本人批次。导入订单返回 `batch_id`，传 `check_duplicate=true` 时本人同内容返回 409 和已有批次标识。继续使用原批次，或去掉该参数重新导入。
+- 每个标签页以 `X-ALDS-Batch` 选择批次。`GET /batches/{batch}/revisions/{revision}` 读取本人指定版本。保存订单须带原 `revision`，行数变化须另行导入。
+- 从 `GET /datasets` 获取 `master_revision` 和 `order_summary.revision`，通过 `X-ALDS-Master` 和 `X-ALDS-Revision` 回传。公共维护、订单保存、尺寸补录及测算需校验相应版本。`PUT /master` 以请求体中的 `revision` 为准。版本冲突返回 409，重新核对后再提交。
+- `GET /drafts/{kind}` 读取本人草稿与冲突副本。`kind` 为 `orders` 或 `master`，后者要求维护权限。`PUT` 提交字符串基准 `base`、草稿修订 `revision`（初始为 0）和 `payload`。另起编辑传 `preserve=true` 保留原稿。冲突时非空内容另存并返回 409。正式保存后以新基准和匹配的草稿修订提交 `payload=null` 清空主稿。
+
 ## 主数据
 
 - `GET /master` 返回三张业务表、温区字典、测算设置和工作区版本标识。各表列及业务键见[主数据契约](dataset-contracts.md)。

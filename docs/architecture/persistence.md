@@ -21,6 +21,14 @@
 | `preference` | 订单列偏好、温区字典与高级测算设置 |
 | `schema_meta` | 结构版本 `2` 和主数据初始化标记 `4` |
 
+个人账号模式另有以下协作表。初始化标记为 `schema_meta.collaboration=1`，当前公共快照由 `schema_meta.master_head` 指向。
+
+| 表 | 用途 |
+|---|---|
+| `master_snapshot` | 前版、操作者、时间、来源、各表版本与校验值、温区和计算设置。通过 `master_change.snapshot` 关联变更 |
+| `order_batch`、`order_revision` | 本人批次、文件元数据和逐版规范化订单、原票与行标识、临时尺寸、公共快照引用。不保存原文件 |
+| `private_draft` | 按账号与对象区分主草稿和冲突副本。清空保留修订号，防止过期写入 |
+
 - 数据实际变化时按 `kind` 递增 `version`，旧版本保留用于追溯。
 - 行数据以 JSON 文本保存，导入时已统一为内部英文字段。
 - 连接启用 WAL、`busy_timeout=5000` 与外键检查。
