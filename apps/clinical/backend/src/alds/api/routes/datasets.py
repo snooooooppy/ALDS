@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import replace
 from io import BytesIO
 from urllib.parse import quote
@@ -22,6 +23,7 @@ from alds.api.schemas.datasets import (
 )
 from alds.api.schemas.simulations import CalculationSettings
 from alds.application import master_center as center
+from alds.application import quote_pages
 from alds.application.datasets import DatasetService
 from alds.application.master_data import OrderIssue
 from alds.application.orders import OrderSession
@@ -247,14 +249,47 @@ def master_center(
     request: Request, service: DatasetService = Depends(get_dataset_service)
 ) -> dict[str, object]:
     revision, data, settings, options = center.load(service.repository)
+    meta: dict[str, object] = {}
+    if request.headers.get("X-ALDS-Page") == "1":
+        meta["quote_count"] = len(data["quotes"])
+        counts = Counter(quote_pages.box_key(row) for row in data["quotes"])
+        meta["quote_refs"] = [[*key, n] for key, n in counts.items()]
+        data["quotes"] = []
     return dict(
         revision=revision,
         settings=CalculationSettings.model_validate(settings),
         box_options=options,
+        **meta,
         data=data,
         workspace=request.state.workspace.workspace_id,
         sample=request.state.workspace is not request.state.workspaces.original,
     )
+
+
+@router.post("/master/page")
+def quote_page(
+    request: Request,
+    body: quote_pages.QuotePage,
+    service: DatasetService = Depends(get_maintenance_service),
+) -> dict[str, object]:
+    # Cache only the published, unfiltered view. Never retain user edits or sample data.
+    repo = service.repository
+    current = repo.revision()
+    view = getattr(request.app.state, "quote_view", None)
+    if current and current == body.revision and view and view[0] == current:
+        _, data, metadata = view
+        if body == quote_pages.QuotePage(revision=current, page=body.page):
+            return quote_pages.slice_published(data["quotes"], metadata, body.page)
+    else:
+        revision, data, _, _ = center.load(repo)
+        if body.revision != revision:
+            raise AppError("STALE_DATA", "主数据已变化，请刷新后重新核对", 409)
+        if current and body == quote_pages.QuotePage(revision=revision, page=body.page):
+            result = quote_pages.page(data, body)
+            metadata = {k: result[k] for k in ("total", "count", "blocked", "choices")}
+            request.app.state.quote_view = (revision, data, metadata)
+            return result
+    return quote_pages.page(data, body)
 
 
 @router.get("/master/logs")
@@ -272,6 +307,7 @@ def save_center(
     revision: str = Body(...),
     data: center.Tables | None = Body(None),
     imported_keys: dict[str, list[str]] | None = Body(None),
+    quote_changes: quote_pages.QuoteChanges | None = Body(None),
     settings: CalculationSettings | None = Body(None),
     orders: OrderSession = Depends(get_order_session),
     service: DatasetService = Depends(get_maintenance_service),
@@ -285,6 +321,13 @@ def save_center(
         settings = None
     if write := write_context.get():
         write_context.set(replace(write, master=revision))
+    if quote_changes is not None:
+        if data is None or "quotes" in data:
+            raise AppError("INVALID_MASTER", "请单独提交报价变更", 422)
+        current, tables, _, _ = center.load(service.repository)
+        if current != revision:
+            raise AppError("STALE_DATA", "主数据已变化，请刷新后重新核对", 409)
+        data = {**tables, **data, "quotes": quote_changes.apply(tables["quotes"])}
     if center.save(
         service.repository,
         revision,

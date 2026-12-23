@@ -7,6 +7,7 @@ type Copy<T> = {
   created: string;
   conflict: string;
   payload: T | null;
+  available?: boolean;
 };
 
 // Serialize writes from this tab; another tab must win or receive a conflict copy.
@@ -14,7 +15,7 @@ export function usePrivateDraft<T extends object>(
   kind: 'master' | 'orders',
   base: string,
   payload: T | null,
-  restore: (value: T) => void,
+  restore: (value: T) => void | Promise<void>,
 ) {
   const url = API_PREFIX + '/drafts/' + kind;
   const state = useMemo(
@@ -36,6 +37,8 @@ export function usePrivateDraft<T extends object>(
   const [notice, setNotice] = useState('');
   const [ready, setReady] = useState(false);
   const restored = useRef(false);
+  const [attempt, retry] = useState(0);
+  const [reading, setReading] = useState(false);
 
   const enqueue = useCallback(
     (clear = false, nextBase = base) => {
@@ -79,24 +82,29 @@ export function usePrivateDraft<T extends object>(
     setNotice('');
     setReady(false);
     if (!base) return;
-    void request<Copy<T>[]>(url)
+    void request<Copy<T>[]>(kind === 'master' ? url + '/index' : url)
       .then((items) => {
         if (!active) return;
         const main = items.find((item) => !item.conflict);
         state.revision = main?.revision ?? 0;
-        state.preserve = Boolean(main?.payload);
-        setCopies(items.filter((item) => item.payload));
+        state.preserve = Boolean(main?.payload || main?.available);
+        setCopies(items.filter((item) => item.payload || item.available));
         state.ready = true;
         setReady(true);
       })
       .catch(() => {
-        if (active) setNotice('无法读取个人草稿，请刷新后重试');
+        if (active)
+          setNotice(
+            kind === 'master'
+              ? '个人草稿暂不可用，仍可保存正式修改。'
+              : '无法读取个人草稿，请刷新后重试',
+          );
       });
     return () => {
       active = false;
       if (state.pending) void enqueue().catch(() => {});
     };
-  }, [state, base, url, enqueue]);
+  }, [state, base, url, enqueue, kind, attempt]);
 
   useEffect(() => {
     if (!base || !ready || !state.ready || state.failed) return;
@@ -122,21 +130,45 @@ export function usePrivateDraft<T extends object>(
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
+  async function read(item: Copy<T>, apply = false) {
+    setReading(true);
+    try {
+      const value =
+        item.payload ??
+        (await request<T>(
+          url +
+            '/content?' +
+            new URLSearchParams({ revision: String(item.revision), conflict: item.conflict }),
+          { timeoutMs: 120000 },
+        ));
+      if (!apply) return download(value);
+      restored.current = true;
+      await restore(value);
+      state.preserve = false;
+      setNotice('已恢复个人草稿，尚未正式保存');
+    } catch (e) {
+      restored.current = false;
+      setNotice(e instanceof Error ? e.message : '无法读取草稿');
+    } finally {
+      setReading(false);
+    }
+  }
   const main = copies.find((item) => !item.conflict && item.base === base);
   const panel =
     base && (notice || copies.length > 0) ? (
       <div role="status" className="notice">
         {notice}
-        {main?.payload && !payload && (
+        {!ready && kind === 'master' && (
+          <button className="plain" type="button" onClick={() => retry((n) => n + 1)}>
+            重试读取
+          </button>
+        )}
+        {main && !payload && (
           <button
             type="button"
             className="plain"
-            onClick={() => {
-              state.preserve = false;
-              restored.current = true;
-              restore(main.payload!);
-              setNotice('已恢复个人草稿，尚未正式保存');
-            }}
+            disabled={reading}
+            onClick={() => void read(main, true)}
           >
             恢复上次草稿
           </button>
@@ -149,7 +181,8 @@ export function usePrivateDraft<T extends object>(
                 className="plain"
                 type="button"
                 key={item.conflict || 'main'}
-                onClick={() => download(item.payload!)}
+                disabled={reading}
+                onClick={() => void read(item)}
               >
                 {item.conflict ? '冲突副本' : item.base === base ? '个人草稿' : '旧版草稿'} ·{' '}
                 {new Date(item.created).toLocaleString()} · 下载
@@ -166,6 +199,14 @@ export function usePrivateDraft<T extends object>(
     ) : null;
   return {
     panel,
+    reading,
+    beforePublish: () => {
+      // A failed publish must leave the pending draft available for automatic recovery.
+      window.clearTimeout(state.timer);
+    },
+    publishFailed: () => {
+      if (state.pending) void enqueue().catch(() => {});
+    },
     flush: () => enqueue(),
     clear: (nextBase?: string) => enqueue(true, nextBase).catch(() => {}),
     paste: (data: T) => {

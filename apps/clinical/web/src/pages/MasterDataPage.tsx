@@ -1,5 +1,6 @@
+import { useQuotePage } from '@/modules/datasets/useQuotePage';
 import { MasterRecovery } from '@/modules/datasets/MasterRecovery';
-import { account } from '@/services/httpClient';
+import { account, request } from '@/services/httpClient';
 import { usePrivateDraft } from '@/services/usePrivateDraft';
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { Form } from 'antd';
@@ -23,6 +24,7 @@ import {
   referenceWarning,
   suppliers,
   snapshot,
+  quoteChanges,
   tabs,
   url,
   type Row,
@@ -68,6 +70,9 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
   function revert() {
     void sync.clear();
     setEditedSettings(undefined);
+    setKnown(base.data.quotes);
+    setComplete(base.quote_count === undefined);
+    quotes.reset();
     setData(base.data);
     form.resetFields();
     setSettingsDirty(false);
@@ -78,6 +83,11 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
   const [data, setData] = useState(base.data),
     [operation, setOperation] = useState<'save' | 'preview' | null>(null),
     [failure, setFailure] = useState('');
+  const [known, setKnown] = useState(base.data.quotes);
+  const [complete, setComplete] = useState(base.quote_count === undefined);
+  const paged = !complete;
+  const baseline = useMemo(() => ({ ...base.data, quotes: known }), [base, known]);
+  const quoting = paged && tab === 'quotes' && !calculation;
   const busy = operation !== null;
   const [search, find] = useState(''),
     [supplier, choose] = useState(''),
@@ -94,42 +104,61 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
   }>();
   const [editing, focusRow] = useState('');
   const original = useMemo(
-    () => new Map(kinds.flatMap((k) => base.data[k]).map((r) => [r.id, r])),
-    [base],
+    () => new Map(kinds.flatMap((k) => baseline[k]).map((r) => [r.id, r])),
+    [baseline],
   );
-  const dirty = new Set<string>(),
-    present = new Set<string>();
-  for (const k of kinds)
-    for (const r of data[k]) {
-      present.add(r.id);
-      const old = original.get(r.id);
-      if (old !== r && JSON.stringify(r) !== JSON.stringify(old)) dirty.add(r.id);
-    }
+  const { dirty, present } = useMemo(() => {
+    const dirty = new Set<string>(),
+      present = new Set<string>();
+    for (const k of kinds)
+      for (const r of data[k]) {
+        present.add(r.id);
+        const old = original.get(r.id);
+        if (old !== r && JSON.stringify(r) !== JSON.stringify(old)) dirty.add(r.id);
+      }
+    return { dirty, present };
+  }, [original, data]);
   const tableCount = dirty.size + [...original.keys()].filter((id) => !present.has(id)).length;
   const count = tableCount + Number(settingsDirty);
   const draftPayload = useMemo(
     () =>
       count
         ? {
-            data,
+            data: {
+              ...Object.fromEntries(
+                kinds
+                  .filter((k) => k !== 'quotes' && data[k] !== base.data[k])
+                  .map((k) => [k, data[k]]),
+              ),
+              quotes: data.quotes.filter((r) => dirty.has(r.id)),
+            } as Partial<typeof data>,
+            quoteOriginals: known.filter((r) => dirty.has(r.id) || !present.has(r.id)),
             settings: settingsDirty ? editedSettings : undefined,
             imports: kinds.flatMap((k) =>
               data[k].filter((r) => imported.current.has(r)).map((r) => r.id),
             ),
           }
         : null,
-    [data, count, settingsDirty, editedSettings],
+    [data, count, settingsDirty, editedSettings, known, dirty, present, base],
   );
   const sync = usePrivateDraft(
     'master',
     account.id && account.maintain && !base.sample ? base.revision : '',
     draftPayload,
-    (restored) => {
+    async (restored) => {
+      if (restored.quoteOriginals) {
+        setKnown(restored.quoteOriginals);
+        setComplete(false);
+      } else {
+        setKnown(await readAllQuotes());
+        setComplete(true);
+      }
+      const restoredData = { ...base.data, ...restored.data };
       const ids = new Set(restored.imports);
       imported.current = new WeakSet(
-        kinds.flatMap((k) => restored.data[k].filter((r) => ids.has(r.id))),
+        kinds.flatMap((k) => restoredData[k].filter((r) => ids.has(r.id))),
       );
-      setData(restored.data);
+      setData(restoredData);
       if (restored.settings) {
         form.setFieldsValue(restored.settings);
         setEditedSettings(restored.settings);
@@ -168,40 +197,84 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
     reset();
   }, [tab, calculation]);
   const errors = useMemo(
-    () => issues(tab, data[tab], data, { saved: base.data }),
-    [tab, data, base],
+    () => issues(tab, data[tab], data, { saved: baseline }),
+    [tab, data, baseline],
   );
-  const blocked = useMemo(() => pending(tab, data[tab], data), [tab, data]);
+  const changes = quoteChanges(known, data.quotes, dirty);
+  const quotes = useQuotePage(
+    quoting
+      ? {
+          revision: base.revision,
+          search,
+          supplier,
+          zone,
+          state,
+          changes,
+          geo: data.geo === base.data.geo ? undefined : data.geo,
+          errors: [...errors.keys()],
+        }
+      : null,
+    editing,
+    base.workspace,
+  );
+  const page = quotes.result;
+  const modified = new Map(data.quotes.map((r) => [r.id, r]));
+  const pageRows = new Map(page?.rows.map((r) => [r.id, r]));
+  const shown = quoting
+    ? Object.keys(page?.indices ?? {}).flatMap((id) => {
+        const row = modified.get(id) ?? (original.has(id) ? undefined : pageRows.get(id));
+        return row ? [row] : [];
+      })
+    : data[tab];
+  const blocked = pending(tab, shown, data);
+  const pendingCount = quoting ? (page?.blocked ?? 0) : blocked.size;
+  const totalQuotes = paged
+    ? (base.quote_count ?? 0) + data.quotes.length - known.length
+    : data.quotes.length;
+  async function readAllQuotes() {
+    const full = await request<Snapshot>(url, { timeoutMs: 120000 });
+    if (full.workspace !== base.workspace || full.revision !== base.revision)
+      throw new Error('主数据已变化，请刷新后重新核对');
+    return full.data.quotes.map((r, i) => ({ ...r, id: 'quotes' + i }));
+  }
+  function include(rows: Row[]) {
+    if (!quoting) return data[tab];
+    const unseen = rows.filter((r) => !original.has(r.id) && !modified.has(r.id));
+    if (unseen.length) setKnown([...known, ...unseen]);
+    return data.quotes.concat(unseen);
+  }
   const carriers = useMemo(() => suppliers(data), [data]);
   const searchText = search.toLowerCase().replace(/\s/g, '');
-  const visible = data[tab].filter(
-    (r) =>
-      r.id === editing ||
-      ((!state || (state === 'errors' ? errors.has(r.id) : blocked.has(r.id))) &&
-        (!supplier || r.supplier_id === supplier) &&
-        (!zone || (tab === 'zones' ? r.enabled : r.temperature) === zone) &&
-        (!searchText ||
-          Object.entries(r)
-            .filter(([k]) => k !== 'id')
-            .map(([, v]) => v)
-            .join(' ')
-            .toLowerCase()
-            .replace(/\s/g, '')
-            .includes(searchText))),
-  );
+  const visible = quoting
+    ? shown
+    : data[tab].filter(
+        (r) =>
+          r.id === editing ||
+          ((!state || (state === 'errors' ? errors.has(r.id) : blocked.has(r.id))) &&
+            (!supplier || r.supplier_id === supplier) &&
+            (!zone || (tab === 'zones' ? r.enabled : r.temperature) === zone) &&
+            (!searchText ||
+              Object.entries(r)
+                .filter(([k]) => k !== 'id')
+                .map(([, v]) => v)
+                .join(' ')
+                .toLowerCase()
+                .replace(/\s/g, '')
+                .includes(searchText))),
+      );
   function update(rows: Row[]) {
     setFailure('');
     setData({ ...data, [tab]: rows });
   }
   function edit(rows: Row[], k: string, v: string) {
     if (tab === 'zones' && k === 'enabled' && v === '0') {
-      const warning = referenceWarning(tab, rows, data);
+      const warning = referenceWarning(tab, rows, data, paged ? base.quote_refs : undefined, known);
       if (warning) return window.alert(warning);
     }
-    const selected = new Set(rows);
+    const selected = new Set(rows.map((r) => r.id));
     update(
-      data[tab].map((row) => {
-        if (!selected.has(row) || row[k] === v) return row;
+      include(rows).map((row) => {
+        if (!selected.has(row.id) || row[k] === v) return row;
         const next = { ...row, [k]: v };
         if (tab === 'quotes' && (k === 'temperature' || k === 'supplier_id')) next.box_id = '';
         return next;
@@ -209,22 +282,25 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
     );
   }
   function remove(rows: Row[]) {
-    const warning = referenceWarning(tab, rows, data);
+    const warning = referenceWarning(tab, rows, data, paged ? base.quote_refs : undefined, known);
     if (warning) return window.alert(warning);
     if (
-      (rows.length > 1 || original.has(rows[0].id)) &&
+      (rows.length > 1 || original.has(rows[0].id) || rows[0].id.startsWith('quotes')) &&
       !window.confirm('确认删除 ' + rows.length + ' 条' + tabs[tab] + '记录？保存全部更改后生效。')
     )
       return;
-    const selected = new Set(rows);
-    const items = data[tab].flatMap((row, index) => (selected.has(row) ? [{ row, index }] : []));
+    const selected = new Set(rows.map((r) => r.id));
+    const current = include(rows);
+    const items = current.flatMap((row, index) => (selected.has(row.id) ? [{ row, index }] : []));
     setRemoved({ tab, items });
-    update(data[tab].filter((row) => !selected.has(row)));
+    focusRow('');
+    quotes.grid.select([]);
+    update(current.filter((row) => !selected.has(row.id)));
   }
   async function save() {
     if (tableCount)
       for (const k of kinds) {
-        const n = issues(k, data[k], data, { saved: base.data }).size;
+        const n = issues(k, data[k], data, { saved: baseline }).size;
         if (n) {
           if (k === tab) {
             reset();
@@ -257,12 +333,13 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
         const warning = dimensionLossWarning(base.data.pv, data.pv);
         if (warning && !window.confirm(warning + '确定覆盖并保存吗？')) return;
       }
-      await sync.flush();
+      sync.beforePublish();
       const result = await snapshot(
         base,
         tableCount ? data : undefined,
         settings,
         imported.current,
+        paged ? changes : undefined,
       );
       setSettingsDirty(false);
       await sync.clear(result.revision);
@@ -271,6 +348,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
       setRemoved(undefined);
       showToast('主数据已保存，请重新执行测算', 'success');
     } catch (e) {
+      sync.publishFailed();
       setFailure(e instanceof Error ? e.message : String(e));
     } finally {
       setOperation(null);
@@ -281,6 +359,21 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
     setFailure('');
     try {
       const rows = await preview(tab, file);
+      if (quoting) {
+        const all = await readAllQuotes();
+        setKnown(all);
+        setComplete(true);
+        setData({
+          ...data,
+          quotes: [
+            ...changes.added,
+            ...all.flatMap((r) => {
+              const next = modified.get(r.id);
+              return next ? [next] : original.has(r.id) ? [] : [r];
+            }),
+          ],
+        });
+      }
       fileName(file.name);
       setBatch(rows);
     } catch (e) {
@@ -292,7 +385,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
   return (
     <fieldset
       className="mc"
-      disabled={busy}
+      disabled={busy || sync.reading}
       onFocus={(e) => focusRow((e.target as HTMLElement).closest('tr')?.dataset.rowKey ?? '')}
       onBlur={() => focusRow('')}
     >
@@ -356,6 +449,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
               className="portal-btn"
               onClick={() => {
                 reset();
+                quotes.reset();
                 update([blank(tab), ...data[tab]]);
               }}
             >
@@ -415,7 +509,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
             >
               <Icon name={t} />
               {tabs[t]}
-              <b>{data[t].length}</b>
+              <b>{t === 'quotes' ? totalQuotes : data[t].length}</b>
             </Link>
           ))}
           <Link to="#calculation" aria-current={calculation ? 'page' : undefined}>
@@ -483,7 +577,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
                   active(data).map((z) => <option key={z}>{z}</option>)
                 )}
               </select>
-              {(errors.size > 0 || blocked.size > 0 || state) && (
+              {(errors.size > 0 || pendingCount > 0 || state) && (
                 <select
                   aria-label="筛选测算状态"
                   value={state}
@@ -491,7 +585,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
                 >
                   <option value="">全部记录</option>
                   <option value="errors">待修正（{errors.size}）</option>
-                  {tab !== 'zones' && <option value="blocked">待补（{blocked.size}）</option>}
+                  {tab !== 'zones' && <option value="blocked">待补（{pendingCount}）</option>}
                 </select>
               )}
               {(search || zone || supplier || state) && (
@@ -523,8 +617,19 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
                 )}
               </span>
             </div>
+            {quotes.failure && (
+              <div role="alert">
+                {quotes.failure}
+                <button type="button" onClick={quotes.retry}>
+                  重试
+                </button>
+              </div>
+            )}
+
             <CenterGrid
-              key={[tab, state, data[tab].length].join(':')}
+              remote={quoting ? quotes.grid : undefined}
+              loading={quotes.loading}
+              key={[tab, state, quoting ? 'paged' : data[tab].length].join(':')}
               scope={JSON.stringify([search, supplier, zone])}
               tab={tab}
               rows={visible}
@@ -544,7 +649,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
         <ImportReview
           filename={filename}
           initial={batch}
-          saved={base.data}
+          saved={baseline}
           tab={tab}
           data={data}
           onClose={() => setBatch(null)}

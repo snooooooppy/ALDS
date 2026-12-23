@@ -13,6 +13,10 @@ export const router = createBrowserRouter(
         </div>
       ),
       children: [
+        {
+          path: 'history',
+          lazy: async () => ({ Component: (await import('@/pages/HistoryPage')).HistoryPage }),
+        },
         { index: true, element: <Navigate to="/data-preparation" replace /> },
         {
           path: 'master-data',

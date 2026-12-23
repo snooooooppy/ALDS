@@ -308,6 +308,40 @@ export interface paths {
         patch: operations["edit_row_api_v1_datasets__kind__rows__index__patch"];
         trace?: never;
     };
+    "/api/v1/drafts/master/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Master Content */
+        get: operations["master_content_api_v1_drafts_master_content_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/drafts/master/index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Master Index */
+        get: operations["master_index_api_v1_drafts_master_index_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/drafts/{kind}": {
         parameters: {
             query?: never;
@@ -440,6 +474,23 @@ export interface paths {
         get: operations["master_logs_api_v1_master_logs_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/master/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Quote Page */
+        post: operations["quote_page_api_v1_master_page_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1137,6 +1188,7 @@ export interface components {
             imported_keys?: {
                 [key: string]: string[];
             } | null;
+            quote_changes?: components["schemas"]["QuoteChanges"] | null;
             /** Revision */
             revision: string;
             settings?: components["schemas"]["CalculationSettings"] | null;
@@ -2312,6 +2364,66 @@ export interface components {
              */
             weight_g: number | null;
         };
+        /** QuoteChanges */
+        QuoteChanges: {
+            /** Added */
+            added?: {
+                [key: string]: string;
+            }[];
+            /** Edits */
+            edits?: {
+                [key: string]: {
+                    [key: string]: string;
+                } | null;
+            };
+        };
+        /** QuotePage */
+        QuotePage: {
+            /**
+             * All Selected
+             * @default false
+             */
+            all_selected: boolean;
+            changes?: components["schemas"]["QuoteChanges"];
+            /** Errors */
+            errors?: string[];
+            /** Filters */
+            filters?: {
+                [key: string]: string[];
+            };
+            /** Geo */
+            geo?: {
+                [key: string]: string;
+            }[] | null;
+            /**
+             * Page
+             * @default 0
+             */
+            page: number;
+            /** Revision */
+            revision: string;
+            /**
+             * Search
+             * @default
+             */
+            search: string;
+            sort?: components["schemas"]["Sort"] | null;
+            /**
+             * State
+             * @default
+             */
+            state: string;
+            /**
+             * Supplier
+             * @default
+             */
+            supplier: string;
+            /**
+             * Zone
+             * @default
+             */
+            zone: string;
+        };
         /** Reservation */
         Reservation: {
             /** Box */
@@ -2652,6 +2764,16 @@ export interface components {
             selection_version: number;
             /** Simulation Id */
             simulation_id: string;
+        };
+        /** Sort */
+        Sort: {
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "ascend" | "descend";
+            /** Key */
+            key: string;
         };
         /**
          * StatusKind
@@ -3376,6 +3498,62 @@ export interface operations {
             };
         };
     };
+    master_content_api_v1_drafts_master_content_get: {
+        parameters: {
+            query: {
+                revision: number;
+                conflict?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    master_index_api_v1_drafts_master_index_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+        };
+    };
     drafts_api_v1_drafts__kind__get: {
         parameters: {
             query?: never;
@@ -3663,6 +3841,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    quote_page_api_v1_master_page_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuotePage"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
