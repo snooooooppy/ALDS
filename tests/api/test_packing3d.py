@@ -14,8 +14,12 @@ from alds.domain.master import FIELDS
 
 from .test_simulations import _replace_master
 
+pytestmark = pytest.mark.usefixtures("solver_defaults")
+
 
 def upload(client: TestClient, kind: str, rows: str) -> int:
+    if kind == "geo":
+        rows = "\n".join(r + ",1" for r in rows.splitlines())
     header = ",".join(FIELDS[kind].values())
     data = (header + "\n" + rows + "\n").encode()
     return client.post(
@@ -41,7 +45,7 @@ def test_equivalent_temperature_is_normalized_on_all_tables(client: TestClient) 
 
 def test_contracts(client: TestClient) -> None:
     assert client.get("/api/v1/datasets").json()["missing"] == []
-    for kind, width in (("quotes", 7), ("geo", 6), ("pv", 6)):
+    for kind, width in (("quotes", 7), ("geo", 7), ("pv", 6)):
         book = load_workbook(BytesIO(client.get(f"/api/v1/templates/{kind}").content))
         sheet = book.worksheets[0]
         assert sheet.max_column == width

@@ -45,7 +45,16 @@ def _replace_master(client: TestClient, **tables: list[list[str]]) -> None:
     state = client.get(url).raise_for_status().json()
     data = state["data"]
     for kind, rows in tables.items():
-        data[kind] = [dict(zip(FIELDS[kind], row, strict=True)) for row in rows]
+        data[kind] = [
+            dict(
+                zip(
+                    FIELDS[kind],
+                    [*row, "1"] if kind == "geo" and len(row) == 6 else row,
+                    strict=True,
+                )
+            )
+            for row in rows
+        ]
     response = client.put(url, json={"revision": state["revision"], "data": data})
     assert response.is_success, response.text
     client.headers["X-ALDS-Master"] = response.json()["revision"]
@@ -154,8 +163,8 @@ def test_initial_master_data_can_price_a_real_route_without_edits(
     payload = {"parameters": {"suppliers": ["中集冷云"], "default_origin_city": "苏州"}}
     result = client.post("/api/v1/simulations", json=payload).raise_for_status().json()
     (order,) = result["orders"]
-    assert order["current_amount"] == "74.70"
-    assert order["proposals"][0]["segments"][0]["box_id"] == "28L"
+    assert order["current_amount"] == "66.40"
+    assert order["proposals"][0]["segments"][0]["box_id"] == "12L"
 
 
 def test_load_sample_orders_and_template(client: TestClient) -> None:
@@ -363,8 +372,8 @@ def test_commit_and_export_workbooks(client: TestClient) -> None:
     appointment_export = client.get(f"/api/v1/simulations/{sid}/exports/appointment")
     assert appointment_export.status_code == 200, appointment_export.text
     appointment_book = load_workbook(io.BytesIO(appointment_export.content))
-    assert appointment_book.sheetnames == ["Sheet1"]
-    detail_rows = list(appointment_book["Sheet1"].iter_rows(values_only=True))
+    assert appointment_book.sheetnames == ["原订单推荐信息", "供应商预约信息", "箱型数量汇总"]
+    detail_rows = list(appointment_book["原订单推荐信息"].iter_rows(values_only=True))
     assert len(detail_rows) > 1
 
 
@@ -427,34 +436,55 @@ def test_formula_injection_guard() -> None:
             }
         ],
     }
-    data = build_appointment_workbook([order, dict(order, plan_no="P002")])
+    order["origin"] = "苏州"
+    order["originals"] = [
+        dict(
+            plan_id="P001",
+            center_id="01",
+            hospital_city="北京",
+            hospital_name="医院",
+            hospital_address="地址",
+            receiver="测试",
+            receiver_phone="0123",
+            backup_receiver="",
+            backup_contact="",
+            arrival_time="",
+            special_requirement="",
+            drug_name=row["drug_name"],
+            drug_sap=row["sap_code"],
+            qty=row["qty"],
+        )
+        for row in order["rows"]
+    ]
+    for seg in order["proposals"][0]["segments"]:
+        seg["zone_id"] = seg["zone_label"] = seg["unit_id"]
+    data = build_appointment_workbook([order])
     book = load_workbook(io.BytesIO(data))
-    sheet = book["Sheet1"]
-    assert sheet["G2"].value == "'=1+1"
-    assert sheet["E2"].value == "01"
-    assert sheet["F3"].value == "002"
-    assert sheet["I3"].value == 20
-    assert sheet["K4"].value == "BX28"
-    assert sheet["M2"].value == 585.9
-    assert sheet["N5"].value == 864.9
-    assert sheet["D5"].value == "P002"
-    assert sheet["A2"].value == "⚪"
-    assert sheet.max_column == 14
-    reference = load_workbook(Path(__file__).parents[1] / "fixtures" / "模拟结果订单信息.xlsx")
-    assert book.sheetnames == reference.sheetnames
-    assert next(sheet.values) == next(reference["Sheet1"].values)
-    assert sheet.merged_cells == reference["Sheet1"].merged_cells
+    sheet, booking, counts = book.worksheets
+    assert sheet["F2"].value == "'=1+1"
+    assert sheet["C2"].value == "01"
+    assert sheet["G4"].value == "002"
+    assert sheet["J4"].value == 20
+    assert sheet["AM2"].value == 864.9
+    assert sheet.max_column == 40
+    assert booking["B1"].value == "供应商" and booking["B2"].value == "中集冷云"
+    assert booking["C2"].value is None and booking["U2"].value == "需要"
+    assert booking["M2"].value == "0123"
+    assert counts.max_row == 3
 
     segment = order["proposals"][0]["segments"][1]
     segment["box_parts"] = [
         {"box_id": "BX12", "count": 2, "unit_price": "100.00"},
         {"box_id": "BX28", "count": 1, "unit_price": "79.00"},
     ]
-    mixed = load_workbook(io.BytesIO(build_appointment_workbook([order])))["Sheet1"]
-    assert [mixed[f"K{i}"].value for i in (4, 5)] == ["BX12", "BX28"]
-    assert [mixed[f"M{i}"].value for i in (4, 5)] == [100, 79]
-    assert mixed["I5"].value is None
-    assert mixed["N2"].value == 864.9
+    mixed = load_workbook(io.BytesIO(build_appointment_workbook([order])))
+    assert [r[18:20] for r in list(mixed.worksheets[1].values)[1:]] == [
+        ("BX130", 1),
+        ("BX12", 2),
+        ("BX28", 1),
+    ]
+    assert sum(r[2] for r in list(mixed.worksheets[2].values)[1:]) == 4
+    assert mixed.worksheets[0].max_row == 4
 
 
 def test_dataset_change_expires_simulation(client: TestClient) -> None:
@@ -1108,7 +1138,7 @@ def test_master_calculation_settings_survive_restart_and_isolate_sample(tmp_path
     with _client(tmp_path) as client:
         _seed_all(client)
         initial = client.get(url).json()
-        assert initial["settings"]["alpha"] == "0.80"
+        assert initial["settings"]["alpha"] == "0.9"
         assert initial["settings"]["strategy"] == "cost"
         assert "compare_multi_box_cost" not in initial["settings"]
         settings = {

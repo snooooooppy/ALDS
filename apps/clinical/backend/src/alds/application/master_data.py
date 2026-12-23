@@ -38,6 +38,8 @@ class RouteIssue:
 def _route_issue(box: Row | None, quote: Row) -> RouteIssue | None:
     if box is None:
         return RouteIssue("geo", "请补充同供应商、箱型和温区的箱型规格")
+    if box.get("enabled") == "0":
+        return RouteIssue("geo", "该供应商、箱型和温区的规格已停用")
     if not has_dimensions(box):
         return RouteIssue("geo", "请补齐箱型有效内尺寸")
     if _positive(quote.get("unit_price", "")) is None:
@@ -79,7 +81,7 @@ def prepare(
     geo_rows = [
         dict(r, dim_unit="mm", nominal_volume_l=str(M.liters(r)), volume_threshold_factor=alpha)
         for r in boxes.values()
-        if has_dimensions(r)
+        if r.get("enabled") != "0" and has_dimensions(r)
     ]
     zones = {
         (B.zone_key_from_raw(M.zone_input(t)) or ("label", t)): (t, t, t == "干冰")

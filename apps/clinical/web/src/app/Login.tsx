@@ -62,6 +62,9 @@ export function Login() {
           <Button type="primary" block loading={busy} htmlType="submit">
             登录
           </Button>
+          <Button type="link" block href="/">
+            前往门户注册账号
+          </Button>
         </Form>
       </Card>
     </main>

@@ -1,3 +1,4 @@
+import { ResizableTable, ResizeHeader } from '@alds/workbench/resizable-table';
 import { useState, useEffect } from 'react';
 import { ORDER_COLUMNS } from '@/config/orderColumns';
 import { getTemperatures, type OrderRow } from '@/services/api';
@@ -76,12 +77,14 @@ export function OrderTableDialog({
         ))}
       </datalist>
       <div className="tblwrap" style={{ maxHeight: '58vh' }}>
-        <table>
+        <ResizableTable scopeKey={visible.map((c) => c.key).join(',')}>
           <thead>
             <tr>
-              <th>{table.header('line', '行')}</th>
+              <ResizeHeader>{table.header('line', '行')}</ResizeHeader>
               {visible.map((column) => (
-                <th key={column.key}>{table.header(column.key, column.label)}</th>
+                <ResizeHeader key={column.key}>
+                  {table.header(column.key, column.label)}
+                </ResizeHeader>
               ))}
             </tr>
           </thead>
@@ -105,7 +108,7 @@ export function OrderTableDialog({
               </tr>
             ))}
           </tbody>
-        </table>
+        </ResizableTable>
       </div>
     </Modal>
   );

@@ -37,6 +37,8 @@ def preview(tab: Tab, filename: str, content: bytes) -> list[Row]:
     aliases = {**{v: k for k, v in columns.items()}, **m.ALIASES.get(tab, {})}
     headers = tuple(aliases.get(h, h) for h in sheet.headers)
     missing = set(columns) - set(headers)
+    if tab == "geo":
+        missing.discard("enabled")
     extra = set(headers) - set(columns)
     if missing or extra or len(headers) != len(set(headers)):
         raise AppError(
@@ -70,6 +72,7 @@ def load(repo: DatasetRepository) -> tuple[str, Tables, dict[str, Any], list[Row
     options = [
         dict(supplier=b["supplier_id"], box=b["box_id"], temperature=b["temperature"])
         for b in data["geo"]
+        if b.get("enabled") != "0"
     ]
     return revision, data, settings, options
 

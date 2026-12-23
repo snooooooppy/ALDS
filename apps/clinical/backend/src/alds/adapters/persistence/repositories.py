@@ -24,7 +24,7 @@ from alds.adapters.persistence.models import DatasetVersion, MasterChange, Prefe
 from alds.domain.master import FIELDS, TEMPERATURES, business_key, default_zone
 from alds.shared.errors import AppError
 
-MASTER_BASELINE = "4"
+MASTER_BASELINE = "5"
 
 
 @dataclass(frozen=True)
@@ -475,7 +475,13 @@ class DatasetRepository:
             return self._latest_many(session, kinds), self._temperatures(session)
 
     def initialize_master_data(
-        self, load: Callable[[], Mapping[str, tuple[str, list[dict[str, str]]]]]
+        self,
+        load: Callable[
+            [],
+            tuple[
+                Mapping[str, tuple[str, list[dict[str, str]]]], list[dict[str, str]], dict[str, Any]
+            ],
+        ],
     ) -> None:
         with self._session_factory() as session, session.begin():
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
@@ -483,19 +489,7 @@ class DatasetRepository:
             marker = session.get(SchemaMeta, key)
             if marker is not None and marker.value == MASTER_BASELINE:
                 return
-            if marker is not None and marker.value == "3":
-                # Keep the operator's edits and the original version for audit.
-                geo = self._latest_record(session, "geo")
-                if geo is not None:
-                    columns = tuple(FIELDS["geo"])
-                    rows = [{k: r[k] for k in columns} for r in json.loads(geo.rows_json)]
-                    session.add(
-                        _dataset_record("geo", geo.version + 1, geo.source_file, columns, rows)
-                    )
-                marker.value = MASTER_BASELINE
-                return
-            # The three templates form one baseline. Never mix them with an old table.
-            datasets = load()
+            datasets, zones, settings = load()
             if set(datasets) != {"pv", "geo", "quotes"}:
                 raise ValueError("初始化需要完整的产品、箱型和报价数据")
             for kind, (source, rows) in datasets.items():
@@ -507,12 +501,6 @@ class DatasetRepository:
                 ) + 1
                 session.add(_dataset_record(kind, version, source, tuple(FIELDS[kind]), rows))
             if marker is not None:
-                session.execute(
-                    delete(Preference).where(
-                        Preference.key.in_(["master.zone_details", "master.calculation"])
-                    )
-                )
-                # Retire old optional limits together with the old box identifiers.
                 cap_version = session.scalar(
                     select(func.max(DatasetVersion.version)).where(DatasetVersion.kind == "cap")
                 )
@@ -520,7 +508,13 @@ class DatasetRepository:
                     session.add(
                         _dataset_record("cap", cap_version + 1, "初始化", tuple(FIELDS["cap"]), [])
                     )
-            self._write_temperatures(session, list(TEMPERATURES))
+            self._write_temperatures(
+                session, [z["temperature"] for z in zones if z["enabled"] == "1"]
+            )
+            session.merge(
+                Preference(key="master.zone_details", value=json.dumps(zones, ensure_ascii=False))
+            )
+            session.merge(Preference(key="master.calculation", value=json.dumps(settings)))
             session.merge(SchemaMeta(key=key, value=MASTER_BASELINE))
 
     def save(

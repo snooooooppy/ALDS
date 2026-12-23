@@ -126,6 +126,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     accounts = Accounts(database.path, secure=public_scheme == "https")
     accounts.initialize(enabled, database.backup_dir)
+    if enabled:
+        accounts.bootstrap_admin()
     dataset_repository = DatasetRepository(database.session_factory)
     load_initial_master_data(dataset_repository)
     if enabled:
@@ -206,12 +208,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request.state.request_id = request_id
 
         path = request.url.path
-        login = path == f"{API_PREFIX}/session/login" and request.method == "POST"
+        public_auth = request.method == "POST" and path in {
+            f"{API_PREFIX}/session/login",
+            f"{API_PREFIX}/session/register",
+        }
         if (
             app.state.accounts
             and path.startswith(API_PREFIX)
             and path.rstrip("/") != f"{API_PREFIX}/health"
-            and not login
+            and not public_auth
         ):
             user = await run_in_threadpool(
                 accounts.resolve, request.cookies.get(accounts.cookie, "")
@@ -234,7 +239,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 PreferencesRepository(database.session_factory, user.user_id)
             )
         request.state.workspace = request.state.workspaces.current
-        if login:
+        if public_auth:
             if (
                 not app.state.accounts
                 or request.headers.get("origin") != f"{public_scheme}://{public_host}:{public_port}"

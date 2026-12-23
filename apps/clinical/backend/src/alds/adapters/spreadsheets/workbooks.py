@@ -7,15 +7,17 @@
 from __future__ import annotations
 
 import io
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
+from copy import copy
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
-from openpyxl import Workbook
-from openpyxl.styles import Alignment, Border, Font, Side
+from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
+from alds.adapters.spreadsheets.orders import ORDER_CN_TO_EN
 from alds.domain import costs as CC
 from alds.domain import schema as SCH
 from alds_spreadsheet.writer import EDIT_FILL as _EDIT_FILL
@@ -464,128 +466,135 @@ def _exceptions(result: dict[str, Any], shipped: set[str], capacity_label: str) 
     return [common + ["订单行号", "药物SAP编码", "待维护项目", "发运状态"]] + abnormal
 
 
-_APPOINTMENT_HEADERS = (
-    "选择",
-    "供应商",
-    "申请人",
-    "方案编号",
-    "中心编号",
-    "SAP编码",
-    "药品名称",
-    "温区",
-    "数量",
-    "状态",
-    "推荐箱型",
-    "箱数",
-    "单箱金额",
-    "整票金额",
-)
-
-
 def build_appointment_workbook(orders: Iterable[dict[str, Any]]) -> bytes:
-    """与结果页共用已保存的药品行、温区分段及最终选定报价。"""
-    workbook = Workbook()
-    sheet = workbook.worksheets[0]
-    sheet.title = "Sheet1"
-    sheet.append(_APPOINTMENT_HEADERS)
-    for col, width in enumerate((7, 20, 14, 19, 14, 22, 37, 17, 9, 20, 20, 9, 14, 15), 1):
-        sheet.column_dimensions[get_column_letter(col)].width = width
+    """Use the three supplied sheets. Never export template examples or rival offers."""
+    book = load_workbook(Path(__file__).resolve().parents[2] / "resources/appointment.xlsx")
+    detail, booking, totals = book.worksheets
 
-    def merge(start: int, end: int, cols: tuple[int, ...]) -> None:
-        if end > start:
-            for col in cols:
-                sheet.merge_cells(start_row=start, end_row=end, start_column=col, end_column=col)
+    def style_of(cell: Any) -> Any:
+        # openpyxl does not move style metadata when inserting a column.
+        return copy(cell._style)
 
-    cursor = 2
+    booking.insert_cols(2)
+    for i in (1, 2):
+        target: Any = booking.cell(i, 2)
+        target._style = style_of(booking.cell(i, 3))
+    booking.cell(1, 2).value = "供应商"
+    for i in range(22, 2, -1):
+        booking.column_dimensions[get_column_letter(i)].width = booking.column_dimensions[
+            get_column_letter(i - 1)
+        ].width
+    booking.column_dimensions["B"].width = 18
+    styles = {}
+    for sheet in book:
+        styles[sheet.title] = [style_of(cell) for cell in sheet[2]]
+        for group in list(sheet.merged_cells.ranges):
+            sheet.unmerge_cells(str(group))
+        sheet.delete_rows(2, sheet.max_row - 1)
+
+    last = {sheet.title: 1 for sheet in book}
+
+    def append(sheet: Any, values: list[Any]) -> int:
+        index = last[sheet.title] + 1
+        for col, (value, style) in enumerate(zip(values, styles[sheet.title], strict=True), 1):
+            cell = sheet.cell(index, col, safe_cell(value))
+            cell._style = copy(style)
+        last[sheet.title] = index
+        return index
+
+    counts: Counter[tuple[str, str]] = Counter()
+    reservations: list[tuple[str, list[Any], dict[str, str]]] = []
     for order in orders:
         sid = order["selected_supplier_id"]
         selected = next(p for p in order["proposals"] if p["supplier_id"] == sid)
         if selected["total_amount"] is None:
             continue
-        by_unit: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        for row in order["rows"]:
-            by_unit[row["unit_id"]].append(row)
-        first = cursor
+        supplier = selected["supplier_name"] or sid
+        originals = order["originals"]
+        first = originals[0]
+        boxes, zones = [], []
+        changed = set()
         for segment in selected["segments"]:
-            if segment["amount"] is None:
-                continue
-            changed = segment.get("manual_changes", {})
-            drugs = by_unit[segment["unit_id"]]
-            parts = segment["box_parts"] or [
-                {
-                    "box_id": segment["box_id"],
-                    "count": segment["box_count"],
-                    "unit_price": segment["unit_price"],
-                }
-            ]
-            start = cursor
-            for drug in drugs:
-                for col, value in enumerate(
+            zone = segment["zone_label"]
+            zones.append(zone)
+            edits = segment.get("manual_changes", {})
+            changed.update(edits)
+            for part in segment["box_parts"] or [
+                dict(box_id=segment["box_id"], count=segment["box_count"])
+            ]:
+                box, count = part["box_id"], int(part["count"])
+                boxes.append(f"{segment['zone_id']}:{box}（{count}箱）")
+                counts[supplier, box] += count
+                reservations.append(
                     (
-                        drug["sap_code"],
-                        drug["drug_name"],
-                        drug["zone_label"].replace("~", "-")
-                        if not drug["zone_label"].startswith("-")
-                        else drug["zone_label"],
-                        int(drug["qty"]),
-                    ),
-                    6,
-                ):
-                    sheet.cell(cursor, col, safe_cell(value))
-                if "zone_id" in changed:
-                    sheet.cell(cursor, 8).fill = _EDIT_FILL
-                cursor += 1
-            # 混合箱型逐行列出，不能重复药品数量或将不同单价平均。
-            cursor = max(cursor, start + len(parts))
-            for idx, part in enumerate(parts, start):
-                sheet.cell(idx, 11, safe_cell(part["box_id"]))
-                sheet.cell(idx, 12, part["count"])
-                if part["unit_price"] is not None:
-                    sheet.cell(idx, 13, Decimal(part["unit_price"]))
-                for col, key in enumerate(("box_id", "box_count", "unit_price"), 11):
-                    if key in changed:
-                        sheet.cell(idx, col).fill = _EDIT_FILL
-            if len(parts) == 1:
-                merge(start, cursor - 1, (11, 12, 13))
-        if cursor == first:
-            continue
-        for col, value in enumerate(
-            (
-                "⚪",
-                selected["supplier_name"] or sid,
-                order["applicant"],
-                order["plan_no"],
-                order["center_id"],
-            ),
-            1,
-        ):
-            sheet.cell(first, col, safe_cell(value))
-        sheet.cell(first, 10, safe_cell(order["status"]["text"]))
+                        supplier,
+                        [
+                            None,
+                            None,
+                            None,
+                            None,
+                            first["plan_id"],
+                            first["center_id"],
+                            order["origin"],
+                            first["hospital_city"],
+                            first["hospital_name"],
+                            first["hospital_address"],
+                            first["receiver"],
+                            first["receiver_phone"],
+                            first["backup_receiver"],
+                            first["backup_contact"],
+                            first["arrival_time"],
+                            "；".join(
+                                dict.fromkeys(
+                                    r["special_requirement"]
+                                    for r in originals
+                                    if r["special_requirement"]
+                                )
+                            ),
+                            zone,
+                            box,
+                            count,
+                            "需要",
+                            None,
+                        ],
+                        edits,
+                    )
+                )
+        extra = [
+            supplier,
+            "；".join(boxes),
+            "；".join(dict.fromkeys(zones)),
+            Decimal(selected["total_amount"]),
+            order["status"]["text"],
+        ]
+        start = last[detail.title] + 1
+        end = start + len(originals) - 1
+        for raw in originals:
+            values = [raw.get(ORDER_CN_TO_EN[label], "") for label in SCH.ORDER_COLUMNS]
+            values[9] = int(raw["qty"])
+            append(detail, values + extra)
+        for col in (*range(1, 6), *range(13, 41)):
+            if end > start and len({detail.cell(i, col).value for i in range(start, end + 1)}) == 1:
+                detail.merge_cells(start_row=start, end_row=end, start_column=col, end_column=col)
         if "supplier_id" in order.get("manual_changes", {}):
-            sheet.cell(first, 2).fill = _EDIT_FILL
-        sheet.cell(first, 14, Decimal(selected["total_amount"]))
-        merge(first, cursor - 1, (1, 2, 3, 4, 5, 10, 14))
-
-    sheet.freeze_panes = "A2"
-    sheet.auto_filter.ref = sheet.dimensions
-    thin = Side(style="thin")
-    grid = Border(left=thin, right=thin, top=thin, bottom=thin)
-    center = Alignment(horizontal="center", vertical="center", wrap_text=True)
-    regular = Font(name="等线", size=11)
-    symbol = Font(name="Segoe UI Symbol", size=11)
-    for row_index, row in enumerate(sheet.iter_rows(), 1):
-        for cell in row:
-            cell.border = grid
-            cell.font = symbol if cell.column == 1 and row_index > 1 else regular
-            if row_index > 1:
-                if cell.column not in (7, 8, 9):
-                    cell.alignment = center
-                if cell.column in (4, 5, 6):
-                    cell.number_format = "@"
-                elif cell.column == 13:
-                    cell.number_format = "0.00#"
-                elif cell.column == 14:
-                    cell.number_format = "0.00"
+            detail.cell(start, 36).fill = _EDIT_FILL
+        for field, col in (("box_id", 37), ("box_count", 37), ("zone_id", 38), ("unit_price", 39)):
+            if field in changed:
+                detail.cell(start, col).fill = _EDIT_FILL
+    for index, (supplier, values, edits) in enumerate(
+        sorted(reservations, key=lambda item: item[0]), 1
+    ):
+        values[0] = index
+        values.insert(1, supplier)
+        row = append(booking, values)
+        for field, col in (("zone_id", 18), ("box_id", 19), ("box_count", 20)):
+            if field in edits:
+                booking.cell(row, col).fill = _EDIT_FILL
+    for (supplier, box), count in sorted(counts.items()):
+        append(totals, [supplier, box, count])
+    for sheet in book:
+        sheet.freeze_panes = "A2"
+        sheet.auto_filter.ref = sheet.dimensions
     stream = io.BytesIO()
-    workbook.save(stream)
+    book.save(stream)
     return stream.getvalue()

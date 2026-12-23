@@ -41,7 +41,7 @@ def test_switch_stops_solvers_and_resumes_saved_workspace(client, monkeypatch) -
     workers.resume()
     run = client.post("/api/v1/simulations", json={"parameters": {"suppliers": ["S1", "S2"]}})
     sid = run.raise_for_status().json()["simulation_id"]
-    primary, helper = workers.primary, workers.helper
+    primary, helper = workers.primary, workers.helpers[0]
     old_jobs = service.jobs
     assert primary.proc and helper.proc
     client.post("/api/v1/orders/sample").raise_for_status()

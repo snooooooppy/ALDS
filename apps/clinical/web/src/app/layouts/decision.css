@@ -146,6 +146,10 @@
 .review-grid .ant-table-wrapper {
   min-width: 0;
 }
+.review-grid .review-sized .ant-table-header > table {
+  /* AG Grid preserves explicit widths even if they do not fill the viewport. */
+  min-width: 0 !important;
+}
 .review-grid .ag-header {
   border: 0;
 }

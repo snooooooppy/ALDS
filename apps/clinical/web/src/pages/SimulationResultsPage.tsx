@@ -1,3 +1,4 @@
+import { ResizableTable, ResizeHeader } from '@alds/workbench/resizable-table';
 import { useHeaderFilters, type ColumnReader } from '@alds/workbench/table';
 import { VirtualOrders } from '@/modules/simulation-results/VirtualOrders';
 import { lazy, Suspense } from 'react';
@@ -878,20 +879,13 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
           )}
         </Modal>
         <div className="portal-scroll decision-scroll" ref={setScroll}>
-          <table className="result-table">
-            <colgroup>
-              <col style={{ width: '5%' }} />
-              <col style={{ width: '13.5%' }} />
-              <col style={{ width: '21%' }} />
-              <col style={{ width: '13%' }} />
-              <col style={{ width: '15%' }} />
-              <col style={{ width: '11%' }} />
-              <col style={{ width: '10%' }} />
-              <col style={{ width: '11.5%' }} />
-            </colgroup>
+          <ResizableTable
+            initialWidths={['5%', '13.5%', '21%', '13%', '15%', '11%', '10%', '11.5%']}
+            className="result-table"
+          >
             <thead>
               <tr>
-                <th>
+                <ResizeHeader>
                   <div className="ship-header">
                     <input
                       type="checkbox"
@@ -907,19 +901,23 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
                     />
                     {table.header('ship', null, '发运')}
                   </div>
-                </th>
-                <th>{table.header('plan', '方案 / 明细')}</th>
-                <th>
+                </ResizeHeader>
+                <ResizeHeader>{table.header('plan', '方案 / 明细')}</ResizeHeader>
+                <ResizeHeader>
                   <div className="receiver-header">
                     {table.header('center', '收货信息')}
                     {table.header('applicant', '申请人')}
                   </div>
-                </th>
-                <th>{table.header('supplier', '承运商')}</th>
-                <th>{table.header('boxes', '箱型 / 装载率')}</th>
-                <th className="align-end">{table.header('amount', '整票金额')}</th>
-                <th className="align-center">{table.header('status', '状态')}</th>
-                <th>操作</th>
+                </ResizeHeader>
+                <ResizeHeader>{table.header('supplier', '承运商')}</ResizeHeader>
+                <ResizeHeader>{table.header('boxes', '箱型 / 装载率')}</ResizeHeader>
+                <ResizeHeader className="align-end">
+                  {table.header('amount', '整票金额')}
+                </ResizeHeader>
+                <ResizeHeader className="align-center">
+                  {table.header('status', '状态')}
+                </ResizeHeader>
+                <ResizeHeader>操作</ResizeHeader>
               </tr>
             </thead>
             <VirtualOrders scroll={scroll} orders={matches}>
@@ -1180,7 +1178,7 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
                 );
               }}
             </VirtualOrders>
-          </table>
+          </ResizableTable>
           {!matches.length && (
             <div className="empty">
               没有匹配的订单{' '}

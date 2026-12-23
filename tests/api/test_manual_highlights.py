@@ -184,13 +184,17 @@ def test_only_edited_segment_marked_and_price_reset_keeps_other_zone(client: Tes
 
     url = base + "/" + sim["simulation_id"]
     client.post(url + "/commit").raise_for_status()
-    appointment = load_workbook(BytesIO(client.get(url + "/exports/appointment").content))["Sheet1"]
-    assert appointment.auto_filter.ref == "A1:N3"
+    appointment = load_workbook(BytesIO(client.get(url + "/exports/appointment").content))[
+        "原订单推荐信息"
+    ]
+    assert appointment.auto_filter.ref == "A1:AN3"
     assert "B2:B3" in appointment.merged_cells
-    assert all(group.min_row > 1 for group in appointment.merged_cells.ranges)
-    assert appointment["L2"].fill.patternType == "solid"
-    assert appointment["L3"].fill.patternType is None
-    assert appointment["M3"].fill.patternType is None
+    assert appointment["AK2"].fill.patternType == "solid"
+    booking = load_workbook(BytesIO(client.get(url + "/exports/appointment").content))[
+        "供应商预约信息"
+    ]
+    assert booking["T2"].fill.patternType == "solid"
+    assert booking["T3"].fill.patternType is None
 
 
 def test_price_highlight_uses_current_box_contract(client: TestClient) -> None:
@@ -222,15 +226,11 @@ def test_shipment_exports_mark_inputs_only_without_disclosing_original_to_carrie
     client.post(base + "/shipment?confirm=true", json={"revisions": {oid: 1}}).raise_for_status()
 
     appointment = load_workbook(BytesIO(client.get(base + "/exports/appointment").content))[
-        "Sheet1"
+        "原订单推荐信息"
     ]
-    assert appointment.auto_filter.ref == "A1:N2"
-    assert {c.column_letter for c in appointment[2] if c.fill.patternType == "solid"} == {
-        "B",
-        "K",
-        "L",
-        "M",
-    }
+    assert appointment.auto_filter.ref == "A1:AN2"
+    for col in ("AJ", "AK", "AM"):
+        assert appointment[col + "2"].fill.patternType == "solid"
     assert all(c.comment is None for c in appointment[2])
     internal = load_workbook(BytesIO(client.get(base + "/exports/simulation").content))
     compare = internal["竞价池比价"]

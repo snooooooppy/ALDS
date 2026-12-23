@@ -24,7 +24,7 @@ def _verified(name):
 
 def _retry(req, initial, run):
     worker = SimpleNamespace(
-        primary=SimpleNamespace(run=run, closed=SimpleNamespace(is_set=lambda: False)), helper=None
+        primary=SimpleNamespace(run=run, closed=SimpleNamespace(is_set=lambda: False)), helpers=[]
     )
     ticket = ("u", "A")
     results = {ticket: initial}

@@ -27,7 +27,7 @@ def sample_path(filename: str) -> Path:
 def load_sample_datasets(repository: DatasetRepository, catalog: DatasetCatalog) -> None:
     for kind, filename in SAMPLE_FILES.items():
         with sample_path(filename).open(encoding="utf-8-sig", newline="") as f:
-            rows = list(csv.DictReader(f))
+            rows = [master.normalized_row(kind.value, row) for row in csv.DictReader(f)]
         master.validate(kind.value, rows)
         repository.save(kind.value, SAMPLE_SOURCE, catalog.get(kind).columns, rows)
 

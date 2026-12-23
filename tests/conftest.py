@@ -18,3 +18,10 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
         token = test_client.get("/api/v1/session").json()["token"]
         test_client.headers["X-ALDS-Token"] = token
         yield test_client
+
+
+@pytest.fixture
+def solver_defaults(client: TestClient) -> None:
+    """Keep synthetic solver cases independent of published settings from the CSV."""
+    repo = client.app.state.workspaces.original.datasets.repository
+    repo.save_center(repo.center_state()[0], {}, [], False, {})

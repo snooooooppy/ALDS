@@ -10,6 +10,8 @@
     "./layout": "./WorkbenchFrame.tsx",
     "./preview": "./ImportPreview.tsx",
     "./filter-table": "./FilterTable.tsx",
+    "./column-sizing": "./columnSizing.ts",
+    "./resizable-table": "./ResizableTable.tsx",
     "./table": "./TableFilters.tsx",
     "./storage": "./storage.ts"
   },

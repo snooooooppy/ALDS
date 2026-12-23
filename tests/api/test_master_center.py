@@ -72,8 +72,9 @@ def test_preview_preserves_invalid_cells_and_never_commits(client: TestClient) -
         "宽（mm）",
         "高（mm）",
         "适用温区",
+        "是否启用",
     ]
-    rows.append(["甲", "X", 200, None, "错", "2-8℃"])
+    rows.append(["甲", "X", 200, None, "错", "2-8℃", "0"])
     output = BytesIO()
     sheet.save(output)
     before = client.get(URL).json()["revision"]
@@ -85,6 +86,7 @@ def test_preview_preserves_invalid_cells_and_never_commits(client: TestClient) -
             inner_l_mm="200",
             inner_w_mm="",
             inner_h_mm="错",
+            enabled="0",
             temperature="2-8℃",
         )
     ]
@@ -94,7 +96,7 @@ def test_preview_preserves_invalid_cells_and_never_commits(client: TestClient) -
 def test_dry_ice_is_an_independent_label_and_noop_preserves_revision(client: TestClient) -> None:
     initial = client.get(URL).json()
     dry = initial["data"]["zones"][-1]
-    assert dry["temperature"] == "干冰" and dry["low"] == dry["high"] == ""
+    assert dry["temperature"] == "干冰" and (dry["low"], dry["high"]) == ("-90", "-20")
     assert dry["zone_id"] == "Z07"
     assert client.put(URL, json=initial).json()["revision"] == initial["revision"]
     assert client.get(URL + "/logs").json() == {"items": [], "total": 0}
@@ -162,9 +164,9 @@ def test_dry_ice_import_accepts_equivalent_marked_ranges(client: TestClient) -> 
     ]
 
 
-def test_new_quotes_require_duration_and_existing_pending_cannot_spread(client: TestClient) -> None:
+def test_new_quotes_require_duration_and_valid_price(client: TestClient) -> None:
     initial = client.get(URL).json()
-    pending = next(q for q in initial["data"]["quotes"] if not q["duration_hours"])
+    pending = dict(initial["data"]["quotes"][0], duration_hours="")
     initial["data"]["quotes"].append(dict(pending, dest_city="待测城市"))
     assert client.put(URL, json=initial).status_code == 422
     initial["data"]["quotes"][-1]["duration_hours"] = "48"
@@ -182,7 +184,7 @@ def test_initial_readiness_tracks_box_dimensions_and_matching_quotes(client: Tes
         statuses = client.get("/api/v1/datasets").json()["datasets"]
         return {r["kind"]: r["blocked_count"] for r in statuses}
 
-    assert blocked() == {"pv": 23, "geo": 0, "quotes": 5345 - 2280}
+    assert blocked() == {"pv": 2, "geo": 0, "quotes": 3050}
     initial = client.get(URL).json()
     first = initial["data"]["geo"][0]
     assert set(first) == {
@@ -192,7 +194,12 @@ def test_initial_readiness_tracks_box_dimensions_and_matching_quotes(client: Tes
         "inner_w_mm",
         "inner_h_mm",
         "temperature",
+        "enabled",
     }
-    first["inner_l_mm"] = ""
+    matches = sum(
+        all(q[k] == first[k] for k in ("supplier_id", "box_id", "temperature"))
+        for q in initial["data"]["quotes"]
+    )
+    first["enabled"] = "0"
     assert client.put(URL, json=initial).is_success
-    assert blocked() == {"pv": 23, "geo": 1, "quotes": 5345 - 2280 + 152}
+    assert blocked() == {"pv": 2, "geo": 0, "quotes": 3050 + matches}

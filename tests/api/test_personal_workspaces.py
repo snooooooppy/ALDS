@@ -25,9 +25,7 @@ def login(client: TestClient, name: str) -> None:
     response = client.post(API + "/session/login", json={"username": name, "password": PASSWORD})
     assert response.status_code == 204, response.text
     cookie = response.headers["set-cookie"]
-    assert all(
-        part in cookie for part in ("Secure", "HttpOnly", "Path=/clinical/", "SameSite=strict")
-    )
+    assert all(part in cookie for part in ("Secure", "HttpOnly", "Path=/;", "SameSite=strict"))
     # TestClient bypasses the gateway's /clinical/ rewrite.
     token = response.cookies.get(SESSION_COOKIE)
     client.cookies.clear()
@@ -59,7 +57,7 @@ def test_personal_workspaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("ALDS_PUBLIC_SCHEME", "https")
     app = create_app(_settings(tmp_path))
     accounts = app.state.accounts
-    accounts.manage("create", "alice", PASSWORD)
+    accounts.manage("create", "alice", PASSWORD, maintain=True)
     accounts.manage("create", "bob", PASSWORD)
     with TestClient(app, base_url=BASE) as a, TestClient(app, base_url=BASE) as b:
         assert a.get(API + "/orders").status_code == 401
@@ -152,7 +150,7 @@ def test_personal_workspaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         ).raise_for_status()
         assert b.post(path + "/commit").json()["code"] == "SIMULATION_EXPIRED"
         with pytest.raises(ValueError, match="管理员"):
-            accounts.manage("disable", "alice")
+            accounts.manage("disable", "admin")
         a.post(API + "/session/logout").raise_for_status()
         assert a.get(API + "/session").status_code == 401
         a.headers.pop("X-ALDS-Token")
@@ -175,7 +173,7 @@ def test_personal_workspaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         with closing(accounts.connect()) as db:
             assert db.execute(
                 "SELECT action FROM clinical_account_event ORDER BY id"
-            ).fetchall() == [("create",), ("create",), ("disable",)]
+            ).fetchall() == [("bootstrap",), ("create",), ("create",), ("disable",)]
         for client in (a, b):
             assert client.get(path).status_code == 401
     monkeypatch.setenv("ALDS_REQUIRE_LOGIN", "0")
@@ -196,10 +194,10 @@ def test_http_trial_transition(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     origin = f"http://{host}:8501"
     app = create_app(cfg)
     store = app.state.accounts
-    store.manage("create", "sample", PASSWORD)
     data = {"username": "sample", "password": PASSWORD}
     url = API + "/session/login"
     with TestClient(app, base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post(API + "/session/register", json=data).status_code == 201
         assert (
             client.post(url, json=data, headers={"Origin": "https://" + host + ":8501"}).status_code
             == 403
@@ -269,8 +267,8 @@ def test_upgrade_retry_and_preferences(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setenv("ALDS_PUBLIC_SCHEME", "https")
     app = create_app(cfg)
     with TestClient(app, base_url=BASE) as client:
-        store.manage("create", "alice", PASSWORD)
-        login(client, "alice")
+        store.manage("reset", "admin", PASSWORD)
+        login(client, "admin")
         assert client.get(API + "/preferences").json()["preferences"]["hidden_order_columns"] == [
             "plan_id"
         ]

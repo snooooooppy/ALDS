@@ -1,3 +1,5 @@
+import { ColumnResize, useColumnSizing } from '@alds/workbench/column-sizing';
+import { ResizeHeader } from '@alds/workbench/resizable-table';
 import {
   createContext,
   memo,
@@ -41,7 +43,7 @@ const theme = themeQuartz.withParams({
   wrapperBorderRadius: 0,
   cellHorizontalPadding: 7,
 });
-const lineWidth = 60;
+
 const widths: Partial<Record<Key, number>> = {
   submitter: 112,
   plan_id: 114,
@@ -272,7 +274,9 @@ const ReviewTable = memo(function ReviewTable({
   setFilters,
   zones,
 }: TableProps) {
+  const { widths: manual, resize: resizeColumns } = useColumnSizing(fields.join(','));
   const [size, resize] = useState({ width: 0, height: 0 });
+  const lineWidth = Math.min(manual?.[0] ?? 60, Math.max(60, size.width - 64));
   const indexed = useMemo(
     () => original.map((row, sourceIndex) => ({ ...row, sourceIndex })),
     [original],
@@ -293,15 +297,25 @@ const ReviewTable = memo(function ReviewTable({
     );
     const total = base.reduce((a, b) => a + b, 0) + lineWidth;
     const extra = Math.max(0, size.width - total);
-    return fields.map((key, i) => ({
+    const columns = fields.map((key, i) => ({
       key,
       width:
+        manual?.[i + 1] ??
         base[i] +
-        Math.floor((extra * (i + 1)) / fields.length) -
-        Math.floor((extra * i) / fields.length),
+          Math.floor((extra * (i + 1)) / fields.length) -
+          Math.floor((extra * i) / fields.length),
       fixed: key === 'submitter' || key === 'plan_id',
     }));
-  }, [fields, size.width]);
+    // Keep the Ant header and the AG Grid body in agreement when a wider
+    // pinned section would otherwise make AG Grid unpin columns on its own.
+    let pinned = lineWidth;
+    for (const column of columns) {
+      if (!column.fixed) continue;
+      pinned += column.width;
+      column.fixed = pinned <= size.width - 64;
+    }
+    return columns;
+  }, [fields, size.width, manual, lineWidth]);
   const columns = useMemo<ColDef<OrderRow>[]>(
     () => [
       {
@@ -315,13 +329,13 @@ const ReviewTable = memo(function ReviewTable({
       ...layout.map(({ key, width, fixed }): ColDef<OrderRow> => ({
         field: key,
         headerName: fieldLabel(key),
-        pinned: fixed ? 'left' : undefined,
+        pinned: fixed ? 'left' : null,
         width,
         resizable: false,
         cellRenderer: OrderCell,
       })),
     ],
-    [layout],
+    [layout, lineWidth],
   );
   const header = useMemo<TableColumnsType<Indexed>>(
     () => [
@@ -370,7 +384,7 @@ const ReviewTable = memo(function ReviewTable({
         };
       }),
     ],
-    [layout, records, filters],
+    [layout, records, filters, lineWidth],
   );
   const tableHeight = Math.max(180, size.height - 40 - (filtered ? 29 : 0));
   return (
@@ -380,85 +394,89 @@ const ReviewTable = memo(function ReviewTable({
           <option key={z} value={z} />
         ))}
       </datalist>
-      <Table<Indexed>
-        size="small"
-        rowKey="sourceIndex"
-        pagination={false}
-        columns={header}
-        dataSource={records}
-        sortDirections={['ascend', 'descend']}
-        showSorterTooltip={false}
-        scroll={{
-          x: layout.reduce((n, c) => n + c.width, lineWidth),
-          y: tableHeight,
-          scrollToFirstRowOnChange: false,
-        }}
-        onChange={(_, values, __, extra) => {
-          if (extra.action === 'filter') {
-            const next: Filters = {};
-            for (const key of fields) {
-              const v = values[key];
-              if (v?.length) next[key] = v.map(String);
+      <ColumnResize.Provider value={resizeColumns}>
+        <Table<Indexed>
+          className={manual ? 'review-sized' : undefined}
+          size="small"
+          rowKey="sourceIndex"
+          pagination={false}
+          columns={header}
+          dataSource={records}
+          sortDirections={['ascend', 'descend']}
+          showSorterTooltip={false}
+          scroll={{
+            x: layout.reduce((n, c) => n + c.width, lineWidth),
+            y: tableHeight,
+            scrollToFirstRowOnChange: false,
+          }}
+          onChange={(_, values, __, extra) => {
+            if (extra.action === 'filter') {
+              const next: Filters = {};
+              for (const key of fields) {
+                const v = values[key];
+                if (v?.length) next[key] = v.map(String);
+              }
+              setFilters(next);
             }
-            setFilters(next);
-          }
-          if (extra.currentDataSource.length) grid.current?.api?.ensureIndexVisible(0, 'top');
-        }}
-        components={{
-          body: (data, { onScroll, ref: bodyRef }) => {
-            const visible = data.map((d) => d.sourceIndex);
-            return (
-              <VisibleRows.Provider value={visible}>
-                {filtered && (
-                  <div className="filter-status" role="status">
-                    筛选后显示 {visible.length} / {rows.length} 行 ·
-                    粘贴只修改可见行，保存和测算包含全部订单
+            if (extra.currentDataSource.length) grid.current?.api?.ensureIndexVisible(0, 'top');
+          }}
+          components={{
+            header: { cell: ResizeHeader },
+            body: (data, { onScroll, ref: bodyRef }) => {
+              const visible = data.map((d) => d.sourceIndex);
+              return (
+                <VisibleRows.Provider value={visible}>
+                  {filtered && (
+                    <div className="filter-status" role="status">
+                      筛选后显示 {visible.length} / {rows.length} 行 ·
+                      粘贴只修改可见行，保存和测算包含全部订单
+                    </div>
+                  )}
+                  <div style={{ height: tableHeight }}>
+                    <AgGridReact<OrderRow>
+                      ref={grid}
+                      modules={modules}
+                      theme={theme}
+                      rowData={visible.map((i) => indexed[i])}
+                      getRowId={({ data }) =>
+                        String((data as OrderRow & { sourceIndex: number }).sourceIndex)
+                      }
+                      localeText={{ noRowsToShow: '没有符合列筛选条件的订单，请清除筛选' }}
+                      columnDefs={columns}
+                      defaultColDef={defaults}
+                      rowHeight={42}
+                      headerHeight={0}
+                      onGridReady={() => {
+                        // Ant's custom body interface synchronizes the fixed header with the scrollable grid.
+                        const viewport = root.current?.querySelector<HTMLElement>(
+                          '.ag-body-horizontal-scroll-viewport',
+                        );
+                        if (viewport && bodyRef && typeof bodyRef !== 'function')
+                          bodyRef.current = viewport;
+                      }}
+                      onBodyScroll={(e) => {
+                        if (e.direction !== 'horizontal') return;
+                        const viewport =
+                          bodyRef && typeof bodyRef !== 'function' ? bodyRef.current : null;
+                        onScroll({
+                          currentTarget: viewport instanceof HTMLElement ? viewport : undefined,
+                          scrollLeft: e.left,
+                        });
+                      }}
+                      animateRows={false}
+                      rowBuffer={4}
+                      suppressCellFocus
+                      ensureDomOrder
+                      suppressScrollOnNewData
+                      suppressColumnMoveAnimation
+                    />
                   </div>
-                )}
-                <div style={{ height: tableHeight }}>
-                  <AgGridReact<OrderRow>
-                    ref={grid}
-                    modules={modules}
-                    theme={theme}
-                    rowData={visible.map((i) => indexed[i])}
-                    getRowId={({ data }) =>
-                      String((data as OrderRow & { sourceIndex: number }).sourceIndex)
-                    }
-                    localeText={{ noRowsToShow: '没有符合列筛选条件的订单，请清除筛选' }}
-                    columnDefs={columns}
-                    defaultColDef={defaults}
-                    rowHeight={42}
-                    headerHeight={0}
-                    onGridReady={() => {
-                      // Ant's custom body interface synchronizes the fixed header with the scrollable grid.
-                      const viewport = root.current?.querySelector<HTMLElement>(
-                        '.ag-body-horizontal-scroll-viewport',
-                      );
-                      if (viewport && bodyRef && typeof bodyRef !== 'function')
-                        bodyRef.current = viewport;
-                    }}
-                    onBodyScroll={(e) => {
-                      if (e.direction !== 'horizontal') return;
-                      const viewport =
-                        bodyRef && typeof bodyRef !== 'function' ? bodyRef.current : null;
-                      onScroll({
-                        currentTarget: viewport instanceof HTMLElement ? viewport : undefined,
-                        scrollLeft: e.left,
-                      });
-                    }}
-                    animateRows={false}
-                    rowBuffer={4}
-                    suppressCellFocus
-                    ensureDomOrder
-                    suppressScrollOnNewData
-                    suppressColumnMoveAnimation
-                  />
-                </div>
-              </VisibleRows.Provider>
-            );
-          },
-        }}
-      />
+                </VisibleRows.Provider>
+              );
+            },
+          }}
+        />
+      </ColumnResize.Provider>
     </div>
   );
 });

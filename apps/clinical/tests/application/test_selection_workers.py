@@ -103,7 +103,7 @@ def test_two_concurrent_consumers_keep_ticket_identity(monkeypatch: pytest.Monke
 def test_helper_start_failure_falls_back_to_primary(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(packing, "_worker_count", lambda: 2)
     workers = packing.PackingWorkers()
-    assert workers.helper
+    assert workers.helpers[0]
     attempted = Event()
 
     def fail():
@@ -114,10 +114,10 @@ def test_helper_start_failure_falls_back_to_primary(monkeypatch: pytest.MonkeyPa
         assert attempted.wait(3)
         return OK
 
-    monkeypatch.setattr(workers.helper, "_start", fail)
+    monkeypatch.setattr(workers.helpers[0], "_start", fail)
     monkeypatch.setattr(workers.primary, "run", select)
     answers = workers.select([_problem(0), _problem(1, qty=2)], {})
-    assert attempted.is_set() and workers.helper.closed.is_set()
+    assert attempted.is_set() and workers.helpers[0].closed.is_set()
     assert all(a["status"] == "FEASIBLE" for a in answers.values())
     workers.close()
     with pytest.raises(AppError, match="工作区已切换"):
@@ -204,3 +204,15 @@ def test_shared_native_layout_replays_with_the_right_order_line_and_no_second_so
             assert top["supported_by"] == [base["instance_id"]]
     finally:
         workers.close()
+
+
+def test_configured_worker_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delattr(packing.os, "sched_getaffinity", raising=False)
+    monkeypatch.setattr(packing.os, "cpu_count", lambda: 3)
+    monkeypatch.setenv("ALDS_PACKING_WORKERS", "4")
+    assert packing._worker_count() == 3
+    monkeypatch.setenv("ALDS_PACKING_WORKERS", "1")
+    assert packing._worker_count() == 1
+    monkeypatch.setenv("ALDS_PACKING_WORKERS", "5")
+    with pytest.raises(ValueError, match="ALDS_PACKING_WORKERS"):
+        packing._worker_count()

@@ -1,3 +1,5 @@
+import { ColumnResize, useColumnSizing } from '@alds/workbench/column-sizing';
+import { ResizeHeader } from '@alds/workbench/resizable-table';
 import { Table, Pagination, type TableColumnsType } from 'antd';
 import { useState } from 'react';
 import { useHeaderFilters, type ColumnReader } from '@alds/workbench/table';
@@ -159,6 +161,9 @@ export function CenterGrid({
   bulkEdit,
   preview,
 }: Props) {
+  const { widths: manual, total: tableWidth, resize: resizeColumns } = useColumnSizing(tab);
+  const sized = (cols: TableColumnsType<Row>) =>
+    manual ? cols.map((c, i) => ({ ...c, width: manual[i] })) : cols;
   const [page, setPage] = useState(0);
   const [selection, select] = useState(new Set<string>());
   const [previousScope, setPreviousScope] = useState(scope);
@@ -365,55 +370,61 @@ export function CenterGrid({
         />
       )}
       <div className="mc-scroll" key={current} tabIndex={0} role="region" aria-label="主数据表格">
-        <Table<Row>
-          rowKey="id"
-          onRow={(r) => ({
-            onFocus: () => {
-              if (table.active)
-                setEditing({
-                  id: r.id,
-                  values: Object.fromEntries(Object.keys(readers).map((k) => [k, cellValue(r, k)])),
-                });
-            },
-            onBlur: () => setEditing(null),
-          })}
-          className={'mc-table ' + tab}
-          tableLayout="fixed"
-          size="small"
-          pagination={false}
-          rowClassName={(r) => (dirty?.has(r.id) ? 'changed' : '')}
-          dataSource={rows.slice(current * pageSize, (current + 1) * pageSize)}
-          locale={{
-            emptyText:
-              data[tab].length || preview
-                ? '没有符合条件的记录'
-                : '暂无记录，可新增一行或批量导入 Excel',
-          }}
-          columns={[
-            {
-              title: table.header('index', '#', '行号'),
-              key: 'index',
-              width: 60,
-              render: (_, r) => serial(r),
-            },
-            ...fields,
-            {
-              title: '操作',
-              key: 'actions',
-              width: 60,
-              render: (_, r) => (
-                <button
-                  title={preview ? '从导入中移除' : '删除'}
-                  aria-label={'删除第' + serial(r) + '行'}
-                  className="mc-delete"
-                  onClick={() => remove([r])}
-                >
-                  <Icon name="trash" />
-                </button>
-              ),
-            },
-          ]}
-        />
+        <ColumnResize.Provider value={resizeColumns}>
+          <Table<Row>
+            components={{ header: { cell: ResizeHeader } }}
+            style={tableWidth ? { width: tableWidth, minWidth: 0 } : undefined}
+            rowKey="id"
+            onRow={(r) => ({
+              onFocus: () => {
+                if (table.active)
+                  setEditing({
+                    id: r.id,
+                    values: Object.fromEntries(
+                      Object.keys(readers).map((k) => [k, cellValue(r, k)]),
+                    ),
+                  });
+              },
+              onBlur: () => setEditing(null),
+            })}
+            className={'mc-table ' + tab}
+            tableLayout="fixed"
+            size="small"
+            pagination={false}
+            rowClassName={(r) => (dirty?.has(r.id) ? 'changed' : '')}
+            dataSource={rows.slice(current * pageSize, (current + 1) * pageSize)}
+            locale={{
+              emptyText:
+                data[tab].length || preview
+                  ? '没有符合条件的记录'
+                  : '暂无记录，可新增一行或批量导入 Excel',
+            }}
+            columns={sized([
+              {
+                title: table.header('index', '#', '行号'),
+                key: 'index',
+                width: 60,
+                render: (_, r) => serial(r),
+              },
+              ...fields,
+              {
+                title: '操作',
+                key: 'actions',
+                width: 60,
+                render: (_, r) => (
+                  <button
+                    title={preview ? '从导入中移除' : '删除'}
+                    aria-label={'删除第' + serial(r) + '行'}
+                    className="mc-delete"
+                    onClick={() => remove([r])}
+                  >
+                    <Icon name="trash" />
+                  </button>
+                ),
+              },
+            ])}
+          />
+        </ColumnResize.Provider>
       </div>
       <div className="mc-pager">
         <span>

@@ -25,7 +25,7 @@ def test_batches_restart_and_drafts(tmp_path: Path) -> None:
     app = create_app(cfg)
     with TestClient(app, base_url=BASE) as alice, TestClient(app, base_url=BASE) as bob:
         for client, user in ((alice, "alice"), (bob, "bob")):
-            app.state.accounts.manage("create", user, PASSWORD)
+            app.state.accounts.manage("create", user, PASSWORD, maintain=user in {"alice", "a"})
             login(client, user)
         upload(alice, "P101")
         first = alice.headers["X-ALDS-Batch"]
@@ -73,7 +73,7 @@ def test_batches_restart_and_drafts(tmp_path: Path) -> None:
 def test_simultaneous_drafts_and_order_save(tmp_path: Path) -> None:
     app = create_app(_settings(tmp_path))
     with TestClient(app, base_url=BASE) as a, TestClient(app, base_url=BASE) as b:
-        app.state.accounts.manage("create", "alice", PASSWORD)
+        app.state.accounts.manage("create", "alice", PASSWORD, maintain=True)
         for client in (a, b):
             login(client, "alice")
         upload(a, "P101")
@@ -107,7 +107,7 @@ def test_simultaneous_drafts_and_order_save(tmp_path: Path) -> None:
 def test_master_snapshots_and_all_paths(tmp_path: Path) -> None:
     app = create_app(_settings(tmp_path))
     with TestClient(app, base_url=BASE) as client:
-        app.state.accounts.manage("create", "alice", PASSWORD)
+        app.state.accounts.manage("create", "alice", PASSWORD, maintain=True)
         login(client, "alice")
         _seed_datasets(client)
         bind_version(client)
@@ -116,7 +116,7 @@ def test_master_snapshots_and_all_paths(tmp_path: Path) -> None:
         repo = app.state.workspaces.original.datasets.repository
         tables, labels, settings = repo.frozen(before)
         assert len(tables["cap"].rows) == 4
-        assert settings["alpha"] == "0.80"
+        assert settings["alpha"] == "0.9"
         request = {"revision": before, "settings": {**original["settings"], "alpha": "0.70"}}
         changed = client.put(API + "/master", json=request).raise_for_status().json()
         after = changed["revision"]
@@ -151,7 +151,7 @@ def test_private_sizes_and_atomic_publication(tmp_path: Path) -> None:
     app = create_app(cfg)
     with TestClient(app, base_url=BASE) as a, TestClient(app, base_url=BASE) as b:
         for client, user in [(a, "a"), (b, "b")]:
-            app.state.accounts.manage("create", user, PASSWORD)
+            app.state.accounts.manage("create", user, PASSWORD, maintain=user in {"alice", "a"})
             login(client, user)
         _seed_datasets(a)
         for client in (a, b):

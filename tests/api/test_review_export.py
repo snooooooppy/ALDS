@@ -105,7 +105,7 @@ def test_confirming_subset_keeps_gaps_only_in_internal_report(client: TestClient
     assert problems[2][-4:] == (5, "SAP1", "供应商报价", "未发运")
     assert "临汾市" in problems[2][7]
     booking = load_workbook(BytesIO(client.get(report + "/appointment").content))
-    assert [r[3] for r in list(booking["Sheet1"].values)[1:]] == ["SHIP"]
+    assert [r[1] for r in list(booking["原订单推荐信息"].values)[1:]] == ["SHIP"]
 
 
 def test_invalid_excel_character_in_pending_row_does_not_block_shipment(client: TestClient) -> None:

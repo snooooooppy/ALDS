@@ -1,3 +1,4 @@
+import { ResizableTable, ResizeHeader } from './ResizableTable';
 import { Pagination } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { useHeaderFilters, type ColumnReader } from './TableFilters';
@@ -18,11 +19,11 @@ export function FilterTable<T>({ rows, columns, className, pageSize, children }:
   return (
     <>
       <div className="mc-scroll">
-        <table className={className}>
+        <ResizableTable className={className}>
           <thead>
             <tr>
               {columns.map(({ key, label }) => (
-                <th key={key}>{table.header(key, label)}</th>
+                <ResizeHeader key={key}>{table.header(key, label)}</ResizeHeader>
               ))}
             </tr>
           </thead>
@@ -36,7 +37,7 @@ export function FilterTable<T>({ rows, columns, className, pageSize, children }:
             )}
             {table.rows.slice((current - 1) * pageSize, current * pageSize).map(children)}
           </tbody>
-        </table>
+        </ResizableTable>
       </div>
       <div className="mc-pager">
         <span>
