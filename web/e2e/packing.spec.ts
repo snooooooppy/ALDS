@@ -160,7 +160,7 @@ test('loads a verified layout, animates it and switches supplier', async ({ page
   expect(errors).toEqual([]);
 });
 
-test('preserves fields across column changes and saves the exact draft after reload', async ({
+test('preserves fields across column changes and discards unsaved changes and retains saved choices after reload', async ({
   page,
 }) => {
   await page.goto('/data-preparation');
@@ -215,7 +215,7 @@ test('preserves fields across column changes and saves the exact draft after rel
   const count = block.getByLabel('箱数', { exact: true }).first();
   const previous = await block.locator('.order-cost b').innerText();
   await expect(count).toHaveAttribute('max', '10');
-  await expect(block.locator('.order-cost small')).toHaveText('省 ¥10.50');
+  await expect(block.locator('.order-cost small')).toHaveText('省 ¥51.80');
   // The unrestricted native solver uses one BX28. Even in scalar mode an
   // adjustment may not silently turn a two-box instruction into one box.
   await count.fill('2');
@@ -226,7 +226,7 @@ test('preserves fields across column changes and saves the exact draft after rel
   const box = block.getByLabel('推荐箱型', { exact: true });
   await box.selectOption('BX56');
   await expect(block.getByText('已修改未保存')).toBeVisible();
-  await expect(block.locator('.order-cost small')).not.toHaveText('省 ¥10.50');
+  await expect(block.locator('.order-cost small')).not.toHaveText('省 ¥51.80');
   await expect(block.locator('.order-cost b')).not.toHaveText(previous);
   await expect(block.locator('.box-detail td.num:last-child b')).toHaveText(
     await block.locator('.order-cost b').innerText(),
@@ -242,11 +242,10 @@ test('preserves fields across column changes and saves the exact draft after rel
   await expect(block.getByText('已修改未保存')).toBeVisible();
   await page.reload();
   await block.getByRole('button', { name: /展开明细/ }).click();
-  await expect(box).toHaveValue('BX56');
-  await block.getByRole('button', { name: '撤销本票修改' }).click();
   await expect(box).toHaveValue('BX28');
-  await expect(block.locator('.order-cost small')).toHaveText('省 ¥10.50');
+  await expect(block.locator('.order-cost small')).toHaveText('省 ¥51.80');
   await supplier.selectOption('华冷医药物流');
+  await page.getByRole('button', { name: '保存订单', exact: true }).click();
   await expect(block.getByText('已保存', { exact: true })).toBeVisible();
   await page.reload();
   await expect(supplier).toHaveValue('华冷医药物流');
@@ -466,6 +465,10 @@ test('allows all order columns to be edited and locks the selected shipment only
   await expect(page.locator('.portal-footer').getByRole('alert')).toContainText('正整数');
   await expect(page.getByLabel('第 1 行数量', { exact: true })).toBeFocused();
   await page.getByLabel('第 1 行数量', { exact: true }).fill('10');
+  await page.getByRole('button', { name: /开始执行测算/ }).click();
+  await expect(page.locator('.portal-footer').getByRole('alert')).toContainText('请先点击');
+  await page.getByRole('button', { name: /保存订单/ }).click();
+  await expect(page.getByText('订单已保存', { exact: true })).toBeVisible();
   await page.getByText('← 修改始发地/供应商').click();
   await page.getByRole('link', { name: /订单明细核对/ }).click();
   await expect(author).toHaveValue('核对测试');
@@ -473,6 +476,7 @@ test('allows all order columns to be edited and locks the selected shipment only
   await expect(last).toHaveValue('00100');
   await runSample(page);
   await page.getByLabel(/^发运 P101/).uncheck();
+  await page.getByRole('button', { name: '保存勾选' }).click();
   await expect(page.locator('.decision .portal-footer')).toContainText('已勾选 49 / 50');
   await page.reload();
   await expect(page.locator('.decision .portal-footer')).toContainText('已勾选 49 / 50');
@@ -811,10 +815,11 @@ test('shows merged groups, switches whole offers and reprices box selections', a
   await expect(offers.first()).toContainText('最低');
   await expect(offers.filter({ hasText: '生生物流' })).toContainText('+¥21.00');
   await offers.filter({ hasText: '生生物流' }).click();
+  await page.getByRole('button', { name: '保存订单', exact: true }).click();
   await expect(first.getByLabel(/承运供应商/)).toHaveValue('生生物流');
   await expect(first.locator('.order-cost b')).toHaveText('¥300.00');
   await expect(first.locator('.offer-strip [aria-pressed=true]')).toContainText('生生物流');
-  await expect(first.locator('.order-cost small')).toHaveText('超 ¥10.50');
+  await expect(first.locator('.order-cost small')).toHaveText('省 ¥30.80');
   await expect(first.getByText('同箱型报价')).toHaveCount(0);
   await first.getByRole('button', { name: '恢复系统推荐' }).click();
   await page.getByRole('button', { name: '保留当前方案' }).click();
@@ -836,7 +841,7 @@ test('shows merged groups, switches whole offers and reprices box selections', a
     '单价 ¥362.70',
   );
   await expect(first.getByRole('button', { name: /查看箱组/ })).toHaveText('BX56 × 1');
-  await first.getByRole('button', { name: '撤销本票修改' }).click();
+  await page.getByRole('button', { name: '撤销本票修改' }).click();
   await expect(first.locator('.order-cost b')).toHaveText('¥279.00');
   await search.fill('P122');
   await page.getByRole('button', { name: /预警 \(/ }).click();

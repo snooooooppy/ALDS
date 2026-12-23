@@ -334,6 +334,11 @@ it('同一批保留空选和部分勾选，排除不可发票，重新测算按�
     fireEvent.click(screen.getByLabelText('发运 A'));
     close();
     close = showRun('first', orders);
+    expect(screen.getByLabelText('发运 A')).toBeChecked();
+    fireEvent.click(screen.getByLabelText('发运 A'));
+    fireEvent.click(screen.getByText('保存勾选'));
+    close();
+    close = showRun('first', orders);
     expect(screen.getByLabelText('发运 A')).not.toBeChecked();
     expect(screen.getByLabelText('发运 B')).toBeChecked();
     close();
@@ -345,6 +350,7 @@ it('同一批保留空选和部分勾选，排除不可发票，重新测算按�
     expect(all).toBeChecked();
     expect(screen.getByLabelText('发运 B')).not.toBeChecked();
     fireEvent.click(all);
+    fireEvent.click(screen.getByText('保存勾选'));
     close();
     close = showRun('first', orders);
     expect(screen.getByLabelText('发运 A')).not.toBeChecked();

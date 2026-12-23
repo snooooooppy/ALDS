@@ -181,7 +181,7 @@ export function getSimulation(simulationId: string): Promise<SimulationResponse>
   return request<SimulationResponse>(`${API_PREFIX}/simulations/${simulationId}`);
 }
 
-type AdjustmentBody = Pick<
+export type AdjustmentBody = Pick<
   Schemas['AdjustmentRequest'],
   'draft_id' | 'expected_revision' | 'segments'
 > &
@@ -196,7 +196,7 @@ export function previewAdjustment(
   orderId: string,
   body: AdjustmentBody,
 ): Promise<AdjustmentResult> {
-  return request<AdjustmentResult>(`${orderPath(simulationId, orderId)}/preview`, {
+  return request<AdjustmentResult>(`${orderPath(simulationId, orderId)}/preview?persist=false`, {
     method: 'POST',
     body,
   });

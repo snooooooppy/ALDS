@@ -78,6 +78,7 @@ def preview_adjustment(
     order_id: str,
     payload: AdjustmentRequest,
     service: SimulationService = Depends(get_simulation_service),
+    persist: bool = True,
 ) -> AdjustmentResult:
     view = service.preview(
         simulation_id,
@@ -86,6 +87,7 @@ def preview_adjustment(
         payload.expected_revision,
         payload.supplier_id,
         payload.draft_id,
+        persist=persist,
     )
     return AdjustmentResult.model_validate(view)
 

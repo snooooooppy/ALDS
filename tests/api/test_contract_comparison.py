@@ -1,4 +1,4 @@
-"""Same-basket price comparisons, including carriers outside the tender."""
+"""Whole-ticket price comparisons, including carriers outside the tender."""
 
 from unittest.mock import patch
 
@@ -10,8 +10,7 @@ from .test_simulations import _order_csv, _order_row, _path_order_id, _replace_m
 
 
 def _batch(client: TestClient, pool: list[str]) -> dict:
-    # B's preferred carton is L. Its higher S tariff must count in the
-    # comparison when A executes in S. E's S has the wrong shape.
+    # Use its own L tariff even when A executes in S. E's S has the wrong shape.
     offers = [
         ("A", "S", "120", "100"),
         ("B", "S", "120", "120"),
@@ -38,7 +37,7 @@ def _batch(client: TestClient, pool: list[str]) -> dict:
     )
 
 
-def test_non_invited_contracts_use_execution_box_and_each_carriers_dimensions(client: TestClient):
+def test_carriers_use_their_own_feasible_boxes_inside_and_outside_pool(client: TestClient):
     run = _batch(client, ["A", "B"])
     order = run["orders"][0]
     assert order["selected_supplier_id"] == "A"
@@ -48,12 +47,12 @@ def test_non_invited_contracts_use_execution_box_and_each_carriers_dimensions(cl
     ]
     cost = run["cost_summary"]
     assert cost["current"] == "100.00"
-    assert cost["benchmark_mean"] == "2574.75" and cost["benchmark_saving"] == "2474.75"
-    assert cost["pool_alternative"] == "120.00" and cost["pool_difference"] == "20.00"
+    assert cost["benchmark_mean"] == "2073.80" and cost["benchmark_saving"] == "1973.80"
+    assert cost["pool_alternative"] == "110.00" and cost["pool_difference"] == "10.00"
     quotes = {q["supplier_id"]: q for q in cost["orders"][0]["quotes"]}
     assert quotes["C"]["amount"] == "80.00" and not quotes["C"]["in_pool"]
-    for sid in ("E", "F"):
-        assert quotes[sid]["amount"] is None and quotes[sid]["reason"]
+    assert quotes["E"]["amount"] is None and quotes["E"]["reason"]
+    assert quotes["F"]["amount"] == "80.00" and not quotes["F"]["in_pool"]
 
 
 def test_manual_edit_reanchors_quotes_but_keeps_rates_and_undo(client: TestClient):
@@ -65,15 +64,21 @@ def test_manual_edit_reanchors_quotes_but_keeps_rates_and_undo(client: TestClien
         "expected_revision": 0,
         "segments": [{"unit_id": oid, "box_id": "L", "box_count": 1, "unit_price": "130.00"}],
     }
+    transient = client.post(path + "/preview?persist=false", json=edit).raise_for_status().json()
+    assert transient["order"]["draft_id"] is None
+    assert transient["order"]["current_amount"] == "130.00"
+    original = client.get("/api/v1/simulations/" + run["simulation_id"]).raise_for_status().json()
+    assert original["orders"] == run["orders"]
+    assert original["cost_summary"] == run["cost_summary"]
     draft = client.post(path + "/preview", json=edit).raise_for_status().json()
     assert draft["order"]["minimum_cost_confirmed"] is None
     cost = draft["cost_summary"]
     assert (cost["current"], cost["benchmark_mean"], cost["benchmark_saving"]) == (
         "130.00",
-        "95.00",
-        "-35.00",
+        "2073.80",
+        "1943.80",
     )
-    assert cost["pool_count"] == 0 and cost["pool_difference"] is None
+    assert cost["pool_count"] == 1 and cost["pool_difference"] == "-30.00"
     undo = (
         client.post(
             path + "/discard", json={"draft_id": draft["order"]["draft_id"], "expected_revision": 0}

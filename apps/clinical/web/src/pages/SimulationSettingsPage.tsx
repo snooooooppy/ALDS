@@ -1,5 +1,5 @@
 import { enqueueCalculation, jobsKey, waitForCalculation } from '@/services/calculations';
-import { usePrivateDraft } from '@/services/usePrivateDraft';
+
 import { account, selection } from '@/services/httpClient';
 import { adoptLegacyKey, storageKey } from '@alds/workbench/storage';
 import {
@@ -22,7 +22,7 @@ import { useOrderReview } from '@/modules/orders/useOrderReview';
 import { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { create } from 'zustand';
+
 import type { ReviewHandle, Filters } from '@/modules/orders/ReviewGrid';
 import { OrderFinder } from '@/modules/orders/OrderFinder';
 import { defaultHidden, firstError, projectDraft, type Key } from '@/modules/orders/review';
@@ -55,13 +55,7 @@ const ReviewGrid = lazy(async () => ({
 
 const showAllKey = storageKey('clinical', 'show-all' + (account.id ? '.' + account.id : ''));
 
-// Keep the draft across route changes, without writing order data to browser storage.
-type DraftState = ReturnType<typeof projectDraft> & { key: string; dirty: boolean };
-const useDraft = create<DraftState>(() => ({
-  key: '',
-  ...projectDraft([]),
-  dirty: false,
-}));
+type DraftState = ReturnType<typeof projectDraft> & { dirty: boolean };
 export function SimulationSettingsPage() {
   const client = useQueryClient();
   const activeRun = useRef<AbortController | null>(null);
@@ -87,15 +81,8 @@ export function SimulationSettingsPage() {
   const busy = !!action;
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
-  const draft = useDraft();
+  const [draft, setDraft] = useState<DraftState>(() => ({ ...projectDraft([]), dirty: false }));
   const { rows, lines, dirty } = draft;
-  const payload = useMemo(() => (dirty ? { rows } : null), [dirty, rows]);
-  const sync = usePrivateDraft(
-    'orders',
-    account.id && selection.batch && source && !data?.sample_mode ? String(source.revision) : '',
-    payload,
-    (restored) => useDraft.setState({ ...projectDraft(restored.rows), dirty: true }),
-  );
   const ticketCount = useMemo(() => new Set(lines.map(orderKey)).size, [lines]);
   const [filters, setFilters] = useState<Filters>({});
   const review = useOrderReview(
@@ -143,13 +130,11 @@ export function SimulationSettingsPage() {
         if (account.id && dataset.order_summary.revision !== orders.revision)
           throw new Error('订单在载入期间已更新，请重新加载');
         useWorkbenchStore.setState({ sample: dataset.sample_mode });
-        const key = dataset.workspace_id + ':' + orders.revision;
-        if (key !== useDraft.getState().key)
-          useDraft.setState({
-            key,
-            ...projectDraft(orders.rows.map((r) => ({ ...r, qty: String(r.qty) }))),
-            dirty: false,
-          });
+        setDraft({
+          ...projectDraft(orders.rows.map((r) => ({ ...r, qty: String(r.qty) }))),
+          dirty: false,
+        });
+        setUndo(undefined);
         const ids = dataset.suppliers;
         const remembered = ids.filter((id) => useWorkbenchStore.getState().suppliers.includes(id));
         setSuppliers(remembered.length ? remembered : ids);
@@ -206,8 +191,7 @@ export function SimulationSettingsPage() {
       saved.rows.map((r) => ({ ...r, qty: String(r.qty) })),
       draft,
     );
-    useDraft.setState({
-      key: data.workspace_id + ':' + saved.revision,
+    setDraft({
       ...projection,
       dirty: false,
     });
@@ -217,12 +201,16 @@ export function SimulationSettingsPage() {
     if (data.missing.includes('pv') && saved.product_version !== source.product_version) reload();
     return projection.lines;
   };
-  const save = async (run: boolean, openSizes = false, checkLines = lines) => {
+  const save = async (run: boolean, checkLines = lines) => {
     if (activeRun.current) return;
     const problem = firstError(rows);
     if (problem) {
       setError(problem.message);
       jump(problem.index, problem.key);
+      return;
+    }
+    if (run && dirty) {
+      setError('订单有未保存的修改，请先点击「保存订单」');
       return;
     }
     const controller = new AbortController();
@@ -233,18 +221,11 @@ export function SimulationSettingsPage() {
     try {
       if (dirty) {
         setPhase('正在保存订单…');
-        await sync.flush();
         const saved = await saveOrders(
           rows.map((r) => ({ ...r, qty: Number(r.qty) })),
           source.revision,
         );
-        await sync.clear(String(saved.revision));
-        checkLines = accept(saved);
-        if (openSizes) {
-          if (saved.dimension_items?.length) setSizes(true);
-          else showToast('当前订单无需补录尺寸', 'success');
-          return;
-        }
+        accept(saved);
       }
       if (!run) {
         showToast('订单已保存', 'success');
@@ -369,7 +350,6 @@ export function SimulationSettingsPage() {
         </>
       }
     >
-      {sync.panel}
       {source.warnings?.map((w, i) => (
         <div className="notice notice--warn" key={i}>
           {w}
@@ -433,8 +413,7 @@ export function SimulationSettingsPage() {
               undo={
                 undo
                   ? () => {
-                      if (!undo.dirty) void sync.clear();
-                      useDraft.setState(undo);
+                      setDraft(undo);
                       setUndo(undefined);
                       setError('');
                     }
@@ -453,14 +432,8 @@ export function SimulationSettingsPage() {
                   : undefined
               }
               onDimensions={() => {
-                if (dirty) {
-                  if (
-                    window.confirm(
-                      '需先保存当前订单修改，再按最新物料编码和包装单位补录尺寸。保存并继续？',
-                    )
-                  )
-                    void save(false, true);
-                } else if (items.length) setSizes(true);
+                if (dirty) setError('请先点击「保存订单」，再补录尺寸');
+                else if (items.length) setSizes(true);
                 else reload();
               }}
               download={review.hasReviewIssues ? downloadReview : undefined}
@@ -487,10 +460,9 @@ export function SimulationSettingsPage() {
             zones={data.temperatures}
             busy={busy}
             update={(next, pasted) => {
-              if (pasted) sync.paste({ rows: next });
               setUndo(pasted ? draft : undefined);
               if (error) setError('');
-              useDraft.setState({ ...projectDraft(next, draft), dirty: true });
+              setDraft({ ...projectDraft(next, draft), dirty: true });
             }}
           />
         </Suspense>
@@ -507,7 +479,7 @@ export function SimulationSettingsPage() {
             setError('');
             const savedLines = accept(saved);
             showToast(message, 'success');
-            if (run) void save(true, false, savedLines);
+            if (run) void save(true, savedLines);
             else review.retry();
           }}
         />

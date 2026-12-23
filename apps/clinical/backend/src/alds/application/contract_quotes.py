@@ -1,4 +1,4 @@
-"""Freeze one verified whole-ticket contract price per carrier for the execution bill."""
+"""Freeze one verified whole-ticket contract price per carrier using its own feasible packing."""
 
 from decimal import Decimal
 from typing import Any
@@ -14,10 +14,6 @@ Row = dict[str, Any]
 
 def _counts(line: Row) -> tuple[tuple[str, int], ...]:
     return tuple(sorted((b["box_id"], int(b["n"])) for b in line["boxes"]))
-
-
-def _bill(proposal: Row) -> dict[str, tuple[tuple[str, int], ...]]:
-    return {line["unit_id"]: _counts(line) for line in proposal["lines"]}
 
 
 def _contract(
@@ -92,53 +88,63 @@ def _contract(
     return total, lines, verified
 
 
+def verified_price(own: Row | None) -> str | None:
+    if (
+        own
+        and own.get("complete")
+        and own.get("under_constraint", True)
+        and not manual_ok(own)
+        and own.get("packing_status") == "FEASIBLE"
+    ):
+        return own.get("total_amount")
+    return None
+
+
+def refresh_quotes(result: Row) -> None:
+    """Use only frozen, verified proposals when reopening an unlocked historical run."""
+    for comparison in result["comparisons"]:
+        if comparison.get("independent_quotes"):
+            continue
+        invited = {p["supplier_id"]: p for p in comparison["proposals"]}
+        for quote in comparison.get("quotes", []):
+            price = verified_price(invited.get(quote["supplier_id"]))
+            if price is not None:
+                quote.update(amount=price, reason="")
+
+
 def update_quotes(
     ctx: Row,
     units: list[Row],
     rates: dict[Any, Any],
     comparison: Row,
     *,
+    market: dict[str, Row] | None = None,
     previous: Row | None = None,
     automatic: bool = False,
     cache: dict[str, Row] | None = None,
 ) -> None:
-    """Compare the actual bill. Only a fresh automatic run may change the winner."""
+    """Compare complete carrier-specific plans. Only a fresh automatic run may change the winner."""
     invited = {p["supplier_id"]: p for p in comparison["proposals"]}
     selected = invited.get(comparison.get("selected_supplier"))
+    comparison["independent_quotes"] = True
     comparison["quotes"] = []
     if not selected:
         return
-    bill = _bill(selected)
-    # Prices, quantities and policies in a simulation are frozen. A carrier
-    # switch or manual rate does not invalidate an identical contract bill.
-    reusable = {}
-    if previous:
-        before = next(
-            (p for p in previous["proposals"] if p["supplier_id"] == previous["selected_supplier"]),
-            None,
-        )
-        if before and _bill(before) == bill:
-            reusable = {q["supplier_id"]: q for q in previous["quotes"] if q["amount"] is not None}
-
+    # Editing one execution plan cannot invalidate another carrier's frozen offer.
+    prior = {q["supplier_id"]: q for q in previous["quotes"]} if previous else {}
+    market = market or {}
     cache = {} if cache is None else cache
     best = Decimal(selected["total_amount"])
     winner = selected
     for sid in ctx["suppliers"]:
-        if sid in reusable:
-            comparison["quotes"].append(reusable[sid])
-            continue
         own = invited.get(sid)
-        quote = dict(supplier_id=sid, in_pool=own is not None, amount=None, reason="")
+        if sid in prior and sid != selected["supplier_id"] and prior[sid]["amount"] is not None:
+            comparison["quotes"].append(prior[sid])
+            continue
+        price = verified_price(own or market.get(sid))
+        quote = dict(supplier_id=sid, in_pool=own is not None, amount=price, reason="")
         comparison["quotes"].append(quote)
-        if (
-            own
-            and own.get("complete")
-            and own.get("under_constraint", True)
-            and not manual_ok(own)
-            and own.get("packing_status") == "FEASIBLE"
-            and _bill(own) == bill
-        ):
-            quote["amount"] = own["total_amount"]
+        if price is not None:
             continue
         try:
             amount, lines, verified = _contract(ctx, units, rates, selected, sid, own, cache)

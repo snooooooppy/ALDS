@@ -58,8 +58,8 @@ def _two_zone_quotes(client: TestClient, suppliers: list[str]) -> tuple[dict, st
 def test_price_reset_restores_independent_quotes(client: TestClient, suppliers: list[str]) -> None:
     sim, path = _two_zone_quotes(client, suppliers)
     order = sim["orders"][0]
-    assert sim["cost_summary"]["benchmark_mean"] is None
-    assert sim["cost_summary"]["orders"][0]["quotes"][1]["reason"]
+    assert sim["cost_summary"]["benchmark_mean"] == "220.00"
+    assert sim["cost_summary"]["orders"][0]["quotes"][1]["amount"] == "240.00"
     segment = {"unit_id": order["order_id"] + "#2-8℃", "box_id": "B1", "box_count": 1}
     client.patch(
         path, json={"expected_revision": 0, "segments": [{**segment, "unit_price": "45"}]}
@@ -106,8 +106,8 @@ def test_price_reset_reprices_only_changed_packing(
     )
     assert result["order"]["current_amount"] == current
     assert result["order"]["proposals"][1]["total_amount"] == rival
-    assert result["cost_summary"]["pool_difference"] is None
-    assert result["cost_summary"]["benchmark_count"] == 0
+    assert result["cost_summary"]["pool_alternative"] == "240.00"
+    assert result["cost_summary"]["benchmark_count"] == 1
 
 
 def test_price_reset_keeps_another_carriers_override(client: TestClient) -> None:

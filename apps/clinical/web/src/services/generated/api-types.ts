@@ -1297,7 +1297,7 @@ export interface components {
         };
         /**
          * ContractQuote
-         * @description 按执行箱单核实的整票合同价。缺少可比报价时保留原因。
+         * @description 按各家可执行方案核实的整票合同价。缺少可比报价时保留原因。
          */
         ContractQuote: {
             /** Amount */
@@ -4834,7 +4834,9 @@ export interface operations {
     };
     preview_adjustment_api_v1_simulations__simulation_id__orders__order_id__preview_post: {
         parameters: {
-            query?: never;
+            query?: {
+                persist?: boolean;
+            };
             header?: never;
             path: {
                 simulation_id: string;

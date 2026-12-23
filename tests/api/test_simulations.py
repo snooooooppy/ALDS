@@ -713,7 +713,7 @@ def test_failed_import_does_not_replace_orders_or_expire_simulation(client: Test
 
 def test_custom_scope_keeps_all_quotes_and_checks_competitor_capacity(client: TestClient) -> None:
     _seed_all(client)
-    for limit, benchmark, matched in [(10, "285.00", 2), (4, "95.00", 1)]:
+    for limit, benchmark, matched in [(10, "285.00", 2), (4, "290.00", 2)]:
         _upload(
             client,
             "cap",

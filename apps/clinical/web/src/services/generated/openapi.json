@@ -601,7 +601,7 @@
       },
       "ContractQuote": {
         "additionalProperties": false,
-        "description": "按执行箱单核实的整票合同价。缺少可比报价时保留原因。",
+        "description": "按各家可执行方案核实的整票合同价。缺少可比报价时保留原因。",
         "properties": {
           "amount": {
             "anyOf": [
@@ -7140,6 +7140,16 @@
             "schema": {
               "title": "Order Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "persist",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Persist",
+              "type": "boolean"
             }
           }
         ],

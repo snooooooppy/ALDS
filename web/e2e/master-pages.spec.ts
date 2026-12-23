@@ -2,6 +2,10 @@ import { test, expect } from '@playwright/test';
 
 test('报价按页读取，跨页更改和删除只提交差异', async ({ page }) => {
   const posted: unknown[] = [];
+  const drafts: string[] = [];
+  page.on('request', (req) => {
+    if (req.url().includes('/drafts')) drafts.push(req.url());
+  });
   await page.route('**/api/v1/master', async (route) => {
     const req = route.request();
     if (req.method() === 'GET') return route.continue();
@@ -23,6 +27,8 @@ test('报价按页读取，跨页更改和删除只提交差异', async ({ page 
   await price.fill(edited);
   await grid.locator('.ant-pagination-item-1').click();
   await page.getByLabel('删除第1行', { exact: true }).click();
+  expect(posted).toEqual([]);
+  expect(drafts).toEqual([]);
   await page.getByRole('button', { name: /保存全部更改/ }).click();
   await expect(page.getByText('版本已变化')).toBeVisible();
   expect(posted).toEqual([

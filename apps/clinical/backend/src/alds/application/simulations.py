@@ -19,6 +19,7 @@ from alds.adapters.spreadsheets.workbooks import (
     build_result_workbook,
 )
 from alds.application import simulation_presenter as presenter
+from alds.application.contract_quotes import refresh_quotes
 from alds.application.dispatch import ReportArchive, shipment, totals
 from alds.application.master_data import OrderIssue, order_gaps
 from alds.application.orders import OrderSession
@@ -99,6 +100,8 @@ class SimulationService:
             session.plan_number = plan["number"]
             session.selection_version = plan["selection_version"]
             session.positions = json.loads(plan["selection"]) if plan["selection"] else None
+            if not plan["report"]:
+                refresh_quotes(session.result)
             session.baseline = dict(session.result)
             for item in plan["tickets"]:
                 oid = item["oid"]
@@ -111,9 +114,19 @@ class SimulationService:
                     session.pending[oid] = item["draft"]
                     session.originals[oid] = SavedOrder(**change["prior"])
             if report := plan["report"]:
+                # The job can predate the pricing basis used at confirmation.
+                # Always show exactly the per-ticket quotes archived at that point.
+                archived = {
+                    o["order_id"]: o["quotes"] for o in report["cost"]["orders"] if "quotes" in o
+                }
+                for comparison in session.result["comparisons"]:
+                    if comparison["order_id"] in archived:
+                        comparison["quotes"] = archived[comparison["order_id"]]
                 session.committed = True
                 session.committed_at = report["committed_at"]
                 session.shipment_ids = report["order_ids"]
+            else:
+                refresh_quotes(session.result)
             session.expired = bool(status["stale"])
             session = self._store.attach(session)
         if not session.expired and status["stale"]:
@@ -405,6 +418,8 @@ class SimulationService:
         expected_revision: int,
         supplier_id: str | None = None,
         draft_id: str | None = None,
+        *,
+        persist: bool = True,
     ) -> dict[str, Any]:
         session = self._store.get(simulation_id)
         with session.lock:
@@ -414,6 +429,8 @@ class SimulationService:
             rec = apply_adjustment(session, work, oid, segments, supplier_id)
             verify_changes(session, work, oid, rec)
             self._ensure_active(session)
+            if not persist:
+                return presenter.adjustment_view(session, work, oid, rec, expected_revision)
             token = uuid.uuid4().hex
             self._edit(session, oid, work, expected_revision, token, session.saved_at.get(oid))
             if oid not in session.pending:
