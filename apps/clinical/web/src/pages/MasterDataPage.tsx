@@ -1,3 +1,4 @@
+import { ask, notice } from '@/shared/components/decision';
 import { useQuotePage } from '@/modules/datasets/useQuotePage';
 import { MasterRecovery } from '@/modules/datasets/MasterRecovery';
 import { account, request } from '@/services/httpClient';
@@ -53,7 +54,8 @@ export function MasterDataPage() {
   );
 }
 function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void }) {
-  const hash = useLocation().hash.slice(1),
+  const location = useLocation();
+  const hash = location.hash.slice(1),
     calculation = hash === 'calculation',
     tab = kinds.find((t) => t === hash) ?? 'quotes';
   const { showToast } = useToast();
@@ -116,17 +118,25 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
   const tableCount = dirty.size + [...original.keys()].filter((id) => !present.has(id)).length;
   const count = tableCount + Number(settingsDirty);
   const unsaved = !!count || !!batch;
-  useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      busy ||
-      !!batch ||
-      (unsaved &&
-        !window.confirm(
-          currentLocation.pathname === nextLocation.pathname
-            ? '还有未保存的修改。切换后修改仍留在本页，继续吗？'
-            : '离开将丢弃未保存的修改，确认离开？',
-        )),
-  );
+  const blocker = useBlocker(busy || unsaved);
+  const prompting = useRef(false);
+  useEffect(() => {
+    if (blocker.state !== 'blocked' || prompting.current) return;
+    if (busy || batch) {
+      blocker.reset();
+      return;
+    }
+    prompting.current = true;
+    void ask(
+      blocker.location.pathname === location.pathname
+        ? '还有未保存的修改。切换后修改仍留在本页，继续吗？'
+        : '离开将丢弃未保存的修改，确认离开？',
+    ).then((ok) => {
+      prompting.current = false;
+      if (ok) blocker.proceed();
+      else blocker.reset();
+    });
+  }, [blocker, busy, batch, location.pathname]);
   useEffect(() => {
     if (!unsaved) return;
     function warn(e: BeforeUnloadEvent) {
@@ -218,7 +228,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
   function edit(rows: Row[], k: string, v: string) {
     if (tab === 'zones' && k === 'enabled' && v === '0') {
       const warning = referenceWarning(tab, rows, data, paged ? base.quote_refs : undefined, known);
-      if (warning) return window.alert(warning);
+      if (warning) return notice(warning);
     }
     const selected = new Set(rows.map((r) => r.id));
     update(
@@ -230,12 +240,12 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
       }),
     );
   }
-  function remove(rows: Row[]) {
+  async function remove(rows: Row[]) {
     const warning = referenceWarning(tab, rows, data, paged ? base.quote_refs : undefined, known);
-    if (warning) return window.alert(warning);
+    if (warning) return notice(warning);
     if (
       (rows.length > 1 || original.has(rows[0].id) || rows[0].id.startsWith('quotes')) &&
-      !window.confirm('确认删除 ' + rows.length + ' 条' + tabs[tab] + '记录？保存全部更改后生效。')
+      !(await ask('确认删除 ' + rows.length + ' 条' + tabs[tab] + '记录？保存全部更改后生效。'))
     )
       return;
     const selected = new Set(rows.map((r) => r.id));
@@ -280,7 +290,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
       }
       if (tableCount) {
         const warning = dimensionLossWarning(base.data.pv, data.pv);
-        if (warning && !window.confirm(warning + '确定覆盖并保存吗？')) return;
+        if (warning && !(await ask(warning + '确定覆盖并保存吗？'))) return;
       }
       const result = await snapshot(
         base,
@@ -406,8 +416,8 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
           {calculation && count > 0 && (
             <button
               className="portal-btn"
-              onClick={() => {
-                if (window.confirm('撤销所有未保存的更改？')) revert();
+              onClick={async () => {
+                if (await ask('撤销所有未保存的更改？')) revert();
               }}
             >
               撤销全部
@@ -544,8 +554,8 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
                     <i /> {count} 条未保存{' '}
                     <button
                       className="plain"
-                      onClick={() => {
-                        if (window.confirm('撤销所有未保存的更改？')) {
+                      onClick={async () => {
+                        if (await ask('撤销所有未保存的更改？')) {
                           revert();
                         }
                       }}

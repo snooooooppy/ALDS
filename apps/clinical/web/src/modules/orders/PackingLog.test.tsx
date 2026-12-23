@@ -12,10 +12,11 @@ it('断线或重新排队时停止更新，恢复后继续原票序', () => {
   const plans = ['A', 'B', 'C', 'D', 'E'];
   const { rerender } = render(<PackingLog plans={plans} active />);
   act(() => {
-    vi.advanceTimersByTime(1300);
+    vi.advanceTimersByTime(3000);
   });
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
   const before = screen.getByRole('list').textContent;
-  expect(before).toContain('E');
+  expect(before).toContain('B');
   expect(screen.queryByRole('button')).toBeNull();
   rerender(<PackingLog plans={plans} active={false} />);
   expect(screen.queryByRole('list')).toBeNull();
@@ -26,7 +27,7 @@ it('断线或重新排队时停止更新，恢复后继续原票序', () => {
   expect(screen.getByRole('list').textContent).toBe(before);
 
   act(() => {
-    vi.advanceTimersByTime(1300);
+    vi.advanceTimersByTime(3000);
   });
   expect(screen.getByRole('list').textContent).not.toBe(before);
 });

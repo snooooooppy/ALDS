@@ -72,7 +72,7 @@ function order(id: string, index: number, warn: boolean) {
   };
 }
 
-it('筛选排序不改变发运范围，顶部三项按顺序显示有符号金额，明细只保留整票比价', async () => {
+it('筛选排序不改变发运范围，顶部两项按顺序显示有符号金额，明细只保留整票比价', async () => {
   const client = new QueryClient();
   const orders = [order('A', 1, true), order('B', 0, false)];
   const store = useWorkbenchStore.getState();
@@ -145,14 +145,13 @@ it('筛选排序不改变发运范围，顶部三项按顺序显示有符号金�
       expect(Array.from(summary.children, (item) => item.textContent)).toEqual([
         '当前方案费用：¥200.00',
         '本轮竞价节省：-¥10.00',
-        '较市场基准节省：-¥5.00',
       ]),
     );
     fireEvent.click(screen.getByLabelText('展开明细 A'));
     expect(screen.getByText('整票比价')).toBeVisible();
     expect(screen.queryByText('同箱型报价')).toBeNull();
     expect(screen.queryByText('冷藏 BX56 线路无报价')).toBeNull();
-    expect(screen.getByText('超 ¥5.00')).toBeVisible();
+    expect(screen.getByText('超 ¥10.00')).toBeVisible();
     fireEvent.click(screen.getByLabelText('收起明细 A'));
     expect(screen.getByText('91.0%')).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: '装载率' })).toHaveAttribute('value', '0.91');
@@ -164,7 +163,7 @@ it('筛选排序不改变发运范围，顶部三项按顺序显示有符号金�
     expect(screen.getByLabelText('发运 B')).toBeChecked();
     fireEvent.click(screen.getByLabelText('展开明细 B'));
     expect(screen.queryByText('同箱型报价')).toBeNull();
-    expect(screen.getByText('省 ¥0.00')).toBeVisible();
+    expect(screen.getByText('暂无可比报价')).toBeVisible();
     expect(shipment).toHaveBeenCalledTimes(1);
     expect(shipment).toHaveBeenCalledWith('test', orders);
   } finally {

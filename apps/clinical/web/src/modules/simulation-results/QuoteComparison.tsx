@@ -53,7 +53,7 @@ export function ReferenceTotals({ cost }: { cost: CostSummary }) {
           <b>{m.text}</b>
         </div>
       ))}
-      <small>两项差额分别按可比订单计算，参照不同，不可相加。</small>
+      <small>仅统计有有效备选报价的已勾选订单。</small>
     </div>
   );
 }

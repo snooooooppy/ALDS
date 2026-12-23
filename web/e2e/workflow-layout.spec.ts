@@ -29,6 +29,12 @@ test('核对与测算页的表格在桌面端对齐，窄屏底栏也不遮挡�
   const review = await checkLayout(page);
   await page.setViewportSize(mobile);
   await checkLayout(page);
+  const rail = page.getByLabel('横向滚动订单明细');
+  await expect(rail).toBeInViewport({ ratio: 1 });
+  await rail.press('End');
+  await expect
+    .poll(() => page.locator('.review-grid .ant-table-header').evaluate((el) => el.scrollLeft))
+    .toBeGreaterThan(0);
   await runSample(page);
   await expect(page.locator('.freight-total')).toContainText('¥');
   await checkLayout(page);

@@ -54,7 +54,6 @@ function show(Page: typeof SimulationSettingsPage | typeof SimulationResultsPage
 }
 
 it('关闭核对提示可恢复补录和下载，重新校验仍拦截问题订单', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   show(SimulationSettingsPage);
   const close = await screen.findByRole('button', { name: '关闭核对提示' });
   fireEvent.click(close);
@@ -68,7 +67,8 @@ it('关闭核对提示可恢复补录和下载，重新校验仍拦截问题订�
   fireEvent.click(screen.getByRole('button', { name: '关闭核对提示' }));
   fireEvent.click(screen.getByText(/开始执行测算/));
   expect(await screen.findByText('产品缺少包装尺寸')).toBeVisible();
-  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('1 项订单或主数据问题'));
+  expect(await screen.findByText(/1 项订单或主数据问题/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText(/取\s*消/));
 });
 
 it('关闭结果提示后可恢复待维护订单及原因', async () => {

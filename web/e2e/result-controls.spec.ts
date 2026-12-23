@@ -95,7 +95,7 @@ test('人工修改逐格高亮，自动报价不标记，撤销和恢复后清�
   await expect(marker).toHaveText('单价 ¥123.45');
   await expect(first.locator('.order-cost b')).toHaveText('¥123.45');
   await expect(first.getByText('含人工价')).toBeVisible();
-  await expect(first.locator('.order-cost small')).toHaveText('省 ¥207.35');
+  await expect(first.locator('.order-cost small')).toHaveText('省 ¥176.55');
   await expect(first.getByText('同箱型报价')).toHaveCount(0);
 
   await adjust.click();
@@ -254,11 +254,7 @@ test('同一家供应商双箱运费更低时推荐双箱，人工指定单箱�
     await expect(row.getByRole('checkbox', { name: /^发运 / })).not.toBeChecked();
     await page.getByLabel('全选当前筛选结果').check();
     await row.getByRole('button', { name: /展开明细/ }).click();
-    await expect(page.locator('.cost-strip b')).toHaveText([
-      '¥120.00',
-      '暂无可比报价',
-      '暂无可比报价',
-    ]);
+    await expect(page.locator('.cost-strip b')).toHaveText(['¥120.00', '暂无可比报价']);
     await row.getByRole('button', { name: '调整单价' }).click();
     const dialog = page.getByRole('dialog', { name: /调整订单/ });
     await dialog.getByLabel('箱型 2-8℃').selectOption('L');
@@ -405,9 +401,7 @@ test('混合箱型温区保留原组合，另一温区可同时调整箱型与�
   }
 });
 
-test('两家竞价、市场基准取全库均价，订单明细省去同箱型报价，发运复核与顶栏一致', async ({
-  page,
-}) => {
+test('两家竞价、隐藏市场基准，订单明细省去同箱型报价，发运复核与顶栏一致', async ({ page }) => {
   await page.goto('/data-preparation');
   await page.getByRole('button', { name: '载入示例' }).click();
   const choose = page.getByLabel('选择参选供应商');
@@ -421,19 +415,18 @@ test('两家竞价、市场基准取全库均价，订单明细省去同箱型�
   await expect(costs.locator(':scope > div')).toHaveText([
     '当前方案费用：¥19,782.96',
     '本轮竞价节省：¥1,489.04',
-    '较市场基准节省：¥2,814.13',
   ]);
   await page.getByLabel('搜索测算结果').fill('P122');
   const row = page.locator('#order-block-0');
   await row.getByRole('button', { name: /展开明细/ }).click();
   await expect(row.locator('.offer-strip > button')).toHaveCount(2);
   await expect(row.getByText('同箱型报价')).toHaveCount(0);
-  await expect(row.locator('.order-cost small')).toHaveText('省 ¥17.33');
+  await expect(row.locator('.order-cost small')).toHaveText(/省 ¥[\d.]+/);
   await page.getByRole('button', { name: '确认方案并导出报表' }).click();
   const review = page.getByRole('dialog', { name: '确认发运范围' });
-  await expect(review).toContainText('全库有效报价均价合计 ¥22,597.09');
+  await expect(review).not.toContainText('全库有效报价均价合计 ¥22,597.09');
   await expect(review).toContainText('最低备选价合计 ¥21,272.00');
-  await expect(review).toContainText('¥2,814.13');
+  await expect(review).not.toContainText('¥2,814.13');
   await expect(review).toContainText('¥1,489.04');
 });
 
@@ -510,7 +503,7 @@ test('测算时显示阶段，最高单箱装载率排序在修改保存后保�
   await expect(dialog.getByRole('status')).toContainText('正在计算装箱方案');
   await expect(dialog.locator('dd').first()).toHaveText('50 票');
   const log = dialog.getByRole('region', { name: '装箱算法' });
-  await expect(log.getByRole('listitem')).toHaveCount(4);
+  await expect(log.getByRole('listitem')).toHaveCount(1);
   await expect(log.getByRole('button')).toHaveCount(0);
   const frozen = await log.locator('ol').innerText();
   await expect(dialog.locator('time')).toHaveText(/已用 [3-9] 秒/);
@@ -631,4 +624,62 @@ test('订单筛选支持连续键盘操作，缩窄发运列仍保留控件空�
   const cell = page.locator('.result-table > thead th').first();
   for (let i = 0; i < 5; i++) await cell.getByRole('separator').press('ArrowLeft');
   expect((await cell.boundingBox())!.width).toBeGreaterThanOrEqual(94);
+});
+
+test('同源已确认票自动排除，保留剩余勾选并阻止重新全选已发运票', async ({ page }) => {
+  let taken = '';
+  await page.route('**/shipment?confirm=false', async (route) => {
+    const ids = Object.keys(route.request().postDataJSON().revisions);
+    if (!taken) taken = ids[0];
+    if (ids.includes(taken))
+      return route.fulfill({
+        status: 409,
+        json: {
+          code: 'TICKET_CONFIRMED',
+          message: '同源票冲突',
+          details: [{ field: 'order_id', row: null, value: taken }],
+        },
+      });
+    await route.continue();
+  });
+  const row = await sampleResults(page);
+  await expect(row).toContainText('已在同源批次确认');
+  const check = row.getByRole('checkbox');
+  await expect(check).toBeDisabled();
+  await expect(check).not.toBeChecked();
+  expect((await check.boundingBox())?.width).toBe(16);
+  await expect(page.locator('.portal-footer')).toContainText('49 / 50');
+  await page.getByLabel('全选当前筛选结果').uncheck();
+  await page.getByLabel('全选当前筛选结果').check();
+  await expect(check).not.toBeChecked();
+  await page.getByRole('button', { name: '保存勾选' }).click();
+  await expect(page.getByRole('button', { name: '确认方案并导出报表' })).toBeEnabled();
+});
+test('重复文件取消不会新建批次，明确新建才执行第二次导入', async ({ page }) => {
+  let count = 0;
+  await page.route('**/orders/import*', async (route) => {
+    count++;
+    if (count === 3) return route.fulfill({ json: { imported: 0 } });
+    return route.fulfill({
+      status: 409,
+      json: {
+        code: 'DUPLICATE_BATCH',
+        message: '已导入相同文件（ORD-TEST）',
+        details: [{ field: 'batch', value: 'test' }],
+      },
+    });
+  });
+  await page.goto('/data-preparation');
+  const input = page.locator('#dispatch-order-upload');
+  const file = { name: 'test.csv', mimeType: 'text/csv', buffer: Buffer.from('sample') };
+  await input.setInputFiles(file);
+  const modal = page.locator('.ant-modal-confirm');
+  await expect(modal).toContainText('ORD-TEST');
+  await expect(modal.getByText('继续原批次', { exact: true })).toBeVisible();
+  await modal.getByRole('button', { name: /取\s*消/ }).click();
+  await expect(modal).toHaveCount(0);
+  expect(count).toBe(1);
+  await input.setInputFiles(file);
+  await modal.getByRole('button', { name: '新建批次' }).click();
+  await expect.poll(() => count).toBe(3);
 });

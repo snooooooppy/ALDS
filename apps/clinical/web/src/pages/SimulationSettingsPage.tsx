@@ -1,3 +1,4 @@
+import { ask } from '@/shared/components/decision';
 import { CalculationProgress } from '@/modules/orders/CalculationProgress';
 import { enqueueCalculation, jobsKey, waitForCalculation } from '@/services/calculations';
 
@@ -249,9 +250,9 @@ export function SimulationSettingsPage() {
       if (signal.aborted) return;
       if (
         issues.length &&
-        !window.confirm(
+        !(await ask(
           '还有 ' + issues.length + ' 项订单或主数据问题，受影响的整票将暂缓。继续测算？',
-        )
+        ))
       ) {
         const first = issues[0];
         jump(first.row - 1, first.field);

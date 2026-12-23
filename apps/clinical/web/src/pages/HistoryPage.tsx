@@ -1,3 +1,4 @@
+import { ask } from '@/shared/components/decision';
 import { useEffect, useState } from 'react';
 import { Button } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -110,15 +111,13 @@ function Records() {
 
         navigate('/simulation-results');
       } else {
-        if (action === 'purge' && !window.confirm('永久清除此记录及其方案，无法撤销。继续？'))
-          return;
+        if (action === 'purge' && !(await ask('永久清除此记录及其方案，无法撤销。继续？'))) return;
         const discard = action === 'end' && job.stale && job.draft_count > 0;
         if (action === 'end') {
           const warning = discard
             ? '输入已更新，将永久放弃 ' + job.draft_count + ' 票未保存的调整，保留已保存版本。'
             : '';
-          if (!window.confirm(warning + '结束后将按保留期自动清除，清除前可重新打开。继续？'))
-            return;
+          if (!(await ask(warning + '结束后将按保留期自动清除，清除前可重新打开。继续？'))) return;
         }
         const lifecycle = ['end', 'reopen', 'purge'].includes(action);
         await request(

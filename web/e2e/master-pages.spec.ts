@@ -12,7 +12,7 @@ test('报价按页读取，跨页更改和删除只提交差异', async ({ page 
     posted.push(req.postDataJSON());
     await route.fulfill({ status: 409, json: { code: 'STALE_DATA', message: '版本已变化' } });
   });
-  page.on('dialog', (d) => d.accept());
+
   const first = page.waitForResponse('**/api/v1/master/page');
   await page.goto('/master-data#quotes');
   expect((await (await first).json()).rows).toHaveLength(20);
@@ -27,6 +27,11 @@ test('报价按页读取，跨页更改和删除只提交差异', async ({ page 
   await price.fill(edited);
   await grid.locator('.ant-pagination-item-1').click();
   await page.getByLabel('删除第1行', { exact: true }).click();
+  await page
+    .locator('.ant-modal-confirm')
+    .last()
+    .getByRole('button', { name: /确\s*定/ })
+    .click();
   expect(posted).toEqual([]);
   expect(drafts).toEqual([]);
   await page.getByRole('button', { name: /保存全部更改/ }).click();

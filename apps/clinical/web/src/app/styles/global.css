@@ -914,3 +914,21 @@ a.btn {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+:is(.mc-table, .result-table) input[type='checkbox'] {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: auto;
+  accent-color: var(--brand);
+  position: relative;
+  cursor: pointer;
+}
+:is(.mc-table, .result-table) input[type='checkbox']::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+:is(.mc-table, .result-table) input[type='checkbox']:disabled {
+  cursor: default;
+}

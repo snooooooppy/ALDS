@@ -1,3 +1,4 @@
+import { ask } from '@/shared/components/decision';
 import type { RemoteGrid } from './useQuotePage';
 import { ColumnResize, useColumnSizing } from '@alds/workbench/column-sizing';
 import { ResizeHeader } from '@alds/workbench/resizable-table';
@@ -122,9 +123,9 @@ function BulkActions({
       <button
         className="portal-btn"
         disabled={!value.trim()}
-        onClick={() => {
+        onClick={async () => {
           if (
-            window.confirm(
+            await ask(
               '将所选 ' +
                 rows.length +
                 ' 条记录的「' +

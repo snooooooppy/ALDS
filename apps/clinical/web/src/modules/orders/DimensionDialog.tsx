@@ -1,3 +1,4 @@
+import { ask } from '@/shared/components/decision';
 import { account } from '@/services/httpClient';
 import { Button, Modal, Select } from 'antd';
 import { useState } from 'react';
@@ -49,8 +50,8 @@ export function DimensionDialog({
   const busy = !!pending;
   const [publishing, setPublishing] = useState(false);
   const changed = fields.some(([k]) => dims[k] !== form(selected)[k]);
-  function select(item: DimensionItem) {
-    if (changed && !window.confirm('放弃当前物料未保存的尺寸？')) return;
+  async function select(item: DimensionItem) {
+    if (changed && !(await ask('放弃当前物料未保存的尺寸？'))) return;
     setError('');
     setPublishing(false);
     setSap(item.sap_code);
@@ -74,10 +75,7 @@ export function DimensionDialog({
       setError('请确认药品名称和产品默认存储温区。');
       return;
     }
-    if (
-      action === 'clear' &&
-      !window.confirm('撤销后，该物料涉及的订单将重新标记为待补尺寸。继续？')
-    )
+    if (action === 'clear' && !(await ask('撤销后，该物料涉及的订单将重新标记为待补尺寸。继续？')))
       return;
     setPending(choice);
     setError('');
@@ -124,8 +122,8 @@ export function DimensionDialog({
       footer={null}
       maskClosable={false}
       closable={!busy}
-      onCancel={() => {
-        if (!busy && (!changed || window.confirm('放弃未保存的尺寸？'))) onClose();
+      onCancel={async () => {
+        if (!busy && (!changed || (await ask('放弃未保存的尺寸？')))) onClose();
       }}
     >
       <section>

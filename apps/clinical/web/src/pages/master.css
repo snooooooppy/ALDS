@@ -267,13 +267,7 @@
   font-weight: 600;
   color: #162a42;
 }
-.mc-table input[type='checkbox'] {
-  display: block;
-  width: 16px;
-  height: 16px;
-  margin: auto;
-  accent-color: var(--brand);
-}
+
 .mc-table small {
   display: block;
   line-height: 1.45;

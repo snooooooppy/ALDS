@@ -135,74 +135,54 @@
   margin-right: 8px;
 }
 .packing-log {
-  margin-top: 10px;
-  padding: 6px 12px 10px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
   font:
-    12px/2 ui-monospace,
+    12px/20px ui-monospace,
     monospace;
-}
-.packing-log header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  border-bottom: 1px solid #dce6f1;
-  margin-bottom: 6px;
-  padding-bottom: 4px;
 }
 .packing-log ol {
   padding: 0;
   margin: 0;
-  min-height: 8em;
 }
 .packing-log li {
-  display: grid;
-  grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr);
-  align-items: baseline;
-}
-.packing-log li:before {
-  content: '>';
-  color: #0064df;
-  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  color: #07559c;
 }
 .packing-log b {
-  padding: 0 6px 0 14px;
   font-weight: 500;
-  color: #095fbf;
+  color: #065aba;
 }
-.packing-log li span:first-of-type {
-  max-width: 13ch;
+.packing-log b:before {
+  content: '› ';
+  font-weight: 700;
+}
+.packing-log span {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #213957;
 }
-.packing-log li span:last-child:before {
-  content: '：';
+.packing-log span:first-of-type {
+  max-width: 32%;
+  color: #223957;
+  flex-shrink: 0;
 }
-.packing-log li:last-child {
-  color: #0056ac;
-  font-weight: 600;
-}
-@media (max-width: 820px) {
+@media (prefers-reduced-motion: no-preference) {
   .packing-log li {
-    grid-template-columns: auto minmax(0, 1fr);
-    line-height: 1.6;
+    animation: packing-line 3s ease-in-out both;
   }
-  .packing-log li span:first-of-type {
-    max-width: none;
+}
+@keyframes packing-line {
+  0%,
+  100% {
+    opacity: 0;
   }
-  .packing-log li span:last-child {
-    grid-column: 1/-1;
-    padding-left: 14px;
-  }
-  .packing-log li span:last-child:before {
-    content: none;
-  }
-  .packing-log li:nth-last-child(n + 3) {
-    display: none;
-  }
-  .packing-log ol {
-    min-height: 6.4em;
+  12%,
+  88% {
+    opacity: 1;
   }
 }
 .calculation-track {
@@ -273,7 +253,6 @@
   .calculation-log span {
     display: inline-block;
   }
-  .packing-log li:last-child,
   .calculation-log span {
     animation: cad-in 0.28s ease both;
   }
@@ -338,8 +317,7 @@
     gap: 6px;
     margin: 12px 0;
   }
-  .calculation-stats div,
-  .packing-log {
+  .calculation-stats div {
     padding: 8px;
   }
   .calculation-stats dt,

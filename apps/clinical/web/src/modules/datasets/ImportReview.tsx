@@ -1,3 +1,4 @@
+import { ask } from '@/shared/components/decision';
 import { ImportPreview } from '@alds/workbench/preview';
 import { useMemo, useState } from 'react';
 import { CenterGrid, Icon } from './CenterGrid';
@@ -31,13 +32,13 @@ export function ImportReview({
     [tab, data.pv, batch],
   );
   const blocked = useMemo(() => pending(tab, batch, data), [tab, batch, data]);
-  function close() {
-    if (window.confirm('关闭将丢弃本次导入预览，继续吗？')) onClose();
+  async function close() {
+    if (await ask('关闭将丢弃本次导入预览，继续吗？')) onClose();
   }
-  function apply() {
+  async function apply() {
     if (
       updated &&
-      !window.confirm('将更新表格中 ' + updated + ' 条同一业务键的记录。请确认已核对变更前后的值。')
+      !(await ask('将更新表格中 ' + updated + ' 条同一业务键的记录。请确认已核对变更前后的值。'))
     )
       return;
     onMerge(merge());

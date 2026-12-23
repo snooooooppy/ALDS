@@ -82,6 +82,10 @@ def test_concurrent_confirm_and_remaining(tmp_path):
         assert commit(a, path, second).status_code == 409
         assert commit(a, other, second).status_code == 409
         assert commit(a, other, first, "second").json()["code"] == "TICKET_CONFIRMED"
+        conflict = a.post(other + "/shipment", json={"revisions": {first: 0, second: 0}})
+        assert conflict.status_code == 409
+        assert conflict.json()["details"] == [{"field": "order_id", "row": None, "value": first}]
+        a.post(other + "/shipment", json={"revisions": {second: 0}}).raise_for_status()
         assert (
             a.get(path + "/exports/appointment").content == a.get(report + "/appointment").content
         )
@@ -333,3 +337,48 @@ def test_legacy_quotes_reopen_and_confirm_across_restart(tmp_path):
         restored = a.get(path).raise_for_status().json()
         assert restored["committed"]
         assert restored["cost_summary"]["orders"][0] == archived
+
+
+def test_missing_report_totals_use_only_frozen_selected_orders(tmp_path):
+    cfg = _settings(tmp_path)
+    app = create_app(cfg)
+    with TestClient(app, base_url=BASE) as a:
+        setup(app, a)
+        batch = multiple(a)
+        path = run(app, a, "old")
+        view = a.get(path).raise_for_status().json()
+        oid = view["orders"][0]["order_id"]
+        summary = commit(a, path, oid).raise_for_status().json()
+        expected = summary["cost"]["pool_difference"]
+        assert expected is not None
+        summary["cost"].update(pool_difference=None, pool_count=0, pool_alternative=None)
+        frozen = summary["cost"]["orders"][0]
+        frozen.update(pool_difference=None, pool_alternative=None)
+        for offer in frozen["quotes"]:
+            if offer["supplier_id"] in frozen["pool_alternative_suppliers"]:
+                offer.update(amount=None, reason="旧版缺少同箱型报价")
+        frozen["pool_alternative_suppliers"] = []
+        with app.state.calculations.connect(True) as db:
+            sid = view["simulation_id"]
+            job = json.loads(
+                db.execute("SELECT result FROM calculation_job WHERE id=?", (sid,)).fetchone()[0]
+            )
+            for comparison in job["result"]["comparisons"]:
+                comparison.pop("independent_quotes", None)
+                if comparison["order_id"] == oid:
+                    comparison["quotes"] = frozen["quotes"]
+            db.execute("UPDATE calculation_job SET result=? WHERE id=?", (json.dumps(job), sid))
+            db.execute(
+                "UPDATE shipment_report SET summary=? WHERE sid=?",
+                (json.dumps(summary), view["simulation_id"]),
+            )
+    with TestClient(create_app(cfg), base_url=BASE) as a:
+        login(a, "alice")
+        a.headers["X-ALDS-Batch"] = batch
+        reopened = a.get(path).raise_for_status().json()
+        assert reopened["cost_summary"]["orders"][0]["pool_difference"] == expected
+        restored = (
+            a.post(path + "/shipment", json={"revisions": {oid: 0}}).raise_for_status().json()
+        )
+        assert restored["cost"]["pool_difference"] == expected
+        assert restored["order_ids"] == [oid]

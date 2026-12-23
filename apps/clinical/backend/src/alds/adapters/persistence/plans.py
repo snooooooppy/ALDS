@@ -121,17 +121,25 @@ def _scope(
     data = _input(db, sid)
     root = data["root"]
     taken = _claimed(db, root)
+    claimed: set[str] = set()
     selected = set()
     rest = set()
     for row, line in zip(data["rows"], data["lines"], strict=True):
         oid = _ticket(row)
         original = encode(line["original_ticket"])
+        if original in taken:
+            claimed.add(oid)
         if oid in revisions:
-            if original in taken:
-                raise AppError("TICKET_CONFIRMED", "包含同源批次已确认的原票，请重新选择", 409)
             selected.add(original)
         elif original not in taken:
             rest.add(original)
+    if claimed.intersection(revisions):
+        raise AppError(
+            "TICKET_CONFIRMED",
+            "部分订单已在同源批次确认，请核对剩余订单",
+            409,
+            [{"field": "order_id", "value": oid, "row": None} for oid in sorted(claimed)],
+        )
     if rest.intersection(selected):
         raise AppError("SPLIT_TICKET", "同一原票被拆分，请完整选择或先核对订单", 409)
     duplicate = any(
