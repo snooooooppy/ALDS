@@ -516,6 +516,20 @@ test('测算时显示阶段，最高单箱装载率排序在修改保存后保�
     'animation-name',
     'parcel-place',
   );
+  const stack = dialog.locator('.packing-stack');
+  const placed = await stack.evaluate((svg) => {
+    // Every item must stay in its slot after landing, until the stack resets.
+    const animations = svg.getAnimations({ subtree: true });
+    for (const animation of animations) animation.pause();
+    return [3400, 3900].map((time) => {
+      for (const animation of animations) animation.currentTime = time;
+      return Array.from(svg.querySelectorAll('.packing-parcel'), (node) => {
+        const style = getComputedStyle(node);
+        return style.opacity === '1' && new DOMMatrixReadOnly(style.transform).isIdentity;
+      }).every(Boolean);
+    });
+  });
+  expect(placed).toEqual([true, true]);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(dialog.locator('.packing-parcel').first()).toHaveCSS('animation-name', 'none');
   await page.keyboard.press('Escape');
