@@ -1,6 +1,5 @@
 """显式执行离线镜像验收。仅使用本机网关、临时配置和独立数据卷。"""
 
-import json
 import os
 import shutil
 import ssl
@@ -35,7 +34,7 @@ def running_gateway(
         ALDS_PUBLIC_SCHEME=scheme,
         ALDS_REQUIRE_LOGIN="1" if tls else ("http-test" if http_trial else "0"),
     )
-    # The commercial image expects a mounted account file. Never copy a user's config.
+    # All checks use an isolated account store.
     scratch = ROOT / "dist"
     scratch.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=scratch, prefix="check-") as directory:
@@ -44,16 +43,12 @@ def running_gateway(
         if tls:
             shutil.copytree(tls, stage / "tls")
             shutil.copyfile(ROOT / "packaging/offline/check.sh", stage / "check.sh")
-            (stage / ".env").write_text("ALDS_SERVER_IP=127.0.0.1\nALDS_PUBLIC_SCHEME=https\n")
+            (stage / ".env").write_text(
+                "ALDS_SERVER_IP=127.0.0.1\nALDS_PUBLIC_SCHEME=https\nALDS_REQUIRE_LOGIN=1\n"
+            )
         else:
             (stage / "tls").mkdir()
         (stage / "input_tables").mkdir()
-        (stage / "config").mkdir()
-        account = stage / "config/user_config.json"
-        account.write_text(
-            json.dumps({"users": {"sample": {"password": commercial_password or uuid4().hex}}})
-        )
-        account.chmod(0o644)
 
         def compose(*args: str) -> None:
             subprocess.run(
@@ -74,7 +69,7 @@ def running_gateway(
                     "-c",
                     "from alds.adapters.persistence.accounts import Accounts; "
                     "from alds.config.settings import Settings; "
-                    "Accounts(Settings.from_env().paths.database_path).manage('create','sample','synthetic-only')",
+                    "Accounts(Settings.from_env().paths.database_path).manage('create','sample','synthetic-only',admin=True,maintain=True)",
                 )
             if http_trial:
                 compose(
@@ -96,6 +91,10 @@ def running_gateway(
                 )
             if tls:
                 subprocess.run(["bash", "check.sh"], cwd=stage, check=True)
+                subprocess.run(
+                    ["node", str(ROOT / "tests/integration/portal_registration.mjs"), origin],
+                    check=True,
+                )
             with httpx.Client(
                 base_url=origin, trust_env=False, timeout=30, verify=verify
             ) as client:
@@ -114,7 +113,12 @@ def running_gateway(
                 assert bookmark.headers["location"] == "/clinical/master-data?source=bookmark"
                 slash = client.get("/clinical/api/v1/health/?probe=a%2Fb")
                 assert slash.headers["location"] == "/clinical/api/v1/health?probe=a%2Fb"
-                assert client.get("/commercial/").status_code == 200
+                commercial = client.get("/commercial/", headers={"X-ALDS-User-ID": "1"})
+                if tls or http_trial:
+                    assert commercial.status_code == 302 and commercial.headers["location"] == "/"
+                    assert client.get("/commercial/_stcore/stream").status_code == 302
+                else:
+                    assert commercial.status_code == 200
                 assert client.get("/commercial/_stcore/health").text == "ok"
                 if not commercial_password:
                     compose("stop", "commercial")

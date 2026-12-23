@@ -44,7 +44,7 @@ uv run pytest apps/clinical/tests/domain tests/integration/test_streamlit.py
 
 ## 离线镜像验收
 
-在本机 Docker 中准备好[离线包](../packaging/offline/README.md)的三个 `offline-uat-p1` 镜像，确认本机回环端口 8501 空闲，再运行以下命令。
+在本机 Docker 中准备好[离线包](../packaging/offline/README.md)的三个 `offline-uat-p8` 镜像，确认本机回环端口 8501 空闲，再运行以下命令。
 
 ```bash
 uv run pytest tests/api/docker_check.py
@@ -56,7 +56,7 @@ uv run pytest -s tests/integration/docker_overlap_check.py
 ALDS_ROLLBACK_IMAGE=alds-clinical:rollback uv run pytest tests/integration/docker_rollback_check.py
 ```
 
-该测试独立于默认 pytest。它使用随机 Compose 项目、合成账号和临时卷，验证门户、深链接、网关转发和 Streamlit 健康接口，再停止该项目的商业化容器，验证临床仍可模拟、调整、提交和导出。结束时清理本次项目和卷。离线包安装、旧库升级及浏览器登录仍需按[发布清单](../docs/delivery/release-checklist.md)复核。
+该测试独立于默认 pytest。它使用随机 Compose 项目、合成账号和临时卷，验证门户、深链接、网关转发和 Streamlit 健康接口，再停止该项目的商业化容器，验证临床仍可模拟、调整、提交和导出。结束时清理本次项目和卷。离线包安装、新旧卷隔离及浏览器登录仍需按[发布清单](../docs/delivery/release-checklist.md)复核。
 
 ## 个人工作区性能回放
 

@@ -10,7 +10,7 @@
 
 **旧版灰度限制**　未启用个人账号时，临床工作区由所有访问者共享。导入、测算、调整和导出期间只安排一人操作，暂停主数据更新和示例切换。重启前下载需要的结果。
 
-Ubuntu 24.04 x86_64 服务器请参阅[内网离线部署](packaging/offline/README.md)。旧灰度访问 `http://服务器IP:8501/`，新包支持 HTTPS 和内网 HTTP 个人账号试验，后者需显式启用 `http-test`，限专用测试口令与模拟数据。离线包包含本机四个测试账号的明文配置，仅限受控内网。在装有 Docker、uv 和 npm 且能联网的构建机上可用 `bash packaging/offline/build.sh` 重新打包。
+Ubuntu 24.04 x86_64 服务器请参阅[内网离线部署](packaging/offline/README.md)。旧灰度访问 `http://服务器IP:8501/`，新包支持 HTTPS 和内网 HTTP 个人账号试验，后者需显式启用 `http-test`，限专用测试口令与模拟数据。内网版在门户统一登录，新库自动创建管理员 admin，业务人员在门户自助注册。在装有 Docker、uv 和 npm 且能联网的构建机上可用 `bash packaging/offline/build.sh` 重新打包。
 
 本地源码和 Docker Compose 都可一次启动两个应用。打开 [智能物流门户](http://127.0.0.1:18765/)，点击「商业化物流智能助手」进入原 Streamlit 登录页。浏览器后退即可返回门户。商业化服务就绪后入口自动启用，等待期间可使用临床工作台。
 
@@ -95,7 +95,7 @@ uv run python tests/run_all.py
 **发运配置 → 订单明细核对 → 测算结果 → 确认与导出**
 
 - 在「调度员 → 主数据维护」维护产品（6 列）、箱型规格（6 列）、供应商报价（7 列）和运输温区字典。支持增量导入、差异确认、在线编辑与操作日志。详见[主数据契约](docs/data-contracts/dataset-contracts.md)。
-- 新工作区从 `docs/template` 载入 232 个产品、15 条箱型规格和 5,345 条报价。其中 209 个产品、15 条箱型规格和 2,280 条报价可用于测算。详见[初始化核对清单](docs/data-contracts/主数据初始化核对清单.csv)。
+- 空库从 `docs/master-data` 对应快照载入 233 个产品、108 条箱型规格和 24,397 条报价。参见[主数据契约](docs/data-contracts/dataset-contracts.md)。
 - [推荐策略与性能实测](docs/business-rules/business-review.md) 只按成本优先推荐。单箱和多箱方案一起比价，每票由一家供应商承运。默认启用三维强校验。
 - [三维装箱与主数据](docs/packing3d.md) 使用 [Packvium 1.13.0](https://pypi.org/project/packvium/1.13.0/) 在本地完成选箱、分箱、旋转和摆放。所有模式共用同一引擎，在「3D 预览 → 校验明细」查看实际版本。点击「载入示例」可在独立的临时环境中测试 50 票订单。
 - 订单：35 列在线编辑、列显隐；仅保留在本次运行中。

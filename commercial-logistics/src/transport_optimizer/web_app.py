@@ -8,6 +8,9 @@ from datetime import datetime
 import tempfile
 import os
 import logging
+from threading import get_ident
+from urllib.request import Request, urlopen
+from urllib.parse import unquote
 from io import StringIO
 import inspect
 import importlib.util, streamlit.web.cli as st_cli, sys
@@ -431,7 +434,9 @@ def create_header():
         st.markdown('<h1 class="main-title">🚛 物流运输优化系统</h1>', unsafe_allow_html=True)
         st.markdown('<p class="sub-title">智能拼车 · 成本优化 · 时效保障</p>', unsafe_allow_html=True)
     with col2:
-        if st.button("登出", key="logout_button"):
+        if st.session_state.get("portal_owner"):
+            st.link_button("返回门户 / 退出登录", "/")
+        elif st.button("登出", key="logout_button"):
             st.session_state.authenticated = False
             st.session_state.username = None
             st.rerun()
@@ -845,7 +850,11 @@ def run_optimization(input_file, dealers_file, truck_file, box_capacity_file, pi
             
             # 添加日志处理器
             root_logger = logging.getLogger()
-            root_logger.addHandler(st.session_state.log_capture.handler)
+            handler = st.session_state.log_capture.handler
+            handler.filters.clear()
+            owner_thread = get_ident()
+            handler.addFilter(lambda record: record.thread == owner_thread)
+            root_logger.addHandler(handler)
             root_logger.setLevel(getattr(logging, params['log_level']))
             
             planner = TransportPlanner.from_configs(default_configs['graph_config'])
@@ -887,7 +896,7 @@ def run_optimization(input_file, dealers_file, truck_file, box_capacity_file, pi
             
             update_progress(85, "📋 生成详细结果...")
             # 移除日志处理器
-            root_logger.removeHandler(st.session_state.log_capture.handler)
+            root_logger.removeHandler(handler)
             
             # 生成详细的输出数据（按照output_sample.csv格式）
             if result and planner.current_order_details:
@@ -930,6 +939,9 @@ def run_optimization(input_file, dealers_file, truck_file, box_capacity_file, pi
     except Exception as e:
         st.error(f"❌ 优化过程出错: {str(e)}")
         return None
+    finally:
+        if "handler" in locals():
+            root_logger.removeHandler(handler)
 
 def optimization_section():
     """优化执行区域"""
@@ -1465,11 +1477,37 @@ def results_display_section():
             help="Excel格式，完美的中文支持"
         )
 
+def portal_session():
+    """Revalidate the original WebSocket session before reading account state."""
+    request = Request("http://clinical:18765/api/v1/session", headers={
+        "Host": os.environ["ALDS_PUBLIC_HOST"] + ":8501",
+        "Cookie": st.context.headers.get("Cookie", ""),
+    })
+    try:
+        with urlopen(request, timeout=5) as response:
+            identity = response.headers["X-ALDS-User-ID"]
+            username = response.headers["X-ALDS-Username"]
+    except OSError:
+        identity = username = None
+    if not identity or not username:
+        st.session_state.clear()
+        st.warning("登录已过期或账号服务暂不可用，请返回门户重新登录。")
+        st.link_button("返回智能物流门户", "/")
+        st.stop()
+    if st.session_state.get("portal_owner") != identity:
+        st.session_state.clear()
+    st.session_state.portal_owner = identity
+    st.session_state.username = unquote(username)
+    st.session_state.authenticated = True
+
+
 def main():
     """主函数"""
     # 加载自定义CSS
     load_custom_css()
     
+    if os.getenv("ALDS_REQUIRE_LOGIN", "0") != "0":
+        portal_session()
     # 初始化会话状态
     init_session_state()
     

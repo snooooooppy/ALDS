@@ -20,8 +20,9 @@ flowchart LR
 
 ## 鉴权 〔Q40 Q41 Q46 Q47〕
 
+- 内网门户在展示入口前核验账号，两个模块沿用同一会话。商业化页面及 WebSocket 在网关验证，交互时再次校验会话，订单不进入临床库。
 - 以个人会话替代全局身份。正式使用 HTTPS。受控内网可显式选择 `http-test` 运行模拟数据，使用独立测试口令。两种模式均核验 Host、Origin 和会话令牌。只有明确启用的本机回环开发环境允许开发身份。服务器退出仅撤销当前登录并清理缓存，禁用网页关机。
-- 现阶段使用标准库 scrypt（N=131072、r=8、p=1，每个账号独立随机盐），参数参照 [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#scrypt)。首位管理员受控初始化。登录会话服务端可撤销，Cookie 仅限 /clinical/，启用 HttpOnly 和 SameSite=Strict。HTTPS 另设 Secure。HTTP 使用独立 Cookie，服务端限时 1 小时。升级到 HTTPS 后撤销全部会话，逐个重置口令，不允许降级。每次请求检查账号、能力和对象归属，包括下载、取消、列表、示例与旧接口。参照 [OWASP 授权](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)和[会话指南](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)。
+- 现阶段使用标准库 scrypt（N=131072、r=8、p=1，每个账号独立随机盐），参数参照 [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#scrypt)。空账号库初始化可直接登录的 admin，重启时保留现有口令。自助注册仅创建普通账号。登录会话服务端可撤销，内网门户与两个模块共用根路径 Cookie，启用 HttpOnly 和 SameSite=Strict。HTTPS 另设 Secure。HTTP 使用独立 Cookie，服务端限时 1 小时。升级到 HTTPS 后撤销全部会话，逐个重置口令，不允许降级。每次请求检查账号、能力和对象归属，包括下载、取消、列表、示例与旧接口。参照 [OWASP 授权](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)和[会话指南](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)。
 - 所有角色能处理本人工作。维护员可发布、导入、停用、清空、恢复和读审计。管理员可创建、改名、授权、重置、停用及管理任务状态，默认无他人业务明细权，发布需兼任维护员。事务内保留至少一名有效管理员。
 - 停用撤销全部会话，停止新调度，在安全边界停止或隔离在途结果。留存作者及归档，未完成工作仅可授权交接。重置凭据后撤销旧会话。运行日志不含业务明细或凭据。
 
@@ -44,7 +45,7 @@ P5 以业务键和原字段保存停用项，同键导入或手工新增须先�
 
 ## 任务协议 〔Q6 Q20 Q36 Q37〕
 
-P3 初始限额为每人 5 项、全局 50 项活跃任务，单执行位。执行器和商业化容器各限 2 个 CPU。单 API 进程跨批次共享 2 个方案预览名额和 2 个布局请求名额。浏览器每 3 秒查询，执行器约每秒检查取消和心跳，30 秒未续约视为中断。数值待部署时按现场资源复核。
+P3 初始限额为每人 5 项、全局 50 项活跃任务，单执行位。商业化容器限 2 个 CPU。执行器默认使用 2 个 CPU，通过 ALDS_PACKING_WORKERS 同时调整装箱进程和 CPU 上限（1 至 4）。单 API 进程跨批次共享 2 个方案预览名额和 2 个布局请求名额。浏览器每 3 秒查询，执行器约每秒检查取消和心跳，30 秒未续约视为中断。数值待部署时按现场资源复核。
 
 个人账号每个 API 进程最多缓存 16 个账号与批次组合，每个正式工作区常驻最多 4 份方案。按最近访问顺序回收，请求中的方案可暂时超限，请求结束再收缩。正在使用或执行三维预览的工作区不回收，全部忙时新工作区返回 503。优先回收可从数据库重建的正式工作区，示例仍只驻留内存。正式工作区标识在同一进程内跨回收保持稳定。
 

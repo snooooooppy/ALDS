@@ -10,7 +10,7 @@ x-app: &app
 services:
   gateway:
     <<: *app
-    image: alds-gateway:offline-uat-p1
+    image: alds-gateway:offline-uat-p8
     networks: [frontend, backend]
     environment:
       ALDS_SERVER_IP: "${ALDS_SERVER_IP:?Run deploy.sh with the server IPv4 address}"
@@ -26,7 +26,7 @@ services:
       retries: 6
   clinical:
     <<: *app
-    image: alds-clinical:offline-uat-p1
+    image: alds-clinical:offline-uat-p8
     environment: &clinical-env
       ALDS_STOP_MIB: "${ALDS_STOP_MIB:-1024}"
       ALDS_WARN_MIB: "${ALDS_WARN_MIB:-4096}"
@@ -38,7 +38,7 @@ services:
       ALDS_ENDED_DAYS: "${ALDS_ENDED_DAYS:-15}"
       ALDS_BACKUP_HOUR: "${ALDS_BACKUP_HOUR:-2}"
       ALDS_SERVER: "1"
-      ALDS_REQUIRE_LOGIN: "${ALDS_REQUIRE_LOGIN:-0}"
+      ALDS_REQUIRE_LOGIN: "${ALDS_REQUIRE_LOGIN:?请通过 deploy.sh 指定登录模式}"
       ALDS_PUBLIC_HOST: "${ALDS_SERVER_IP}"
       ALDS_PUBLIC_SCHEME: "${ALDS_PUBLIC_SCHEME:-http}"
       ALDS_PUBLIC_PORT: "8501"
@@ -46,7 +46,7 @@ services:
       ALDS_DATA_DIR: /var/lib/alds
     command: ["python", "-m", "uvicorn", "alds.bootstrap.application:create_app", "--factory", "--host", "0.0.0.0", "--port", "18765", "--no-proxy-headers"]
     volumes:
-      - clinical-data:/var/lib/alds
+      - clinical-data-p8:/var/lib/alds
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:18765/api/v1/health',timeout=3)"]
       interval: 10s
@@ -54,20 +54,21 @@ services:
       retries: 6
   calculator:
     <<: *app
-    image: alds-clinical:offline-uat-p1
+    image: alds-clinical:offline-uat-p8
     init: true
-    cpus: 2.0
+    cpus: "${ALDS_PACKING_WORKERS:-2}"
     depends_on:
       clinical:
         condition: service_healthy
     environment:
       <<: *clinical-env
+      ALDS_PACKING_WORKERS: "${ALDS_PACKING_WORKERS:-2}"
     command: ["python", "-m", "alds.ops.calculator"]
     volumes:
-      - clinical-data:/var/lib/alds
+      - clinical-data-p8:/var/lib/alds
   maintenance:
     <<: *app
-    image: alds-clinical:offline-uat-p1
+    image: alds-clinical:offline-uat-p8
     init: true
     depends_on:
       clinical:
@@ -77,20 +78,17 @@ services:
       ALDS_REPLICA_DIR: "${ALDS_REPLICA_MOUNT:+/replica}"
     command: ["python", "-m", "alds.ops.maintenance"]
     volumes:
-      - clinical-data:/var/lib/alds
+      - clinical-data-p8:/var/lib/alds
       - "${ALDS_REPLICA_MOUNT:-clinical-replica}:/replica"
   commercial:
     cpus: 2.0
     <<: *app
-    image: alds-commercial:offline-uat-p1
+    image: alds-commercial:offline-uat-p8
+    environment:
+      ALDS_REQUIRE_LOGIN: "${ALDS_REQUIRE_LOGIN:?请通过 deploy.sh 指定登录模式}"
+      ALDS_PUBLIC_HOST: "${ALDS_SERVER_IP}"
     command: ["python", "-m", "streamlit", "run", "src/transport_optimizer/web_app.py", "--global.developmentMode=false", "--server.address=0.0.0.0", "--server.port=8501", "--server.baseUrlPath=commercial", "--server.headless=true", "--browser.gatherUsageStats=false"]
     volumes:
-      - type: bind
-        source: ./config/user_config.json
-        target: /app/user_config.json
-        read_only: true
-        bind:
-          create_host_path: false
       - ./input_tables:/app/input_tables:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8501/commercial/_stcore/health',timeout=3)"]
@@ -102,5 +100,5 @@ networks:
   backend:
     internal: true
 volumes:
-  clinical-data:
+  clinical-data-p8:
   clinical-replica:

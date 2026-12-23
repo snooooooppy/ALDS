@@ -8,23 +8,18 @@ tmp=$(mktemp -d "$PWD/dist/build.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 out=$tmp/alds-offline
 archive=alds-office-ubuntu24.04-amd64.tar.gz
-tag=offline-uat-p1
+revision=${ALDS_RELEASE_COMMIT:-$(git rev-parse HEAD)}
+[[ $revision =~ ^[0-9a-f]{40}$ ]] || exit 1
+tag=offline-uat-p8
 mkdir -p "$out/docker-debs" "$tmp/commercial/app"
 cp "$src"/{README.md,compose.yaml,deploy.sh,baseline.sh,install-docker.sh,check.sh} "$out/"
-# Only the explicitly requested test accounts may enter this internal archive.
-install -m 600 "${ALDS_TEST_USERS_FILE:-commercial-logistics/user_config.json}" "$out/test-users.json"
-uv run --no-sync python - "$out/test-users.json" <<'PYTHON'
-import json
-import sys
-
-with open(sys.argv[1], encoding="utf-8") as f:
-    config = json.load(f)
-if set(config) != {"users"} or set(config["users"]) != {"test01", "test02", "test03", "admin"}:
-    raise SystemExit("账号配置变化，请先核对离线包的测试账号范围")
-PYTHON
 while read -r hash url; do
     file=docker-debs/${url##*/}
-    curl --retry 3 -fsSL "$url" -o "$out/$file"
+    if [[ -n ${ALDS_DEB_CACHE:-} && -f "$ALDS_DEB_CACHE/${url##*/}" ]]; then
+        cp "$ALDS_DEB_CACHE/${url##*/}" "$out/$file"
+    else
+        curl --retry 3 -fsSL "$url" -o "$out/$file"
+    fi
     printf '%s  %s\n' "$hash" "$file" >> "$out/docker-debs.sha256"
 done < "$src/debs.lock"
 (cd "$out" && shasum -a 256 -c docker-debs.sha256)
@@ -44,8 +39,12 @@ for app in clinical commercial; do
     find "$tmp/$app/app" -name __pycache__ -type d -prune -exec rm -rf {} +
     docker build --platform linux/amd64 -f "$src/Python.Dockerfile" -t "alds-$app:$tag" "$tmp/$app"
 done
+printf 'ALDS UAT P8  %s  linux/amd64\n' "$revision" > "$out/RELEASE.txt"
+for service in gateway clinical commercial; do
+    docker image inspect "alds-$service:$tag" --format '{{index .RepoTags 0}} {{.Id}} {{.Os}}/{{.Architecture}}' >> "$out/RELEASE.txt"
+done
 docker image save -o "$out/images.tar" alds-{gateway,commercial,clinical}:"$tag"
-(cd "$out" && shasum -a 256 images.tar test-users.json docker-debs.sha256 install-docker.sh deploy.sh baseline.sh check.sh compose.yaml README.md > SHA256SUMS)
+(cd "$out" && shasum -a 256 RELEASE.txt images.tar docker-debs.sha256 install-docker.sh deploy.sh baseline.sh check.sh compose.yaml README.md > SHA256SUMS)
 umask 077
 COPYFILE_DISABLE=1 tar -C "$tmp" -czf "$tmp/$archive" alds-offline
 (cd "$tmp" && shasum -a 256 "$archive" > "$archive.sha256")

@@ -131,4 +131,5 @@ def test_http_trial_gateway() -> None:
             )
         test_full_flow.test_full_execution_flow(client)
         client.post("/api/v1/session/logout").raise_for_status()
+        assert client.get(origin + "/commercial/").status_code == 302
         assert client.get("/api/v1/session").status_code == 401

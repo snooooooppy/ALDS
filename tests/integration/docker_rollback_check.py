@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 
 _OLD = os.getenv("ALDS_ROLLBACK_IMAGE")
-_NEW = "alds-clinical:offline-uat-p1"
+_NEW = "alds-clinical:offline-uat-p8"
 
 _SETUP = """
 import sqlite3, sys
@@ -93,19 +93,35 @@ sys.stdout.buffer.write(backup_database(path,paths.backup_dir).read_bytes())
 """,
     )
     assert original.startswith(b"SQLite format 3")
-    backup = _run(
+    # P8 intentionally starts on an independent volume. A P7 backup must
+    # be rejected unchanged, then be recoverable by the matching old image.
+    untouched = _run(
         _NEW,
-        _RESTORE
-        + """
-app.state.accounts.manage('create','operator','synthetic-only')
-with sqlite3.connect(path) as db:
-    assert db.execute("SELECT COUNT(*) FROM clinical_account").fetchone()==(1,)
-    assert db.execute("SELECT COUNT(*) FROM preference WHERE key='preferences.1'").fetchone()==(1,)
-before,=(paths.backup_dir/'before-accounts').glob('*.db')
-sys.stdout.buffer.write(before.read_bytes())
+        """
+paths.ensure()
+path.write_bytes(sys.stdin.buffer.read())
+try:
+    create_app()
+except RuntimeError as exc:
+    assert "临床数据库版本不兼容" in str(exc)
+else:
+    raise AssertionError("unexpected in-place upgrade")
+sys.stdout.buffer.write(path.read_bytes())
 """,
         original,
         "http-test",
     )
-    assert backup.startswith(b"SQLite format 3")
-    _run(_OLD, _RESTORE + _VERIFY, backup)
+    assert untouched == original
+    _run(
+        _NEW,
+        """
+app=create_app()
+app.state.accounts.manage('create','operator','synthetic-only')
+with sqlite3.connect(path) as db:
+    assert db.execute("SELECT COUNT(*) FROM clinical_account").fetchone()==(2,)
+    admin = db.execute("SELECT admin,maintain FROM clinical_account WHERE username='admin'")
+    assert admin.fetchone()==(1,1)
+""",
+        mode="http-test",
+    )
+    _run(_OLD, _RESTORE + _VERIFY, untouched)
