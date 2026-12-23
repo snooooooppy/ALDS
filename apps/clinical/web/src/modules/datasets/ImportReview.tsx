@@ -37,7 +37,7 @@ export function ImportReview({
   function apply() {
     if (
       updated &&
-      !window.confirm('将更新草稿中 ' + updated + ' 条同一业务键的记录。请确认已核对变更前后的值。')
+      !window.confirm('将更新表格中 ' + updated + ' 条同一业务键的记录。请确认已核对变更前后的值。')
     )
       return;
     onMerge(merge());
@@ -59,7 +59,7 @@ export function ImportReview({
       instructions={
         errors.size
           ? '请修正红框中的内容。文件内有冲突时，请修改或移除冲突行。'
-          : '仅合并到草稿，未列出的记录保留。待补记录不能参与测算。'
+          : '点击保存后生效，未列出的记录保留。待补记录不能参与测算。'
       }
       filters={[
         {

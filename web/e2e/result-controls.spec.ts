@@ -80,7 +80,7 @@ test('人工修改逐格高亮，自动报价不标记，撤销和恢复后清�
   await expect(marker).toHaveAttribute('data-manual-change', 'box_id');
   await expect(marker).toHaveAttribute('title', /BX28/);
   await expect(first.locator('.order-cost b')).toHaveText('¥362.70');
-  await first.getByRole('button', { name: '撤销本票修改' }).click();
+  await page.getByRole('button', { name: '撤销本票修改' }).click();
   await expect(marker).toHaveCount(0);
 
   const adjust = first.getByRole('button', { name: /调整单价|人工指定/ });
@@ -95,7 +95,7 @@ test('人工修改逐格高亮，自动报价不标记，撤销和恢复后清�
   await expect(marker).toHaveText('单价 ¥123.45');
   await expect(first.locator('.order-cost b')).toHaveText('¥123.45');
   await expect(first.getByText('含人工价')).toBeVisible();
-  await expect(first.locator('.order-cost small')).toHaveText('省 ¥166.05');
+  await expect(first.locator('.order-cost small')).toHaveText('省 ¥207.35');
   await expect(first.getByText('同箱型报价')).toHaveCount(0);
 
   await adjust.click();
@@ -106,6 +106,7 @@ test('人工修改逐格高亮，自动报价不标记，撤销和恢复后清�
   await expect(marker).toHaveCount(0);
   await first.getByRole('combobox', { name: /承运供应商/ }).selectOption('生生物流');
   await expect(marker).toHaveAttribute('data-manual-change', 'supplier_id');
+  await page.getByRole('button', { name: '保存订单', exact: true }).click();
   await page.getByLabel('筛选测算结果').selectOption('modified');
   await expect(page.locator('.packing-filters output')).toHaveText('显示 1 / 50 票');
   await first.getByRole('button', { name: '恢复系统推荐' }).click();
@@ -245,6 +246,7 @@ test('同一家供应商双箱运费更低时推荐双箱，人工指定单箱�
     await expect(row.getByRole('button', { name: /查看箱组/ })).toHaveText('S × 2');
     await expect(row.locator('.order-cost b')).toHaveText('¥120.00');
     await page.getByLabel('全选当前筛选结果').uncheck();
+    await page.getByRole('button', { name: '保存勾选' }).click();
     await page.reload();
     await expect(page.locator('.portal-footer')).toContainText('0 / 1');
     await expect(row.getByRole('checkbox', { name: /^发运 / })).not.toBeChecked();
@@ -375,7 +377,7 @@ test('混合箱型温区保留原组合，另一温区可同时调整箱型与�
     await dialog.getByLabel('箱型 15-25℃').selectOption('S');
     await dialog.getByLabel('箱数 15-25℃').fill('2');
     const submission = page.waitForRequest(
-      (req) => req.method() === 'POST' && req.url().endsWith('/preview'),
+      (req) => req.method() === 'POST' && new URL(req.url()).pathname.endsWith('/preview'),
     );
     await preview.click();
     const payload = (await submission).postDataJSON();
@@ -417,7 +419,7 @@ test('两家竞价、市场基准取全库均价，订单明细省去同箱型�
   await expect(costs.locator(':scope > div')).toHaveText([
     '当前方案费用：¥19,782.96',
     '本轮竞价节省：¥1,489.04',
-    '较市场基准节省：¥1,001.08',
+    '较市场基准节省：¥2,814.13',
   ]);
   await page.getByLabel('搜索测算结果').fill('P122');
   const row = page.locator('#order-block-0');
@@ -427,9 +429,9 @@ test('两家竞价、市场基准取全库均价，订单明细省去同箱型�
   await expect(row.locator('.order-cost small')).toHaveText('省 ¥17.33');
   await page.getByRole('button', { name: '确认方案并导出报表' }).click();
   const review = page.getByRole('dialog', { name: '确认发运范围' });
-  await expect(review).toContainText('全库有效报价均价合计 ¥20,784.04');
+  await expect(review).toContainText('全库有效报价均价合计 ¥22,597.09');
   await expect(review).toContainText('最低备选价合计 ¥21,272.00');
-  await expect(review).toContainText('¥1,001.08');
+  await expect(review).toContainText('¥2,814.13');
   await expect(review).toContainText('¥1,489.04');
 });
 

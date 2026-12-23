@@ -88,13 +88,17 @@ export function AdjustmentDialog({
 
   function edit(row: Row, patch: Partial<Row>) {
     setError('');
+    setPreview(null);
     setRows((current) => current.map((r) => (r.unitId === row.unitId ? { ...r, ...patch } : r)));
   }
 
-  // Compare with the last successful preview. An unchanged draft is saved by ID.
+  // A preview is transient. Save the full delta against the persisted order.
+  const originals = new Map(
+    order.proposals.find((p) => p.supplier_id === supplier)?.segments.map((s) => [s.unit_id, s]),
+  );
   const updates: SegmentAdjustment[] = [];
   for (const row of rows) {
-    const original = segments.get(row.unitId);
+    const original = originals.get(row.unitId);
     if (!original || original.box_parts?.length) continue;
     const price = contractOnly ? null : row.unitPrice.trim() || null;
     if (
@@ -111,7 +115,7 @@ export function AdjustmentDialog({
       reset_price: !contractOnly && !price && !!original.manual_price,
     });
   }
-  const switchTo = supplier === currentOrder.selected_supplier_id ? undefined : supplier;
+  const switchTo = supplier === order.selected_supplier_id ? undefined : supplier;
   const changed = !!switchTo || updates.length > 0;
 
   const run = async (saved: boolean) => {
@@ -131,7 +135,7 @@ export function AdjustmentDialog({
         supplier_id: switchTo,
         segments: updates,
         expected_revision: order.revision,
-        draft_id: preview?.order.draft_id ?? order.draft_id,
+        draft_id: order.draft_id,
       };
       const result = saved
         ? await saveAdjustment(simulationId, order.order_id, body)
@@ -141,7 +145,6 @@ export function AdjustmentDialog({
       } else {
         setPreview(result);
         setRows(rowsFor(result.order, supplier));
-        onApplied(result, false);
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
@@ -317,11 +320,11 @@ export function AdjustmentDialog({
         </ResizableTable>
       </div>
       {error ? <p className="form-error">{error}</p> : null}
-      {preview && !changed ? (
+      {preview ? (
         <div className="notice">
           预览金额：<strong>{preview.order.current_amount ?? '—'}</strong> · 状态：
           {preview.order.status.text}
-          <div className="muted">当前为预览草稿，保存后生效。</div>
+          <div className="muted">仅预览，保存后生效。</div>
         </div>
       ) : null}
     </Modal>

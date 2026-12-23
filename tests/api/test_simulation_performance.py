@@ -62,10 +62,10 @@ def test_one_rate_index_and_no_full_snapshot_serialization_on_edits(client: Test
         # S1 executes one B2 (200 vs 190) and one B1 (100 vs 90).
         # S2's cheaper two-B1 solution for the first order has a different bill.
         assert [row["benchmark_mean"] for row in run["cost_summary"]["orders"]] == [
-            "195.00",
+            "190.00",
             "95.00",
         ]
-        assert run["cost_summary"]["benchmark_mean"] == "290.00"
+        assert run["cost_summary"]["benchmark_mean"] == "285.00"
         assert run["cost_summary"]["current"] == "300.00"
         index.assert_called_once()
         serialize.assert_not_called()

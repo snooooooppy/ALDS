@@ -12,7 +12,7 @@
 - `GET /batches` 仅列本人批次。导入订单返回 `batch_id`，传 `check_duplicate=true` 时本人同内容返回 409 和已有批次标识。继续使用原批次，或去掉该参数重新导入。
 - 每个标签页以 `X-ALDS-Batch` 选择批次。`GET /batches/{batch}/revisions/{revision}` 读取本人指定版本。保存订单须带原 `revision`，行数变化须另行导入。
 - 从 `GET /datasets` 获取 `master_revision` 和 `order_summary.revision`，通过 `X-ALDS-Master` 和 `X-ALDS-Revision` 回传。公共维护、订单保存、尺寸补录及测算需校验相应版本。`PUT /master` 以请求体中的 `revision` 为准。版本冲突返回 409，重新核对后再提交。
-- `GET /drafts/{kind}` 读取本人草稿与冲突副本。`kind` 为 `orders` 或 `master`，后者要求维护权限。`PUT` 提交字符串基准 `base`、草稿修订 `revision`（初始为 0）和 `payload`。另起编辑传 `preserve=true` 保留原稿。冲突时非空内容另存并返回 409。正式保存后以新基准和匹配的草稿修订提交 `payload=null` 清空主稿。
+- 以下为旧版兼容接口，工作台不再调用。`GET /drafts/{kind}` 读取本人草稿与冲突副本。`kind` 为 `orders` 或 `master`，后者要求维护权限。`PUT` 提交字符串基准 `base`、草稿修订 `revision`（初始为 0）和 `payload`。另起编辑传 `preserve=true` 保留原稿。冲突时非空内容另存并返回 409。正式保存后以新基准和匹配的草稿修订提交 `payload=null` 清空主稿。
 
 - `GET /governance` 返回磁盘水位、本人长期未操作方案数量和最早五项。管理员另见最近备份时间与复制结果。空间不足时大写入返回 `507 STORAGE_LOW`，允许查询及下载。
 - `POST /governance/plans/{sid}/{action}` 支持本人未确认方案结束（`end`）、重开（`reopen`）及清除已结束或失败、取消、超时记录（`purge`）。有未保存调整时默认返回 409。仅当输入已过期且用户明确同意，`end?discard_stale_drafts=true` 才能随结束原子恢复各票上次保存状态。任务 `confirmed` 标记已确认，`ended` 和 `expired` 分别表示已结束、归档过期。报表摘要 `expired=true` 时不能下载原件，仍可继续剩余订单。
@@ -60,24 +60,24 @@
 
 - `GET /simulations/{sid}` 读取结果。`parameters` 返回生效参数。`settings.strategy` 和 `parameters.strategy` 仅支持 `cost`。单箱与多箱一起按运费比较。三维约束和求解参数见[三维装箱](../packing3d.md)。
 - 测算独立复核订单。资料缺失或同票收货地址、到货时间冲突等问题按整票列入 `pending_orders`，不计入本次 `cost_summary.total`。同步测算全部待维护时返回 `422 ORDER_LINES_EXCLUDED`。
-- `orders[].proposals[]` 只包含池内供应商。各家可以使用不同的箱型组合。先按已通过校验的整票 `total_amount` 选最低价，每票全部温区由同一家承运。再固定所选箱单核价，若发现池内更便宜且可执行的同箱单报价，自动推荐同步更新承运商、金额和布局。池外供应商只能参与基准比较。
+- `orders[].proposals[]` 只包含池内供应商。各家可以使用不同的箱型组合。先按已通过校验的整票 `total_amount` 选最低价，每票全部温区由同一家承运。未取得完整方案时可再复核所选箱单，若发现池内更便宜且可执行的同箱单报价，自动推荐同步更新承运商、金额和布局。池外供应商只能参与基准比较。
 - `orders[].selected_supplier_id`、`current_amount` 表示当前执行供应商和金额。`selection_source` 为 `recommended_auto` 或 `manual`。`rows[].temporary_dimensions` 记录本批次临时采用的三个尺寸，使用主数据时为空。
 - `proposals[].segments[]` 按运输温区分段，使用 `unit_id` 定位。`max_box_count` 为本票该温区所有订单行的件数之和，每箱至少一件。自动和人工都使用该上限。单温区超过 50,000 件时停止求解。`box_count` 是该段总箱数，混用多种箱型时从 `box_parts[]` 读取各自的 `box_id`、`count` 和 `unit_price`。
 - `termination` 可记录 Packvium 原生终止原因，如 `complete`、`effort_limit`、`time_limit`。达到时限仍可能有完整可行方案。推荐价表示已验证方案中的最低运输费用。原生最优性、下界和搜索差距仅供内部诊断，不作为费用指标返回。
 - 有合同报价但装箱未通过时，保留温区、可选箱型和 `packing_failure`，此时 `box_id=null`、`box_count=0`、`amount=null`。`packing_failure.code` 可为 `UNKNOWN`、`INFEASIBLE`、`INVALID_INPUT`、`VALIDATION_FAILED` 或 `ENGINE_ERROR`，同时提供 `message` 与可用的 `termination`。
 
-## 费用与同箱型核价
+## 费用与整票核价
 
 测算和单票调整响应使用 `cost_summary`，发运和报表摘要使用 `cost`。两者均为 `CostSummary`，其中 `orders[]` 按票返回 `OrderCost`。
 
-核价固定执行方案的路线、温区、箱型编码及各型号箱数。每家供应商必须有全票有效的合同单价、线路时效和匹配规格，按自家尺寸及业务约束通过装箱校验。只有等效且已验证的布局可以复用。每家每票仅计一个完整合同金额，包含执行供应商的原合同价。人工调价只改变执行费用。
+核价固定同票的路线与温区，允许各家使用不同箱型与箱数。每家供应商必须有全票有效的合同单价、线路时效和匹配规格，按自家尺寸及业务约束通过装箱校验。只有等效且已验证的布局可以复用。每家每票仅计一个完整合同金额，包含执行供应商的原合同价。人工调价只改变执行费用。
 
 | 字段 | 单票口径 | 汇总口径 |
 |---|---|---|
 | `current` | 执行费用，无可执行方案为 `null` | 全部可执行订单的费用合计，无可执行订单为 `"0.00"` |
-| `pool_alternative` | 池内除执行供应商外的最低有效同箱型整票合同价 | 逐票备选价合计 |
+| `pool_alternative` | 池内除执行供应商外的最低有效可执行整票合同价 | 逐票备选价合计 |
 | `pool_difference` | `pool_alternative − current` | 本轮竞价节省，仅累加池内可比订单的差额，票数为 `pool_count` |
-| `benchmark_mean` | 全库有效同箱型整票合同价的算术平均值，至少两家有效，逐票四舍五入到分 | 逐票市场基准价合计 |
+| `benchmark_mean` | 全库有效可执行整票合同价的算术平均值，至少两家有效，逐票四舍五入到分 | 逐票市场基准价合计 |
 | `benchmark_saving` | `benchmark_mean − current` | 较市场基准节省，仅累加基准可比订单的差额，票数为 `benchmark_count` |
 
 缺少有效参照时，相应的参照价和差额均为 `null`。汇总无可比订单时同样返回 `null`，对应票数为 0。两项差额独立计算，允许负值，`"0.00"` 表示持平。两组可比订单可能不同，不能直接用参照价合计减全部执行费用，也不能把两个差额相加。
@@ -110,7 +110,7 @@
 
 以下相对路径以 `/simulations/{sid}/orders/{oid}` 为起点。人工调整保留指定选择，并按当前执行箱单重新核价。调整响应含 `order`、`revision`、`changed` 和 `cost_summary`。
 
-1. `POST /preview` 预览调整。请求传入订单的 `expected_revision`，可选 `supplier_id` 和要修改的 `segments[]`。再次预览或保存草稿时携带最新 `order.draft_id`。`expected_revision` 始终取 `order.revision`，预览响应顶层的 `revision` 为拟保存版本。订单或草稿冲突分别返回 `409 REVISION_CONFLICT`、`409 DRAFT_CONFLICT`。
+1. 前端使用 `POST /preview?persist=false` 预览调整，不改版本或保存状态。旧接口省略参数时保留原行为。请求传入订单的 `expected_revision`，可选 `supplier_id` 和要修改的 `segments[]`。再次预览或保存草稿时携带最新 `order.draft_id`。`expected_revision` 始终取 `order.revision`，预览响应顶层的 `revision` 为拟保存版本。订单或草稿冲突分别返回 `409 REVISION_CONFLICT`、`409 DRAFT_CONFLICT`。
 2. 用 `PATCH /simulations/{sid}/orders/{oid}` 保存。可直接提交调整，也可只传 `expected_revision` 和 `draft_id` 保存当前草稿。`POST /discard` 使用同样两项标识丢弃草稿。
 3. `POST /recalculate?revision=N&confirm_reset=true` 个人账号正式方案恢复本票冻结推荐，其他模式重新计算。已有保存修改时，缺少确认返回 `409 RESET_CONFIRMATION_REQUIRED`。
 

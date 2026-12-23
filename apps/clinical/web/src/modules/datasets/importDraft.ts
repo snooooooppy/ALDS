@@ -58,7 +58,7 @@ export function reviewImport(tab: Tab, rows: Row[], data: Tables, saved = data) 
       for (const row of group) {
         changes.set(row.id, { action: '冲突' });
         errors.set(row.id, {
-          [keys[tab].at(-1)!]: conflict ? '文件内同一业务键内容冲突' : '草稿中业务键重复，请先修正',
+          [keys[tab].at(-1)!]: conflict ? '文件内同一业务键内容冲突' : '表格中业务键重复，请先修正',
           ...errors.get(row.id),
         });
       }

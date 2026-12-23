@@ -142,7 +142,7 @@ def test_mixed_carton_cost_is_rounded_once_in_the_temperature_segment(client: Te
         *(("S1", *box) for box in boxes),
         ("S2", "M", "200", "110.005"),
         ("S2", "S", "100", "90.005"),
-        ("S3", "M", "200", "10.00"),  # Missing S, cannot quote the entire bill.
+        ("S3", "M", "200", "10.00"),  # Two M cartons cover all three units.
     ]
     _replace_master(
         client,
@@ -164,8 +164,8 @@ def test_mixed_carton_cost_is_rounded_once_in_the_temperature_segment(client: Te
     cost = result["cost_summary"]
     quotes = {q["supplier_id"]: q for q in cost["orders"][0]["quotes"]}
     assert quotes["S2"]["amount"] == "200.01"
-    assert quotes["S3"]["amount"] is None and quotes["S3"]["reason"]
-    assert cost["benchmark_mean"] == "190.01" and cost["benchmark_saving"] == "10.00"
+    assert quotes["S3"]["amount"] == "20.00" and not quotes["S3"]["in_pool"]
+    assert cost["benchmark_mean"] == "133.34" and cost["benchmark_saving"] == "-46.67"
     assert cost["pool_difference"] is None
     url = "/api/v1/simulations/" + result["simulation_id"]
     summary = (

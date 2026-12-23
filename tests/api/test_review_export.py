@@ -180,6 +180,6 @@ def test_manual_rate_does_not_release_a_ticket_without_a_route(client: TestClien
     assert pool["D2"].value == pool["M2"].value == 123.45
     assert pool["J2"].value == 200 and pool["K2"].value is None
     assert pool["O2"].value == "暂无可比报价"
-    assert book["成本汇总"]["B4"].value == 195
-    assert book["成本汇总"]["B5"].value == 71.55
+    assert book["成本汇总"]["B4"].value == 145
+    assert book["成本汇总"]["B5"].value == 21.55
     assert book["成本汇总"]["C7"].value == 0

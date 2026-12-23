@@ -239,7 +239,7 @@ def run_scope(
 
     def requests() -> Iterator[tuple[tuple[str, str], dict[str, Any]]]:
         for unit in units:
-            for sid in suppliers:
+            for sid in ctx["suppliers"]:
                 if geo := eligible_boxes(unit, sid):
                     yield (
                         (unit["unit_id"], sid),
@@ -249,14 +249,17 @@ def run_scope(
     cache = selection_cache if selection_cache is not None else {}
     selections = ctx["worker"].select(requests(), cache)
     refine(ctx["worker"], requests(), selections, cache)
-    if ctx.get("queued") and any(item["status"] == "ENGINE_ERROR" for item in selections.values()):
+    if ctx.get("queued") and any(
+        sid in suppliers and item["status"] == "ENGINE_ERROR"
+        for (_, sid), item in selections.items()
+    ):
         raise AppError("ENGINE_ERROR", "装箱进程异常，请重试", 503)
     layouts = ctx.setdefault("verified_layouts", {})
     comparisons: list[dict[str, Any]] = []
     for oid in sorted(by_order):
         order_units = sorted(by_order[oid], key=lambda item: item["unit_id"])
         proposals: list[dict[str, Any]] = []
-        for supplier_id in suppliers:
+        for supplier_id in ctx["suppliers"]:
             lines: list[dict[str, Any]] = []
             complete = True
             reasons: list[str] = []
@@ -271,9 +274,10 @@ def run_scope(
                     reasons.append(f"{unit['zone_id']} · {detail or '请维护供应商报价和线路时效'}")
                     continue
                 caps = master_data.capacities(ctx, unit, supplier_id, geo)
-                crosscheck.extend(
-                    capacity.capacity_volume_crosscheck(unit, caps, supplier_id, geo, cfg)
-                )
+                if supplier_id in suppliers:
+                    crosscheck.extend(
+                        capacity.capacity_volume_crosscheck(unit, caps, supplier_id, geo, cfg)
+                    )
                 ticket = (unit["unit_id"], supplier_id)
                 solution = selections[ticket]
                 status = solution["status"]
@@ -294,11 +298,23 @@ def run_scope(
                     )
                     lines.append(line)
                     continue
-                layouts[ticket] = solution
+                if supplier_id in suppliers:
+                    layouts[ticket] = solution
                 plan = packing.selection_plan(unit, supplier_id, caps, geo, solution["counts"])
                 line = pricing.price_unit(
-                    unit, plan, supplier_id, ctx["volume_map"], rate_index, cfg, issues
+                    unit,
+                    plan,
+                    supplier_id,
+                    ctx["volume_map"],
+                    rate_index,
+                    cfg,
+                    issues if supplier_id in suppliers else [],
                 )
+                if supplier_id not in suppliers:
+                    lines.append(line)
+                    if line["amount"] is None:
+                        complete = False
+                    continue
                 line["optimality"] = solution.get("optimality")
                 line["minimum_cost_confirmed"] = solution.get("minimum_cost_confirmed")
                 line["termination"] = solution.get("termination")
@@ -355,6 +371,9 @@ def run_scope(
                 if len(failures) == 1
                 else "UNKNOWN"
             )
+        market = {p["supplier_id"]: p for p in proposals if p["supplier_id"] not in suppliers}
+        proposals = [p for p in proposals if p["supplier_id"] in suppliers]
+        proposals.sort(key=lambda p: suppliers.index(p["supplier_id"]))
         eligible = [proposal for proposal in proposals if proposal["complete"]]
         recommended = min(eligible, key=proposal_key)["supplier_id"] if eligible else None
         for proposal in proposals:
@@ -370,16 +389,17 @@ def run_scope(
             }
         )
 
-    dispatch: list[dict[str, Any]] = []
-    for comparison in comparisons:
         update_quotes(
             ctx,
-            by_order[comparison["order_id"]],
+            order_units,
             rate_index,
-            comparison,
+            comparisons[-1],
+            market=market,
             automatic=True,
             cache=cache,
         )
+    dispatch: list[dict[str, Any]] = []
+    for comparison in comparisons:
         _confirm_order(comparison, by_order[comparison["order_id"]], selections)
         dispatch.extend(build_dispatch(comparison, cfg))
 

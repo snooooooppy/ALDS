@@ -175,7 +175,7 @@ class OrderResult(ApiModel):
 
 
 class ContractQuote(ApiModel):
-    """按执行箱单核实的整票合同价。缺少可比报价时保留原因。"""
+    """按各家可执行方案核实的整票合同价。缺少可比报价时保留原因。"""
 
     supplier_id: Identifier
     in_pool: bool

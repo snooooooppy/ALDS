@@ -17,8 +17,8 @@ def test_confirmed_subset_and_archive(client: TestClient) -> None:
         ids.append(sid)
         url = "/api/v1/simulations/" + sid
         assert result["cost_summary"]["current"] == "19782.96"
-        assert result["cost_summary"]["benchmark_mean"] == "20784.04"
-        assert result["cost_summary"]["benchmark_saving"] == "1001.08"
+        assert result["cost_summary"]["benchmark_mean"] == "22597.09"
+        assert result["cost_summary"]["benchmark_saving"] == "2814.13"
         assert result["cost_summary"]["pool_difference"] == "1489.04"
         order = next(o for o in result["orders"] if o["plan_no"] == "P101")
         oid = order["order_id"]
@@ -53,12 +53,12 @@ def test_confirmed_subset_and_archive(client: TestClient) -> None:
         else:
             archived = recent[-1]["cost"]
             assert archived["benchmark_count"] == archived["pool_count"] == 1
-            assert archived["benchmark_saving"] == "10.50"
+            assert archived["benchmark_saving"] == "51.80"
             assert archived["pool_difference"] == "21.00"
             summary = book["成本汇总"]
             assert summary["B3"].value == 279
-            assert summary["B4"].value == 289.5
-            assert summary["B5"].value == 10.5
+            assert summary["B4"].value == 330.8
+            assert summary["B5"].value == 51.8
             assert summary["B7"].value == 21
             assert book["竞价池比价"].max_row == 3
             assert book["全库基准分析"].max_row == 4

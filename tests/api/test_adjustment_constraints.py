@@ -69,14 +69,14 @@ def test_saved_zone_constraints_match_one_combined_edit(
         saved = client.get(base).raise_for_status().json()
         assert saved["orders"][0]["current_amount"] == "400.00"
         assert saved["cost_summary"]["current"] == "400.00"
-        assert saved["cost_summary"]["benchmark_count"] == 0
+        assert saved["cost_summary"]["benchmark_count"] == 1
         if "B" in suppliers:
             rival = saved["orders"][0]["proposals"][1]
             assert not rival["under_constraint"] and rival["total_amount"] is None
             switch = {"supplier_id": "B", "expected_revision": len(edits)}
             assert client.patch(path, json=switch).status_code == 422
         shipment = client.post(base + "/shipment", json={"revisions": {oid: len(edits)}})
-        assert shipment.raise_for_status().json()["cost"]["benchmark_saving"] is None
+        assert shipment.raise_for_status().json()["cost"]["benchmark_saving"] == "-90.00"
 
 
 def test_constraints_follow_draft_undo_and_replace_only_the_edited_zone(client: TestClient) -> None:
@@ -94,10 +94,10 @@ def test_constraints_follow_draft_undo_and_replace_only_the_edited_zone(client: 
     client.post(path + "/discard", json=discard).raise_for_status()
     ambient = {"expected_revision": 1, "segments": [_box(oid, _AMBIENT)]}
     edited = client.patch(path, json=ambient).raise_for_status().json()
-    assert edited["cost_summary"]["benchmark_mean"] is None
+    assert edited["cost_summary"]["benchmark_mean"] == "310.00"
     reset = client.patch(path, json={**undo, "expected_revision": 2}).raise_for_status().json()
-    assert reset["cost_summary"]["pool_alternative"] == "230.00"
-    assert reset["cost_summary"]["pool_difference"] == "-70.00"
+    assert reset["cost_summary"]["pool_alternative"] == "220.00"
+    assert reset["cost_summary"]["pool_difference"] == "-80.00"
     assert reset["order"]["current_amount"] == "300.00"
 
 

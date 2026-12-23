@@ -1,5 +1,6 @@
 """Clinical plans, ticket lineage, immutable two-workbook archive and crash boundaries."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
@@ -298,3 +299,37 @@ def test_split_ticket_duplicate_after_upgrade(tmp_path):
         plans.initialize()
         for oid in ids:
             assert commit(a, next_path, oid).json()["code"] == "POSSIBLE_DUPLICATE"
+
+
+def test_legacy_quotes_reopen_and_confirm_across_restart(tmp_path):
+    cfg = _settings(tmp_path)
+    app = create_app(cfg)
+    with TestClient(app, base_url=BASE) as a:
+        setup(app, a)
+        batch = multiple(a)
+        sid = submit(a, "legacy")["id"]
+        queue = app.state.calculations
+        job = queue.claim("legacy")
+        data = json.loads(solve(queue, job))
+        for comparison in data["result"]["comparisons"]:
+            comparison.pop("independent_quotes")
+            for offer in comparison["quotes"]:
+                if offer["supplier_id"] != comparison["selected_supplier"]:
+                    offer.update(amount=None, reason="旧版缺少同箱型报价")
+        assert queue.finish(job, "succeeded", result=json.dumps(data))
+        path = API + "/simulations/" + sid
+        view = a.get(path).raise_for_status().json()
+        oid = view["orders"][0]["order_id"]
+        order = path + "/orders/" + quote(oid, safe="")
+        a.post(
+            order + "/preview?persist=false", json={"supplier_id": "S1", "expected_revision": 0}
+        ).raise_for_status()
+        assert a.get(path).json()["orders"] == view["orders"]
+        archived = commit(a, path, oid).raise_for_status().json()["cost"]["orders"][0]
+        assert archived["pool_difference"] is not None
+    with TestClient(create_app(cfg), base_url=BASE) as a:
+        login(a, "alice")
+        a.headers["X-ALDS-Batch"] = batch
+        restored = a.get(path).raise_for_status().json()
+        assert restored["committed"]
+        assert restored["cost_summary"]["orders"][0] == archived

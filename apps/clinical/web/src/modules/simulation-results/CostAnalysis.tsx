@@ -101,7 +101,7 @@ export default function CostAnalysis({
       <section className="cost-explanation">
         <ReferenceTotals cost={batch.cost} />
         <p>
-          按相同线路、温区、箱型和箱数逐票比较。本轮竞价取其他参选供应商的最低有效整票合同价。市场基准取全库至少两家有效整票合同价的算术平均值，每家计一次，含执行方原合同价。两项均减去该票执行费用，负值表示超出，人工调价不改变合同基准。
+          同一票货物按相同线路和温区比较，各家可使用不同箱型和箱数。本轮竞价取其他参选供应商的最低有效整票合同价。市场基准取全库至少两家有效整票合同价的算术平均值，每家计一次，含执行方原合同价。两项均减去该票执行费用，负值表示超出，人工调价不改变合同基准。
         </p>
       </section>
       <Segmented options={[...views]} value={view} onChange={set} />

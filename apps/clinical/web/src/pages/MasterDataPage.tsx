@@ -1,7 +1,6 @@
 import { useQuotePage } from '@/modules/datasets/useQuotePage';
 import { MasterRecovery } from '@/modules/datasets/MasterRecovery';
 import { account, request } from '@/services/httpClient';
-import { usePrivateDraft } from '@/services/usePrivateDraft';
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { Form } from 'antd';
 import { CalculationForm } from '@/modules/datasets/CalculationForm';
@@ -61,15 +60,11 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
   const [form] = Form.useForm<SettingsDraft>();
   const initial = useMemo(() => settingsDraft(base.settings), [base.settings]);
   const [settingsDirty, setSettingsDirty] = useState(false);
-  const [editedSettings, setEditedSettings] = useState<SettingsDraft>();
   function changed() {
-    setEditedSettings(form.getFieldsValue(true));
     setSettingsDirty(JSON.stringify(form.getFieldsValue(true)) !== JSON.stringify(initial));
     setFailure('');
   }
   function revert() {
-    void sync.clear();
-    setEditedSettings(undefined);
     setKnown(base.data.quotes);
     setComplete(base.quote_count === undefined);
     quotes.reset();
@@ -120,52 +115,6 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
   }, [original, data]);
   const tableCount = dirty.size + [...original.keys()].filter((id) => !present.has(id)).length;
   const count = tableCount + Number(settingsDirty);
-  const draftPayload = useMemo(
-    () =>
-      count
-        ? {
-            data: {
-              ...Object.fromEntries(
-                kinds
-                  .filter((k) => k !== 'quotes' && data[k] !== base.data[k])
-                  .map((k) => [k, data[k]]),
-              ),
-              quotes: data.quotes.filter((r) => dirty.has(r.id)),
-            } as Partial<typeof data>,
-            quoteOriginals: known.filter((r) => dirty.has(r.id) || !present.has(r.id)),
-            settings: settingsDirty ? editedSettings : undefined,
-            imports: kinds.flatMap((k) =>
-              data[k].filter((r) => imported.current.has(r)).map((r) => r.id),
-            ),
-          }
-        : null,
-    [data, count, settingsDirty, editedSettings, known, dirty, present, base],
-  );
-  const sync = usePrivateDraft(
-    'master',
-    account.id && account.maintain && !base.sample ? base.revision : '',
-    draftPayload,
-    async (restored) => {
-      if (restored.quoteOriginals) {
-        setKnown(restored.quoteOriginals);
-        setComplete(false);
-      } else {
-        setKnown(await readAllQuotes());
-        setComplete(true);
-      }
-      const restoredData = { ...base.data, ...restored.data };
-      const ids = new Set(restored.imports);
-      imported.current = new WeakSet(
-        kinds.flatMap((k) => restoredData[k].filter((r) => ids.has(r.id))),
-      );
-      setData(restoredData);
-      if (restored.settings) {
-        form.setFieldsValue(restored.settings);
-        setEditedSettings(restored.settings);
-        setSettingsDirty(true);
-      }
-    },
-  );
   const unsaved = !!count || !!batch;
   useBlocker(
     ({ currentLocation, nextLocation }) =>
@@ -174,8 +123,8 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
       (unsaved &&
         !window.confirm(
           currentLocation.pathname === nextLocation.pathname
-            ? '还有未保存的修改。切换后会保留本页草稿，继续吗？'
-            : '还有未正式保存的修改，确认离开？',
+            ? '还有未保存的修改。切换后修改仍留在本页，继续吗？'
+            : '离开将丢弃未保存的修改，确认离开？',
         )),
   );
   useEffect(() => {
@@ -333,7 +282,6 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
         const warning = dimensionLossWarning(base.data.pv, data.pv);
         if (warning && !window.confirm(warning + '确定覆盖并保存吗？')) return;
       }
-      sync.beforePublish();
       const result = await snapshot(
         base,
         tableCount ? data : undefined,
@@ -342,13 +290,11 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
         paged ? changes : undefined,
       );
       setSettingsDirty(false);
-      await sync.clear(result.revision);
       setData(result.data);
       saved(result);
       setRemoved(undefined);
       showToast('主数据已保存，请重新执行测算', 'success');
     } catch (e) {
-      sync.publishFailed();
       setFailure(e instanceof Error ? e.message : String(e));
     } finally {
       setOperation(null);
@@ -385,7 +331,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
   return (
     <fieldset
       className="mc"
-      disabled={busy || sync.reading}
+      disabled={busy}
       onFocus={(e) => focusRow((e.target as HTMLElement).closest('tr')?.dataset.rowKey ?? '')}
       onBlur={() => focusRow('')}
     >
@@ -481,7 +427,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
       </div>
       {removed && !batch && (
         <div className="notice" role="status">
-          已从草稿删除 {removed.items.length} 条{tabs[removed.tab]}记录{' '}
+          已标记删除 {removed.items.length} 条{tabs[removed.tab]}记录{' '}
           <button
             className="plain"
             disabled={busy}
@@ -497,7 +443,6 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
           </button>
         </div>
       )}
-      {sync.panel}
       {failure && <div role="alert">{failure}</div>}
       <section className="mc-card">
         <nav aria-label="基础主数据">
