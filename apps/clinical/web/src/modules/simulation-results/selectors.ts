@@ -130,6 +130,11 @@ export function peakUtilization(segments: Segment[] = []) {
 
 export const initialPackingFilters = { multipleDrugs: false, multipleBoxes: false, above: '' };
 
+export function validLoadLimit(value: string) {
+  const percent = Number(value);
+  return percent >= 0 && percent <= 100;
+}
+
 export function packingMatches(order: OrderResult, filters: typeof initialPackingFilters) {
   if (filters.multipleDrugs) {
     const codes = new Set(order.rows.map((r) => r.sap_code.trim()).filter(Boolean));
@@ -143,7 +148,7 @@ export function packingMatches(order: OrderResult, filters: typeof initialPackin
     const limit = Number(filters.above) / 100;
     const peak = peakUtilization(segments);
     // Keep equal decimal percentages out even when 90.1 / 100 is just below 0.901.
-    if (limit >= 0 && limit <= 1 && (peak == null || peak - limit <= Number.EPSILON * limit))
+    if (!validLoadLimit(filters.above) || peak == null || peak - limit <= Number.EPSILON * limit)
       return false;
   }
   return true;

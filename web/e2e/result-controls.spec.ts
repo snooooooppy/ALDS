@@ -107,7 +107,7 @@ test('人工修改逐格高亮，自动报价不标记，撤销和恢复后清�
   await first.getByRole('combobox', { name: /承运供应商/ }).selectOption('生生物流');
   await expect(marker).toHaveAttribute('data-manual-change', 'supplier_id');
   await page.getByRole('button', { name: '保存订单', exact: true }).click();
-  await page.getByRole('button', { name: '筛选与操作' }).click();
+  await page.getByRole('button', { name: '订单筛选' }).click();
   await page.getByLabel('筛选测算结果').selectOption('modified');
   await page.getByRole('button', { name: '完成', exact: true }).click();
   await expect(page.locator('.packing-filters output')).toHaveText('显示 1 / 50 票');
@@ -511,8 +511,13 @@ test('测算时显示阶段，最高单箱装载率排序在修改保存后保�
   await expect(dialog.locator('dd').first()).toHaveText('50 票');
   await expect(dialog.locator('time')).toHaveText(/已用 [3-9] 秒/);
   await expect(dialog.getByRole('status')).toContainText('正在计算装箱方案');
+  await expect(dialog.locator('.packing-parcel')).toHaveCount(8);
+  await expect(dialog.locator('.packing-parcel').first()).toHaveCSS(
+    'animation-name',
+    'parcel-place',
+  );
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(dialog.locator('.calculation-rain i').first()).toHaveCSS('animation-name', 'none');
+  await expect(dialog.locator('.packing-parcel').first()).toHaveCSS('animation-name', 'none');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeVisible();
   release();
@@ -520,7 +525,7 @@ test('测算时显示阶段，最高单箱装载率排序在修改保存后保�
   await expect(first).toBeVisible({ timeout: 20000 });
   await expect(dialog).toHaveCount(0);
   expect(requests).toBe(1);
-  const sort = page.getByRole('button', { name: '按装载率排序', exact: true });
+  const sort = page.getByRole('button', { name: '箱型 / 装载率，按装载率排序', exact: true });
   await expect(page.getByRole('button', { name: '筛选箱型', exact: true })).toBeAttached();
   await sort.click();
   await expect(sort).toHaveAttribute('title', '装载率 · 降序');
