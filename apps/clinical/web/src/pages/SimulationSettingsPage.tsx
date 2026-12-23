@@ -355,7 +355,7 @@ export function SimulationSettingsPage() {
             onClick={() => void save(true)}
           >
             {action === 'simulate' ? (
-              <PackingLoader label={phase} />
+              '测算中'
             ) : (
               <>
                 开始执行测算

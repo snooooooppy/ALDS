@@ -507,7 +507,12 @@ test('测算时显示阶段，最高单箱装载率排序在修改保存后保�
     'aria-valuenow',
     '3',
   );
-  await expect(dialog).toContainText('正在计算装箱方案');
+  await expect(dialog.getByRole('status')).toContainText('正在计算装箱方案');
+  await expect(dialog.locator('dd').first()).toHaveText('50 票');
+  await expect(dialog.locator('time')).toHaveText(/已用 [3-9] 秒/);
+  await expect(dialog.getByRole('status')).toContainText('正在计算装箱方案');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(dialog.locator('.calculation-rain i').first()).toHaveCSS('animation-name', 'none');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeVisible();
   release();

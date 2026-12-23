@@ -2,65 +2,80 @@
   font-size: 14px;
   color: #526680;
 }
+
+.calculation-live {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  margin-top: 14px;
+  border-radius: 10px;
+  background: linear-gradient(110deg, #0b2035, #08342f);
+  padding: 18px;
+  color: #e4fff5;
+  font-variant-numeric: tabular-nums;
+}
+.calculation-rain {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  display: flex;
+  justify-content: space-between;
+  mask-image: linear-gradient(100deg, #0001, #0003 55%, #0009);
+}
+.calculation-rain i {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  font: 11px/1 monospace;
+  color: #63ffc0;
+  mask-image: linear-gradient(transparent, #000);
+  transform: translateY(-25%);
+}
 .calculation-status {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 18px 0 10px;
+  margin-bottom: 12px;
 }
 .calculation-status strong {
-  font-size: 22px;
-  letter-spacing: 0.04em;
-  color: #102e52;
+  font-size: 21px;
 }
-.calculation-status time,
-.calculation-progress p {
-  color: #596f87;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+.calculation-status time {
+  font: 13px monospace;
+  color: #bfffe7;
+  background: #0a302e;
+  padding: 2px 6px;
+  border-radius: 5px;
 }
-.calculation-progress p {
-  margin: 20px 0 0;
-}
-.calculation-live {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: #305170;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  font-size: clamp(12px, 3.3vw, 14px);
-  height: 48px;
-}
-.calculation-live[data-packing='true'] {
-  color: #005c94;
-  background: linear-gradient(100deg, #eaf6ff, transparent);
-  border-radius: 8px;
-  padding-left: 10px;
-}
-.calculation-live [role='status'],
 .calculation-live [role='status'] span {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
-.activity {
-  height: 22px;
-  display: flex;
-  align-items: center;
-  gap: 3px;
+.calculation-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 18px 0 0;
+  text-align: center;
+  color: #526680;
+  font-size: 12px;
 }
-.activity i {
-  height: 18px;
-  width: 3px;
-  border-radius: 4px;
-  background: #0085cc;
-  transform: scaleY(0.3);
+.calculation-stats div + div {
+  border-left: 1px solid #dfe8ef;
+}
+.calculation-stats dd {
+  margin: 3px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #102e52;
+}
+.calculation-progress p {
+  margin: 18px 0 0;
+  font-size: 12px;
+  color: #526680;
 }
 .calculation-track {
   margin-top: 20px;
   display: grid;
-  grid-template-columns: 1fr 1fr 2.4fr 1fr;
+  grid-template-columns: 1fr 1fr 1.4fr 1fr;
   gap: 6px;
   color: #596f87;
   font-size: 12px;
@@ -71,8 +86,7 @@
   overflow: hidden;
   padding-top: 10px;
 }
-.calculation-track > span:before,
-.calculation-track .current:after {
+.calculation-track > span:before {
   content: '';
   position: absolute;
   inset: 0 0 auto;
@@ -90,47 +104,35 @@
 .calculation-track .current:before {
   background: #1284c8;
 }
-.calculation-track .current:after {
-  background: linear-gradient(90deg, transparent, #91f8ff, transparent);
-  width: 50%;
-}
+
 @media (prefers-reduced-motion: no-preference) {
-  .calculation-live[data-packing='true'] .activity i {
-    animation: signal-pulse 0.85s ease-in-out infinite alternate;
+  .calculation-rain i {
+    animation: stream-fall linear infinite;
   }
-  .calculation-live .enter {
-    animation: phase-in 0.32s ease-out;
-  }
-  .calculation-live .leave {
-    animation: phase-out 0.16s ease-in forwards;
-  }
-  .calculation-track .current:after {
-    animation: phase-scan 1.6s linear infinite;
+  .calculation-live [role='status'] span {
+    animation: phase-in 280ms ease-out;
   }
 }
 @keyframes phase-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(4px);
   }
 }
-@keyframes phase-out {
-  to {
-    opacity: 0;
-    transform: translateY(-5px);
-  }
-}
-@keyframes phase-scan {
+@keyframes stream-fall {
   from {
-    transform: translateX(-100%);
+    transform: translateY(-100%);
   }
   to {
-    transform: translateX(200%);
+    transform: translateY(100%);
   }
 }
-@keyframes signal-pulse {
-  to {
-    transform: scaleY(1);
-    background: #00aaba;
+@media (max-width: 400px) {
+  .calculation-track {
+    gap: 3px;
+    font-size: 11px;
+  }
+  .calculation-live {
+    padding: 12px;
   }
 }

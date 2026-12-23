@@ -133,12 +133,14 @@ it('筛选排序不改变发运范围，顶部三项按顺序显示有符号金�
       vi.fn(() => ({ observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() })),
     );
     fireEvent.click(screen.getByRole('button', { name: '筛选与操作' }));
+    fireEvent.click(await screen.findByText('列表视图'));
     fireEvent.click(await screen.findByText('异常优先'));
     expect(shown()).toEqual(['发运 A', '发运 B']);
     fireEvent.click(screen.getByText('原订单顺序'));
+    fireEvent.click(screen.getByText('订单筛选'));
     fireEvent.click(screen.getByLabelText('一票多药'));
     fireEvent.click(screen.getByLabelText('一票多箱'));
-    fireEvent.click(screen.getByText('预警 (1)'));
+    fireEvent.change(screen.getByLabelText('筛选测算结果'), { target: { value: 'alerts' } });
     expect(shown()).toEqual(['发运 A']);
     const summary = screen.getByLabelText('已勾选订单费用');
     await vi.waitFor(() =>

@@ -789,6 +789,7 @@ test('shows merged groups, switches whole offers and reprices box selections', a
   await expect(page.locator('.result-table > thead th')).toHaveCount(8);
   await expect(page.locator('.cost-strip > div')).toHaveCount(3);
   await page.getByRole('button', { name: '筛选与操作' }).click();
+  await page.getByRole('tab', { name: '列表视图' }).click();
   await page.getByRole('button', { name: '展开全部' }).click();
   await expect(page.locator('#order-block-1 .box-detail')).toBeVisible();
   await page.getByRole('button', { name: '收起全部' }).click();
@@ -847,9 +848,15 @@ test('shows merged groups, switches whole offers and reprices box selections', a
   await expect(first.locator('.order-cost b')).toHaveText('¥279.00');
   await search.fill('P122');
   await page.getByRole('button', { name: '筛选与操作' }).click();
-  await page.getByRole('button', { name: /预警 \(/ }).click();
+  await page.getByLabel('筛选测算结果').selectOption('alerts');
   await expect(page.getByText('没有匹配的订单', { exact: false })).toBeVisible();
-  await page.getByRole('button', { name: /全部状态/ }).click();
+  await page.getByLabel('筛选测算结果').selectOption('all');
+  await expect(search).toHaveValue('P122');
+  await expect(first).toContainText('P122');
+  await expect(first.locator('.order-cost b')).toHaveText('¥241.80');
+  await page.getByRole('button', { name: '清空筛选' }).click();
+  await expect(search).toHaveValue('');
+  await expect(first).toContainText('P101');
   await expect(first.locator('.order-cost b')).toHaveText('¥279.00');
 });
 
@@ -873,6 +880,7 @@ test('filters by packing details without changing shipment scope', async ({ page
   await expect(current).toHaveText(amount);
   await page.getByRole('button', { name: '清空筛选' }).click();
   await expect(count).toHaveText('显示 50 / 50 票');
+  await page.getByRole('tab', { name: '列表视图' }).click();
   await page.getByRole('button', { name: '异常优先' }).click();
   await page.getByRole('button', { name: '原订单顺序' }).click();
   await page.getByRole('button', { name: '完成', exact: true }).click();
