@@ -159,6 +159,9 @@ def test_lost_lease_timeout_cancellation_and_restore(tmp_path: Path):
         new = q.claim("next")
         assert new["attempt"] == 2
         assert not q.pulse(old) and not q.finish(old, "succeeded", result="{}")
+        q.progress(new, "正在装箱")
+        q.progress(old, "过期进度")
+        assert a.get(URL + "/" + jid).json()["message"] == "正在装箱"
         assert q.pulse(new)
         assert a.post(URL + "/" + jid + "/cancel").json()["status"] == "cancelling"
         assert not q.finish(new, "succeeded", result="{}")
@@ -204,6 +207,7 @@ def test_price_change_during_solve_and_submission_limits(tmp_path: Path, monkeyp
             result = pool.submit(solve, q, job)
             try:
                 assert entered.wait(10)
+                assert "参选供应商" in a.get(URL + "/" + jid).json()["message"]
                 master = a.get(API + "/master").json()
                 for quote in master["data"]["quotes"]:
                     quote["unit_price"] = "155.00"
@@ -215,6 +219,7 @@ def test_price_change_during_solve_and_submission_limits(tmp_path: Path, monkeyp
             finally:
                 release.set()
             assert q.finish(job, "succeeded", result=result.result())
+            assert a.get(URL + "/" + jid).json()["message"] is None
         path = API + "/simulations/"
         old = a.get(path + jid).raise_for_status().json()
         assert old["expired"]

@@ -73,15 +73,27 @@ export function useHeaderFilters<T>(
     setSort(null);
     onChange?.('reset');
   }
-  function header(key: string, label: ReactNode, name = typeof label === 'string' ? label : key) {
+  function header(
+    key: string,
+    label: ReactNode,
+    name = typeof label === 'string' ? label : key,
+    order?: { key: string; name: string; descendingFirst?: boolean },
+  ) {
     const column = columns[key];
     if (!column) return label;
-    const direction = sort?.key === key ? sort.direction : null;
+    // A combined column may filter by its labels and sort by another numeric field.
+    const sortKey = order?.key ?? key;
+    const direction = sort?.key === sortKey ? sort.direction : null;
+    const first = order?.descendingFirst ? 'descend' : 'ascend';
+    const second = order?.descendingFirst ? 'ascend' : 'descend';
+    const next: Sort | null =
+      direction === second ? null : { key: sortKey, direction: direction ? second : first };
     return (
       <TableFilterHeader
         key={key}
         label={label}
         name={name}
+        sortName={order?.name}
         direction={direction}
         selected={filters[key] ?? []}
         choices={() => {
@@ -92,20 +104,8 @@ export function useHeaderFilters<T>(
           return [...choices].sort(compare);
         }}
         onSort={() => {
-          if (remote)
-            return remote.change(
-              {
-                filters,
-                sort:
-                  direction === 'descend'
-                    ? null
-                    : { key, direction: direction ? 'descend' : 'ascend' },
-              },
-              true,
-            );
-          setSort(
-            direction === 'descend' ? null : { key, direction: direction ? 'descend' : 'ascend' },
-          );
+          if (remote) return remote.change({ filters, sort: next }, true);
+          setSort(next);
           onChange?.('sort');
         }}
         onFilter={(selected) => {

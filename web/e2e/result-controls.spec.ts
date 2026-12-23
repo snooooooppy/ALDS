@@ -107,7 +107,9 @@ test('人工修改逐格高亮，自动报价不标记，撤销和恢复后清�
   await first.getByRole('combobox', { name: /承运供应商/ }).selectOption('生生物流');
   await expect(marker).toHaveAttribute('data-manual-change', 'supplier_id');
   await page.getByRole('button', { name: '保存订单', exact: true }).click();
+  await page.getByRole('button', { name: '筛选与操作' }).click();
   await page.getByLabel('筛选测算结果').selectOption('modified');
+  await page.getByRole('button', { name: '完成', exact: true }).click();
   await expect(page.locator('.packing-filters output')).toHaveText('显示 1 / 50 票');
   await first.getByRole('button', { name: '恢复系统推荐' }).click();
   await page.getByRole('button', { name: '确认恢复' }).click();
@@ -513,11 +515,15 @@ test('测算时显示阶段，最高单箱装载率排序在修改保存后保�
   await expect(first).toBeVisible({ timeout: 20000 });
   await expect(dialog).toHaveCount(0);
   expect(requests).toBe(1);
-  const sort = page.getByRole('button', { name: /装载率排序/ });
+  const sort = page.getByRole('button', { name: '按装载率排序', exact: true });
+  await expect(page.getByRole('button', { name: '筛选箱型', exact: true })).toBeAttached();
   await sort.click();
+  await expect(sort).toHaveAttribute('title', '装载率 · 降序');
   await expect(first).toContainText('P101');
   await sort.click();
   await expect(first).not.toContainText('P101');
+  await sort.click();
+  await expect(sort).toHaveAttribute('title', '装载率 · 未排序');
   await sort.click();
   await first.getByRole('button', { name: /展开明细/ }).click();
   await first.getByLabel('推荐箱型', { exact: true }).selectOption('BX56');

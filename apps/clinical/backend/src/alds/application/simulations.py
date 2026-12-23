@@ -76,8 +76,10 @@ class SimulationService:
         return presenter.view(self._create_session(parameters, order_rows))
 
     def calculate(self, job: Row, queue: Calculations) -> str:
+        queue.progress(job, "正在读取本批订单与报价快照")
         output: Row = {}
         self._create_session(json.loads(job["params"]), frozen=(job, queue), output=output)
+        queue.progress(job, "正在汇总运费与节省金额")
         return encode(output)
 
     def reopen(self, queue: Calculations, owner: int, batch: str, sid: str) -> None:
@@ -254,6 +256,10 @@ class SimulationService:
             if set(selected) == set(all_suppliers)
             else "custom:" + ",".join(sorted(selected))
         )
+        if frozen and output is not None:
+            active, calculator = frozen
+            calculator.progress(active, f"已匹配 {len(selected)} 家参选供应商，正在核对线路报价")
+            ctx["progress"] = lambda text: calculator.progress(active, text)
         rate_issues: list[Any] = []
         rate_index = pricing.build_rate_index(ctx["rates"], [], rate_issues)
         if frozen and output is None:

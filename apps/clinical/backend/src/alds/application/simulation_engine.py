@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from dataclasses import asdict, replace
 from decimal import ROUND_HALF_UP, Decimal
+from threading import Lock
+from time import monotonic
 from typing import Any
 
 from alds.adapters.persistence.repositories import DatasetSnapshot
@@ -247,7 +249,25 @@ def run_scope(
                     )
 
     cache = selection_cache if selection_cache is not None else {}
-    selections = ctx["worker"].select(requests(), cache)
+    progress = ctx.get("progress")
+    if progress:
+        progress(f"正在校验 {len(units)} 个温区装箱单元")
+        lock = Lock()
+        checked = 0
+        last = monotonic()
+
+        def on_group(size: int) -> None:
+            nonlocal checked, last
+            with lock:
+                checked += size
+                if monotonic() - last >= 1:
+                    last = monotonic()
+                    progress(f"已核验 {checked} 组供应商与温区组合")
+
+        selections = ctx["worker"].select(requests(), cache, on_group=on_group)
+        progress(f"已核验 {len(selections)} 组组合，正在复核低价箱型")
+    else:
+        selections = ctx["worker"].select(requests(), cache)
     refine(ctx["worker"], requests(), selections, cache)
     if ctx.get("queued") and any(
         sid in suppliers and item["status"] == "ENGINE_ERROR"
@@ -256,6 +276,9 @@ def run_scope(
         raise AppError("ENGINE_ERROR", "装箱进程异常，请重试", 503)
     layouts = ctx.setdefault("verified_layouts", {})
     comparisons: list[dict[str, Any]] = []
+    if progress:
+        progress(f"正在逐票比较 {len(by_order)} 票整票运费")
+        last = monotonic()
     for oid in sorted(by_order):
         order_units = sorted(by_order[oid], key=lambda item: item["unit_id"])
         proposals: list[dict[str, Any]] = []
@@ -398,6 +421,9 @@ def run_scope(
             automatic=True,
             cache=cache,
         )
+        if progress and monotonic() - last >= 1:
+            progress(f"已完成 {len(comparisons)} / {len(by_order)} 票比价")
+            last = monotonic()
     dispatch: list[dict[str, Any]] = []
     for comparison in comparisons:
         _confirm_order(comparison, by_order[comparison["order_id"]], selections)

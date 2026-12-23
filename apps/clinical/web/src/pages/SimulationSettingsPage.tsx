@@ -367,7 +367,13 @@ export function SimulationSettingsPage() {
       }
     >
       {action === 'simulate' && (
-        <CalculationProgress stage={stage} phase={phase} count={ticketCount} />
+        <CalculationProgress
+          supplierCount={suppliers.length}
+          rowCount={rows.length}
+          stage={stage}
+          phase={phase}
+          count={ticketCount}
+        />
       )}
       {source.warnings?.map((w, i) => (
         <div className="notice notice--warn" key={i}>

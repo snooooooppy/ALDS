@@ -6,7 +6,7 @@ import multiprocessing as mp
 import os
 import zlib
 from collections import Counter, OrderedDict, deque
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from itertools import batched
@@ -210,7 +210,13 @@ class PackingWorkers:
     def run(self, req: Row, seconds: float = 2, cancel: Event | None = None) -> Row:
         return self.primary.run(req, seconds, cancel)
 
-    def select(self, requests: Iterable[Problem], cache: dict[str, Row]) -> dict[Candidate, Row]:
+    def select(
+        self,
+        requests: Iterable[Problem],
+        cache: dict[str, Row],
+        *,
+        on_group: Callable[[int], None] | None = None,
+    ) -> dict[Candidate, Row]:
         """Reuse verified layouts and native facts within one simulation. Never share failures."""
         results: dict[Candidate, Row] = {}
         primary, helpers = self.primary, self.helpers
@@ -236,11 +242,11 @@ class PackingWorkers:
                 # Each group has a single owner. Only the parent assembles quotes,
                 # in the original order, after all consumers have finished.
                 extra = [
-                    executor.submit(self._drain, helper, primary, pending)
+                    executor.submit(self._drain, helper, primary, pending, on_group)
                     for helper in helpers[: len(pending) - 1]
                     if not helper.closed.is_set()
                 ]
-                done = self._drain(primary, primary, pending)
+                done = self._drain(primary, primary, pending, on_group)
                 for future in extra:
                     done.extend(future.result())
                 for ticket, key, answer in done:
@@ -251,7 +257,10 @@ class PackingWorkers:
 
     @staticmethod
     def _drain(
-        worker: Worker, primary: Worker, pending: deque[tuple[str, list[Problem]]]
+        worker: Worker,
+        primary: Worker,
+        pending: deque[tuple[str, list[Problem]]],
+        on_group: Callable[[int], None] | None,
     ) -> list[Completed]:
         done: list[Completed] = []
         while True:
@@ -278,3 +287,5 @@ class PackingWorkers:
                 if answer["status"] == "FEASIBLE":
                     verified = answer
                 done.append((ticket, key, answer))
+            if on_group:
+                on_group(len(group))

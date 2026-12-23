@@ -128,7 +128,12 @@ it('筛选排序不改变发运范围，顶部三项按顺序显示有符号金�
       screen.getAllByLabelText(/^发运 /).map((node) => node.getAttribute('aria-label'));
     expect(shown()).toEqual(['发运 B', '发运 A']);
     expect(screen.queryByText('已最优')).toBeNull();
-    fireEvent.click(screen.getByText('异常优先'));
+    vi.stubGlobal(
+      'ResizeObserver',
+      vi.fn(() => ({ observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() })),
+    );
+    fireEvent.click(screen.getByRole('button', { name: '筛选与操作' }));
+    fireEvent.click(await screen.findByText('异常优先'));
     expect(shown()).toEqual(['发运 A', '发运 B']);
     fireEvent.click(screen.getByText('原订单顺序'));
     fireEvent.click(screen.getByLabelText('一票多药'));
@@ -163,6 +168,7 @@ it('筛选排序不改变发运范围，顶部三项按顺序显示有符号金�
     expect(shipment).toHaveBeenCalledTimes(1);
     expect(shipment).toHaveBeenCalledWith('test', orders);
   } finally {
+    vi.unstubAllGlobals();
     unmount();
     client.clear();
     store.reset();

@@ -223,7 +223,7 @@ class Calculations:
             now = time()
             db.execute(
                 """UPDATE calculation_job SET status=CASE WHEN status='cancelling'
-                THEN 'cancelled' ELSE 'interrupted' END,finished=?
+                THEN 'cancelled' ELSE 'interrupted' END,finished=?,message=NULL
                 WHERE status IN ('running','cancelling') AND heartbeat<?""",
                 (now, now - LEASE),
             )
@@ -245,6 +245,20 @@ class Calculations:
                 (executor, now, now),
             ).fetchone()
             return dict(job) if job else None
+
+    def progress(self, job: Row, message: str) -> None:
+        """Publish only the current attempt's latest status without blocking the solver."""
+        try:
+            with self.connect() as db:
+                db.execute("PRAGMA busy_timeout=0")
+                db.execute(
+                    f"""UPDATE calculation_job SET message=:message WHERE {LEASE_MATCH}
+                    AND status='running' AND heartbeat>=:cutoff""",
+                    dict(job, message=message, cutoff=time() - LEASE),
+                )
+        except sqlite3.OperationalError:
+            # Progress is best effort. Only the supervisor can renew the lease.
+            return
 
     def pulse(self, job: Row) -> bool:
         with self.connect(True) as db:
@@ -276,7 +290,7 @@ class Calculations:
             if status == "queued":
                 db.execute(
                     """UPDATE calculation_job SET retries=retries+1,status='queued',
-                  started=NULL,executor=NULL,heartbeat=NULL WHERE id=?""",
+                  started=NULL,executor=NULL,heartbeat=NULL,message=NULL WHERE id=?""",
                     (job["id"],),
                 )
             else:

@@ -5,8 +5,7 @@ import { lazy, Suspense } from 'react';
 import { Dropdown, Modal } from 'antd';
 import {
   ArrowLeftOutlined,
-  ArrowDownOutlined,
-  ArrowUpOutlined,
+  FilterOutlined,
   SaveOutlined,
   UndoOutlined,
   BarChartOutlined,
@@ -148,7 +147,7 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [packing, setPacking] = useState(initialPackingFilters);
-  const [loadSort, setLoadSort] = useState<'asc' | 'desc'>();
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [pinned, setPinned] = useState<string[]>();
   const [alertsFirst, setAlertsFirst] = useState(false);
   const [analysis, showAnalysis] = useState(false);
@@ -331,12 +330,13 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
       center: (o) => o.center_id + ' (' + o.hospital_name + ')',
       status: statusText,
       amount: (o) => (o.current_amount == null ? null : Number(o.current_amount)),
+      peak: (o) => peakUtilization(proposalOf(o)?.segments),
       boxes: (o) => boxSummary(proposalOf(o)?.segments).split(' / '),
     }),
     [includedSet, statusText],
   );
   const table = useHeaderFilters(filtered, columns, (reason) => {
-    if (reason === 'sort') setLoadSort(undefined);
+    if (reason === 'sort') setAlertsFirst(false);
     resetScroll();
   });
   // Freeze row identities, never the order payloads. Live prices and controls
@@ -346,15 +346,8 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
       const byId = new Map(orders.map((o) => [o.order_id, o]));
       return pinned.flatMap((id) => byId.get(id) ?? []);
     }
-    if (!loadSort) return table.rows;
-    const sign = loadSort === 'desc' ? -1 : 1;
-    return table.rows
-      .map((order) => ({ order, rate: peakUtilization(proposalOf(order)?.segments) }))
-      .sort((a, b) =>
-        a.rate == null ? Number(b.rate != null) : b.rate == null ? -1 : (a.rate - b.rate) * sign,
-      )
-      .map((item) => item.order);
-  }, [pinned, orders, loadSort, table.rows]);
+    return table.rows;
+  }, [pinned, orders, table.rows]);
   // Reveal just the opened group, never newly mounted rows during virtual scrolling.
   useLayoutEffect(() => {
     const id = revealOrder.current;
@@ -445,8 +438,7 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
   }
 
   const updateFromAdjustment = (result: AdjustmentResult) => {
-    if (!pinned && (loadSort || alertsFirst || table.sorted))
-      setPinned(matches.map((o) => o.order_id));
+    if (!pinned && (alertsFirst || table.sorted)) setPinned(matches.map((o) => o.order_id));
     setWarnings((current) => ({ ...current, [result.order.order_id]: undefined }));
     setSimulation((current) =>
       current
@@ -805,55 +797,173 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
                 查看待维护订单 ({pendingCount})
               </button>
             )}
-            <div className="status-switch" role="group" aria-label="订单排序">
-              {['原订单顺序', '异常优先'].map((label, index) => (
-                <button
-                  key={label}
-                  aria-pressed={!loadSort && !table.sorted && alertsFirst === (index === 1)}
-                  onClick={() => {
-                    table.clearSort();
-                    setAlertsFirst(index === 1);
-                    resetScroll();
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-              <button
-                type="button"
-                aria-pressed={!!loadSort}
-                aria-label={
-                  '装载率排序' +
-                  (loadSort === 'desc' ? '，当前降序' : loadSort === 'asc' ? '，当前升序' : '')
-                }
-                title="按每票单箱最高装载率排序"
-                onClick={() => {
-                  table.clearSort();
-                  setAlertsFirst(false);
-                  setLoadSort(loadSort === 'desc' ? 'asc' : 'desc');
+            <label className="workflow-search">
+              <SearchOutlined aria-hidden />
+              <input
+                type="search"
+                className="compact-search"
+                placeholder="搜索订单、药品…"
+                aria-label="搜索测算结果"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  resetScroll();
                 }}
+              />
+            </label>
+
+            {pinned && (
+              <button
+                className="workflow-button refresh-order"
+                title="按最新数据重新排列"
+                onClick={() => setPinned(undefined)}
               >
-                装载率 {loadSort === 'asc' ? <ArrowUpOutlined /> : <ArrowDownOutlined />}
+                <ReloadOutlined aria-hidden />
+                刷新排序
               </button>
-            </div>
-            <button
-              className="workflow-button refresh-order"
-              disabled={!loadSort && !alertsFirst && !table.sorted}
-              title="按当前排序方式重新排列，保留筛选及修改"
-              onClick={() => setPinned(undefined)}
+            )}
+            <Dropdown
+              open={toolsOpen}
+              onOpenChange={setToolsOpen}
+              trigger={['click']}
+              placement="bottomRight"
+              destroyOnHidden
+              autoFocus
+              popupRender={() => (
+                <div className="result-tools" role="group" aria-label="筛选与操作">
+                  <div className="tools-heading">
+                    <strong>筛选订单</strong>
+                    <button type="button" className="plain" onClick={() => setToolsOpen(false)}>
+                      完成
+                    </button>
+                  </div>
+                  <div className="status-switch" role="group" aria-label="状态筛选">
+                    <button
+                      aria-pressed={filter === 'all'}
+                      onClick={() => {
+                        selectFilter('all');
+                        setSearch('');
+                      }}
+                    >
+                      全部状态 ({orders.length})
+                    </button>
+                    <button
+                      aria-pressed={filter === 'alerts'}
+                      onClick={() => selectFilter('alerts')}
+                    >
+                      预警 ({alerts.size})
+                    </button>
+                  </div>
+                  <span className="more-filters">
+                    <select
+                      aria-label="筛选测算结果"
+                      className="compact-select"
+                      value={filter === 'alerts' ? 'all' : filter}
+                      onChange={(e) => selectFilter(e.target.value)}
+                    >
+                      <option value="all">订单状态</option>
+                      <option value="modified">人工调整</option>
+                      <option value="draft">待保存</option>
+                      <option value="excluded">未选发运</option>
+                    </select>
+                    <DownOutlined aria-hidden />
+                  </span>
+                  <label className="packing-chip" title="同一票中含两个或以上不同的 SAP 编码">
+                    <input
+                      type="checkbox"
+                      checked={packing.multipleDrugs}
+                      onChange={(e) => {
+                        setPacking({ ...packing, multipleDrugs: e.target.checked });
+                        resetScroll();
+                      }}
+                    />
+                    一票多药
+                  </label>
+                  <label className="packing-chip" title="按当前方案合计各温区的箱数">
+                    <input
+                      type="checkbox"
+                      checked={packing.multipleBoxes}
+                      onChange={(e) => {
+                        setPacking({ ...packing, multipleBoxes: e.target.checked });
+                        resetScroll();
+                      }}
+                    />
+                    一票多箱
+                  </label>
+                  <label title="单箱最高装载率超过此值时显示">
+                    装载率 &gt;
+                    <input
+                      type="number"
+                      className="compact-search"
+                      min={0}
+                      max={100}
+                      step="any"
+                      placeholder="不限"
+                      aria-label="装载率大于百分之"
+                      value={packing.above}
+                      onChange={(e) => {
+                        setPacking({ ...packing, above: e.target.value });
+                        resetScroll();
+                      }}
+                    />
+                    %
+                  </label>
+                  {(Number(packing.above) < 0 || Number(packing.above) > 100) && (
+                    <span role="alert">请输入 0 到 100</span>
+                  )}
+                  <button
+                    className="workflow-button subtle clear-packing"
+                    disabled={!hasFilters}
+                    onClick={clearFilters}
+                  >
+                    <ReloadOutlined aria-hidden />
+                    清空筛选
+                  </button>
+                  <div className="tools-heading">
+                    <strong>列表视图</strong>
+                  </div>
+                  <div className="status-switch" role="group" aria-label="订单排序">
+                    {['原订单顺序', '异常优先'].map((label, index) => (
+                      <button
+                        key={label}
+                        aria-pressed={!table.sorted && alertsFirst === (index === 1)}
+                        onClick={() => {
+                          table.clearSort();
+                          setAlertsFirst(index === 1);
+                          resetScroll();
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>{' '}
+                  <button
+                    className="workflow-button expand-all"
+                    disabled={!matches.length}
+                    onClick={toggleAll}
+                  >
+                    {allOpen ? (
+                      <UpSquareOutlined aria-hidden />
+                    ) : (
+                      <DownSquareOutlined aria-hidden />
+                    )}
+                    {allOpen ? '收起全部' : '展开全部'}
+                  </button>
+                </div>
+              )}
             >
-              <ReloadOutlined aria-hidden />
-              刷新排序
-            </button>
-            <button
-              className="workflow-button expand-all"
-              disabled={!matches.length}
-              onClick={toggleAll}
-            >
-              {allOpen ? <UpSquareOutlined aria-hidden /> : <DownSquareOutlined aria-hidden />}
-              {allOpen ? '收起全部' : '展开全部'}
-            </button>
-            {!locked && (
+              <button
+                className="workflow-button result-options"
+                aria-label="筛选与操作"
+                aria-expanded={toolsOpen}
+                data-active={hasFilters}
+              >
+                <FilterOutlined aria-hidden />
+                筛选与操作{hasFilters ? '（已筛选）' : ''}
+                <DownOutlined aria-hidden />
+              </button>
+            </Dropdown>
+            {!locked && edit && (
               <div className="ticket-actions">
                 <button
                   type="button"
@@ -875,101 +985,6 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
                 </button>
               </div>
             )}
-          </div>
-          <div className="result-controls">
-            <label className="workflow-search">
-              <SearchOutlined aria-hidden />
-              <input
-                type="search"
-                className="compact-search"
-                placeholder="搜索订单、药品…"
-                aria-label="搜索测算结果"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  resetScroll();
-                }}
-              />
-            </label>
-            <div className="status-switch" role="group" aria-label="状态筛选">
-              <button
-                aria-pressed={filter === 'all'}
-                onClick={() => {
-                  selectFilter('all');
-                  setSearch('');
-                }}
-              >
-                全部状态 ({orders.length})
-              </button>
-              <button aria-pressed={filter === 'alerts'} onClick={() => selectFilter('alerts')}>
-                预警 ({alerts.size})
-              </button>
-            </div>
-            <span className="more-filters">
-              <select
-                aria-label="筛选测算结果"
-                className="compact-select"
-                value={filter === 'alerts' ? 'all' : filter}
-                onChange={(e) => selectFilter(e.target.value)}
-              >
-                <option value="all">更多筛选</option>
-                <option value="modified">人工调整</option>
-                <option value="draft">待保存</option>
-                <option value="excluded">未选发运</option>
-              </select>
-              <DownOutlined aria-hidden />
-            </span>
-            <label className="packing-chip" title="同一票中含两个或以上不同的 SAP 编码">
-              <input
-                type="checkbox"
-                checked={packing.multipleDrugs}
-                onChange={(e) => {
-                  setPacking({ ...packing, multipleDrugs: e.target.checked });
-                  resetScroll();
-                }}
-              />
-              一票多药
-            </label>
-            <label className="packing-chip" title="按当前方案合计各温区的箱数">
-              <input
-                type="checkbox"
-                checked={packing.multipleBoxes}
-                onChange={(e) => {
-                  setPacking({ ...packing, multipleBoxes: e.target.checked });
-                  resetScroll();
-                }}
-              />
-              一票多箱
-            </label>
-            <label title="任一温区的货物体积占该温区箱组有效容积的比例超过此值时显示">
-              装载率 &gt;
-              <input
-                type="number"
-                className="compact-search"
-                min={0}
-                max={100}
-                step="any"
-                placeholder="不限"
-                aria-label="装载率大于百分之"
-                value={packing.above}
-                onChange={(e) => {
-                  setPacking({ ...packing, above: e.target.value });
-                  resetScroll();
-                }}
-              />
-              %
-            </label>
-            {(Number(packing.above) < 0 || Number(packing.above) > 100) && (
-              <span role="alert">请输入 0 到 100</span>
-            )}
-            <button
-              className="workflow-button subtle clear-packing"
-              disabled={!hasFilters}
-              onClick={clearFilters}
-            >
-              <ReloadOutlined aria-hidden />
-              清空筛选
-            </button>
           </div>
         </div>
         <Modal
@@ -1018,7 +1033,13 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
                   </div>
                 </ResizeHeader>
                 <ResizeHeader>{table.header('supplier', '承运商')}</ResizeHeader>
-                <ResizeHeader>{table.header('boxes', '箱型 / 装载率', '箱型')}</ResizeHeader>
+                <ResizeHeader>
+                  {table.header('boxes', '箱型 / 装载率', '箱型', {
+                    key: 'peak',
+                    name: '装载率',
+                    descendingFirst: true,
+                  })}
+                </ResizeHeader>
                 <ResizeHeader className="align-end">
                   {table.header('amount', '整票金额')}
                 </ResizeHeader>
