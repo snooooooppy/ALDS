@@ -1,4 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { PortalPage } from './PortalPage';
 
-createRoot(document.getElementById('root')!).render(<PortalPage />);
+import { PortalSession } from './PortalSession';
+createRoot(document.getElementById('root')!).render(
+  import.meta.env.VITE_ALDS_SERVER === '1' ? <PortalSession /> : <PortalPage />,
+);

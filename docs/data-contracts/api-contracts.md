@@ -2,7 +2,9 @@
 
 临床后端与本机前端使用 `/api/v1`。内网浏览器使用 `/clinical/api/v1`，网关转发时移除 `/clinical`。前端类型由 OpenAPI 生成。路径中的 `{sid}` 表示 `simulation_id`，`{oid}` 表示经 URL 编码的 `order_id`。
 
-- 使用 `GET /session` 获取 `token`，写请求通过 `X-ALDS-Token` 传入。
+- 个人账号模式下，`POST /session/register` 只接受 `username` 和 `password`，注册成功返回 201，重名返回 409。注册和登录要求同源，无需会话令牌。
+- `POST /session/login` 成功返回 204 并写入会话 Cookie。
+- 登录后使用 `GET /session` 获取 `token`，写请求通过 `X-ALDS-Token` 传入。
 - 操作主数据或补录尺寸时，通过 `X-ALDS-Workspace` 传入 `GET /datasets` 的 `workspace_id` 或 `GET /master` 的 `workspace`。工作区已切换时返回 `409 WORKSPACE_CHANGED`。
 
 ## 个人账号正式工作区

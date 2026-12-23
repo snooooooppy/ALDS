@@ -46,7 +46,11 @@ def samples(extended=False):
             dict(products[1], sap_code=f"SKU-{i}", name=f"合成品{i}", length_mm=str(30 + i))
             for i in range(100)
         )
-    return data
+    from alds.domain.master import TEMPERATURES, default_zone
+
+    for row in data["geo"][1]:
+        row["enabled"] = "1"
+    return data, [default_zone(t, i) for i, t in enumerate(TEMPERATURES, 1)], {"alpha": "0.80"}
 
 
 def rows(n):
@@ -170,7 +174,7 @@ def bench(tmp, output, extended):
     cfg = _settings(Path(tmp))
     with patch("alds.application.initial_data._read_initial_datasets", lambda: samples(extended)):
         app = create_app(cfg)
-    app.state.accounts.manage("create", "alice", PASSWORD)
+    app.state.accounts.manage("create", "alice", PASSWORD, maintain=True, admin=True)
     p = subprocess.Popen([sys.executable, "-m", "alds.ops.calculator"])
     try:
         with TestClient(app, base_url=BASE) as c:

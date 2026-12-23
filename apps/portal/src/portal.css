@@ -421,3 +421,82 @@ a {
     padding: 0;
   }
 }
+
+.session-screen {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(ellipse at top left, #cbebe8, transparent 65%), #f2f6fa;
+  color: #15344a;
+  font:
+    15px/1.65 system-ui,
+    sans-serif;
+}
+.session-screen form {
+  width: min(410px, 100%);
+  padding: clamp(24px, 5vw, 40px);
+  border-radius: 20px;
+  background: white;
+  box-shadow: 0 16px 55px #16455e14;
+}
+.session-screen strong {
+  letter-spacing: 0.14em;
+  color: #087670;
+}
+.session-screen h1 {
+  font-size: 25px;
+  margin: 12px 0 0;
+}
+.session-screen p {
+  color: #52667a;
+  font-size: 14px;
+  margin: 12px 0;
+}
+.session-screen label {
+  display: block;
+  margin-top: 16px;
+}
+.session-screen input:not([type='checkbox']),
+.session-screen button {
+  width: 100%;
+  border: 1px solid #bac9d5;
+  border-radius: 8px;
+  font: inherit;
+  padding: 10px;
+  margin-top: 5px;
+}
+.session-screen input:focus-visible {
+  outline: 2px solid #087670;
+}
+.session-screen button {
+  cursor: pointer;
+  background: #086c69;
+  color: white;
+  margin-top: 20px;
+}
+.session-screen button.session-switch {
+  margin-top: 10px;
+  color: #086c69;
+  background: white;
+  border-color: #9bc9c5;
+}
+.session-screen small {
+  color: #52667a;
+}
+.session-screen [role='status'] {
+  color: #086c69;
+  background: #e8f7f4;
+  padding: 8px 12px;
+}
+.session-screen [role='alert'] {
+  color: #ae2c23;
+}
+.session-exit {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  overflow-wrap: anywhere;
+}
