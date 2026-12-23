@@ -3588,6 +3588,18 @@
             ],
             "default": null
           },
+          "peak_box_utilization": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Peak Box Utilization"
+          },
           "termination": {
             "anyOf": [
               {

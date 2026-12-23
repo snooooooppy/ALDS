@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import zlib
 from dataclasses import asdict
 from decimal import Decimal
 from typing import Any
@@ -289,6 +291,24 @@ def _proposal_payload(proposal: dict[str, Any], session: SimulationSession) -> d
     }
 
 
+def _peak_box(line: dict[str, Any], session: SimulationSession, supplier: str) -> float | None:
+    """Read the verified load for the current bill, including pre-upgrade layouts."""
+    boxes = line.get("boxes") or []
+    if not boxes or line.get("packing_failure"):
+        return None
+    saved = session.context.get("verified_layouts", {}).get((line["unit_id"], supplier))
+    counts = tuple(sorted((box["box_id"], int(box["n"])) for box in boxes))
+    if saved and saved["counts"] == counts:
+        if saved.get("peak_box_utilization") is not None:
+            return float(saved["peak_box_utilization"])
+        bins = json.loads(zlib.decompress(saved["layout"]))
+    elif line.get("_verified_bins"):
+        bins = json.loads(line["_verified_bins"])
+    else:
+        return None
+    return max((float(b["metrics"]["effective_utilization"]) for b in bins), default=None)
+
+
 def _segment_payload(
     line: dict[str, Any], editable: bool, session: SimulationSession, supplier_id: str
 ) -> dict[str, Any]:
@@ -319,6 +339,7 @@ def _segment_payload(
         "max_box_count": session.box_limits[line["unit_id"]],
         "minimum_cost_confirmed": line.get("minimum_cost_confirmed"),
         "termination": line.get("termination"),
+        "peak_box_utilization": _peak_box(line, session, supplier_id),
         "volume_utilization": str(cargo / usable) if usable and cargo is not None else None,
         "manual_changes": {},
         "unit_id": str(line.get("unit_id") or ""),

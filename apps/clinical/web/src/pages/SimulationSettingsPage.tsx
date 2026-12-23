@@ -1,3 +1,4 @@
+import { CalculationProgress } from '@/modules/orders/CalculationProgress';
 import { enqueueCalculation, jobsKey, waitForCalculation } from '@/services/calculations';
 
 import { account, selection } from '@/services/httpClient';
@@ -37,6 +38,7 @@ import {
   savePreferences,
   saveOrders,
   createSimulation,
+  getSimulation,
   exportReview,
   type OrderListResponse,
   type DatasetStatusResponse,
@@ -65,6 +67,7 @@ export function SimulationSettingsPage() {
     },
     [],
   );
+  const [stage, setStage] = useState(0);
   const [phase, setPhase] = useState('');
   const store = useWorkbenchStore(),
     navigate = useNavigate(),
@@ -216,6 +219,7 @@ export function SimulationSettingsPage() {
     const controller = new AbortController();
     activeRun.current = controller;
     const { signal } = controller;
+    setStage(0);
     setAction(run ? 'simulate' : 'save');
     setError('');
     try {
@@ -231,7 +235,7 @@ export function SimulationSettingsPage() {
         showToast('订单已保存', 'success');
         return;
       }
-      setPhase('正在校验订单…');
+      setPhase('正在核对订单和主数据…');
       const issues = await review.checkNow(checkLines);
       if (signal.aborted) return;
       if (
@@ -246,13 +250,16 @@ export function SimulationSettingsPage() {
       }
       if (account.id && !data.sample_mode) {
         if (signal.aborted) return;
+        setStage(1);
         setPhase('正在提交测算…');
         const submitted = await enqueueCalculation({
           default_origin_city: store.origin,
           suppliers,
         });
         void client.invalidateQueries({ queryKey: jobsKey });
-        const job = await waitForCalculation(submitted, ticketCount, setPhase, signal);
+        const job = await waitForCalculation(submitted, ticketCount, setPhase, signal, () =>
+          setStage(2),
+        );
         if (!job || signal.aborted) return;
         void client.invalidateQueries({ queryKey: jobsKey });
         if (job.status !== 'succeeded')
@@ -262,17 +269,26 @@ export function SimulationSettingsPage() {
           );
         if (job.batch !== selection.batch)
           throw new Error('输入已更新，请在历史记录中查看本次结果');
+        setStage(3);
+        setPhase('正在打开测算结果…');
+        const ready = await getSimulation(job.id).catch(() => {
+          throw new Error('测算已完成，请从用户菜单的「历史记录」打开结果，无需重新提交。');
+        });
+        if (signal.aborted) return;
+        client.setQueryData(['new-simulation', job.id], ready);
         store.setSimulation(job.id, suppliers, store.origin);
         await navigate('/simulation-results');
         return;
       }
-      setPhase('正在装箱与比价 · ' + ticketCount + ' 票');
-      const notice = window.setTimeout(() => setPhase('深度分析…'), 3000);
+      setStage(2);
+      setPhase('正在计算装箱方案与整票费用…');
       const result = await createSimulation({
         default_origin_city: store.origin,
         suppliers,
-      }).finally(() => window.clearTimeout(notice));
+      });
       if (signal.aborted) return;
+      setStage(3);
+      setPhase('正在打开测算结果…');
       client.setQueryData(['new-simulation', result.simulation_id], result);
       store.setSimulation(result.simulation_id, suppliers, store.origin);
       await navigate('/simulation-results');
@@ -350,6 +366,9 @@ export function SimulationSettingsPage() {
         </>
       }
     >
+      {action === 'simulate' && (
+        <CalculationProgress stage={stage} phase={phase} count={ticketCount} />
+      )}
       {source.warnings?.map((w, i) => (
         <div className="notice notice--warn" key={i}>
           {w}

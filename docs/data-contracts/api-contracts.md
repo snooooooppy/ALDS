@@ -62,6 +62,7 @@
 - 测算独立复核订单。资料缺失或同票收货地址、到货时间冲突等问题按整票列入 `pending_orders`，不计入本次 `cost_summary.total`。同步测算全部待维护时返回 `422 ORDER_LINES_EXCLUDED`。
 - `orders[].proposals[]` 只包含池内供应商。各家可以使用不同的箱型组合。先按已通过校验的整票 `total_amount` 选最低价，每票全部温区由同一家承运。未取得完整方案时可再复核所选箱单，若发现池内更便宜且可执行的同箱单报价，自动推荐同步更新承运商、金额和布局。池外供应商只能参与基准比较。
 - `orders[].selected_supplier_id`、`current_amount` 表示当前执行供应商和金额。`selection_source` 为 `recommended_auto` 或 `manual`。`rows[].temporary_dimensions` 记录本批次临时采用的三个尺寸，使用主数据时为空。
+- `segments[].peak_box_utilization` 取本温区已验证布局中最高的单箱有效容积装载率。结果页跨温区取最高值并据此排序和筛选。原 `volume_utilization` 仍表示本温区总货物体积除以总有效容积，缺少逐箱布局时作为回退值。
 - `proposals[].segments[]` 按运输温区分段，使用 `unit_id` 定位。`max_box_count` 为本票该温区所有订单行的件数之和，每箱至少一件。自动和人工都使用该上限。单温区超过 50,000 件时停止求解。`box_count` 是该段总箱数，混用多种箱型时从 `box_parts[]` 读取各自的 `box_id`、`count` 和 `unit_price`。
 - `termination` 可记录 Packvium 原生终止原因，如 `complete`、`effort_limit`、`time_limit`。达到时限仍可能有完整可行方案。推荐价表示已验证方案中的最低运输费用。原生最优性、下界和搜索差距仅供内部诊断，不作为费用指标返回。
 - 有合同报价但装箱未通过时，保留温区、可选箱型和 `packing_failure`，此时 `box_id=null`、`box_count=0`、`amount=null`。`packing_failure.code` 可为 `UNKNOWN`、`INFEASIBLE`、`INVALID_INPUT`、`VALIDATION_FAILED` 或 `ENGINE_ERROR`，同时提供 `message` 与可用的 `termination`。

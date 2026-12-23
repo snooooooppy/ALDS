@@ -2540,6 +2540,11 @@ export interface components {
             /** @default null */
             packing_failure: components["schemas"]["PackingFailure"] | null;
             /**
+             * Peak Box Utilization
+             * @default null
+             */
+            peak_box_utilization: number | null;
+            /**
              * Termination
              * @default null
              */

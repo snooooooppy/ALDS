@@ -472,3 +472,61 @@ test('十件货物自动使用十箱，可手动改成五箱并重新指定十�
     await request.delete('/api/v1/orders/sample', { headers });
   }
 });
+
+test('测算时显示阶段，最高单箱装载率排序在修改保存后保持到手动刷新', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let requests = 0;
+  await page.route('**/api/v1/simulations', async (route) => {
+    requests++;
+    await wait;
+    const response = await route.fetch();
+    const result = await response.json();
+    // Pin two distinct initial peaks, then use the real repriced box on edit.
+    for (const order of result.orders) {
+      for (const proposal of order.proposals) {
+        for (const segment of proposal.segments) {
+          segment.peak_box_utilization =
+            order.plan_no === 'P101' ? 1 : order.plan_no === 'P102' ? 0.99 : 0.1;
+        }
+      }
+    }
+    await route.fulfill({ response, json: result });
+  });
+  await page.goto('/data-preparation');
+  await page.getByRole('button', { name: '载入示例' }).click();
+  await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
+  await page.getByRole('button', { name: /开始执行测算/ }).click();
+  const dialog = page.getByRole('dialog', { name: '正在执行测算' });
+  await expect(dialog.getByRole('progressbar', { name: '测算阶段' })).toHaveAttribute(
+    'aria-valuenow',
+    '3',
+  );
+  await expect(dialog).toContainText('正在计算装箱方案');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  release();
+  const first = page.locator('#order-block-0');
+  await expect(first).toBeVisible({ timeout: 20000 });
+  await expect(dialog).toHaveCount(0);
+  expect(requests).toBe(1);
+  const sort = page.getByRole('button', { name: /装载率排序/ });
+  await sort.click();
+  await expect(first).toContainText('P101');
+  await sort.click();
+  await expect(first).not.toContainText('P101');
+  await sort.click();
+  await first.getByRole('button', { name: /展开明细/ }).click();
+  await first.getByLabel('推荐箱型', { exact: true }).selectOption('BX56');
+  const save = page.locator('.ticket-actions').getByRole('button', { name: '保存订单' });
+  await expect(save).toBeEnabled();
+  await expect(first).toContainText('P101');
+  await save.click();
+  await expect(first.getByText('已保存', { exact: true })).toBeVisible();
+  await expect(first).toContainText('P101');
+  await page.getByRole('button', { name: '刷新排序' }).click();
+  await expect(first).toContainText('P102');
+});

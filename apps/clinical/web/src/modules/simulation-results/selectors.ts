@@ -102,6 +102,8 @@ export function canShip(order: OrderResult) {
 type Segment = OrderResult['proposals'][number]['segments'][number];
 
 export function utilization(segment: Segment) {
+  const peak = segment.peak_box_utilization;
+  if (peak != null && Number.isFinite(peak) && peak >= 0) return peak;
   const value = segment.volume_utilization;
   if (value == null || value.trim() === '') return null;
   const ratio = Number(value);

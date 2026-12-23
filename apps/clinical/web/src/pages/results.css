@@ -896,3 +896,97 @@
 .pending-orders td {
   white-space: normal;
 }
+
+.packing-filters .ticket-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+.packing-filters .ticket-actions .workflow-button {
+  white-space: nowrap;
+  padding-inline: 12px;
+  height: 34px;
+}
+.packing-filters .ticket-actions .workflow-button:disabled {
+  background: #f4f8fc;
+  color: #52657e;
+  border-color: #d7e0eb;
+  box-shadow: none;
+}
+
+@media (min-width: 1001px) and (max-width: 1180px) {
+  .packing-filters .sheet-title .manual-legend {
+    display: none;
+  }
+  .packing-filters .sheet-title .status-switch button {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 1000px) {
+  .packing-filters .sheet-title {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+  .packing-filters .sheet-title output {
+    grid-area: 1/1;
+    justify-self: end;
+    margin-right: 0;
+  }
+  .packing-filters .sheet-title h2 {
+    grid-area: 1/1;
+    justify-self: start;
+  }
+  .packing-filters .sheet-title .manual-legend {
+    display: none;
+  }
+  .packing-filters .refresh-order {
+    grid-area: 1/2;
+    justify-self: end;
+  }
+  .packing-filters .sheet-title .status-switch {
+    grid-area: 2/1;
+    justify-self: start;
+  }
+  .packing-filters .sheet-title .expand-all {
+    grid-area: 2/2;
+    justify-self: end;
+  }
+  .packing-filters .sheet-title .ticket-actions {
+    display: none;
+  }
+  .packing-filters .sheet-title[data-editing='true'] :is(h2, output, .refresh-order) {
+    display: none;
+  }
+  .packing-filters .sheet-title[data-editing='true'] .ticket-actions {
+    display: flex;
+    grid-area: 1/1/2/-1;
+    justify-self: end;
+  }
+  .packing-filters .sheet-title .notice-reopen {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 480px) {
+  .packing-filters .sheet-title .status-switch button {
+    padding-inline: 6px;
+  }
+  .packing-filters .sheet-title output {
+    font-size: 11px;
+    max-width: 105px;
+  }
+  .packing-filters .sheet-title .expand-all .anticon,
+  .packing-filters .refresh-order .anticon {
+    display: none;
+  }
+}
+@media (max-width: 365px) {
+  .packing-filters .sheet-title output {
+    display: none;
+  }
+  .packing-filters .sheet-title .status-switch button {
+    padding-inline: 3px;
+  }
+}

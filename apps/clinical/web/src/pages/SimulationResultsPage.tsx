@@ -5,6 +5,10 @@ import { lazy, Suspense } from 'react';
 import { Dropdown, Modal } from 'antd';
 import {
   ArrowLeftOutlined,
+  ArrowDownOutlined,
+  ArrowUpOutlined,
+  SaveOutlined,
+  UndoOutlined,
   BarChartOutlined,
   DownloadOutlined,
   EnvironmentOutlined,
@@ -144,6 +148,8 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [packing, setPacking] = useState(initialPackingFilters);
+  const [loadSort, setLoadSort] = useState<'asc' | 'desc'>();
+  const [pinned, setPinned] = useState<string[]>();
   const [alertsFirst, setAlertsFirst] = useState(false);
   const [analysis, showAnalysis] = useState(false);
   const [expanded, expand] = useState(() => new Set<string>());
@@ -163,6 +169,7 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
   // when no shipment is selected and there is no summary query to rerender it.
   const [scroll, setScroll] = useState<HTMLDivElement | null>(null);
   function resetScroll() {
+    setPinned(undefined);
     scroll?.scrollTo({ top: 0 });
   }
   function selectFilter(value: string) {
@@ -194,6 +201,7 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
             loaded.parameters.default_origin_city,
           );
       setSimulation(loaded);
+      setPinned(undefined);
       setSelectionConflict(false);
       setEditedPositions(undefined);
       setEdit(undefined);
@@ -327,8 +335,26 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
     }),
     [includedSet, statusText],
   );
-  const table = useHeaderFilters(filtered, columns, resetScroll);
-  const matches = table.rows;
+  const table = useHeaderFilters(filtered, columns, (reason) => {
+    if (reason === 'sort') setLoadSort(undefined);
+    resetScroll();
+  });
+  // Freeze row identities, never the order payloads. Live prices and controls
+  // still update while edits would otherwise move a row out of view.
+  const matches = useMemo(() => {
+    if (pinned) {
+      const byId = new Map(orders.map((o) => [o.order_id, o]));
+      return pinned.flatMap((id) => byId.get(id) ?? []);
+    }
+    if (!loadSort) return table.rows;
+    const sign = loadSort === 'desc' ? -1 : 1;
+    return table.rows
+      .map((order) => ({ order, rate: peakUtilization(proposalOf(order)?.segments) }))
+      .sort((a, b) =>
+        a.rate == null ? Number(b.rate != null) : b.rate == null ? -1 : (a.rate - b.rate) * sign,
+      )
+      .map((item) => item.order);
+  }, [pinned, orders, loadSort, table.rows]);
   // Reveal just the opened group, never newly mounted rows during virtual scrolling.
   useLayoutEffect(() => {
     const id = revealOrder.current;
@@ -419,6 +445,8 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
   }
 
   const updateFromAdjustment = (result: AdjustmentResult) => {
+    if (!pinned && (loadSort || alertsFirst || table.sorted))
+      setPinned(matches.map((o) => o.order_id));
     setWarnings((current) => ({ ...current, [result.order.order_id]: undefined }));
     setSimulation((current) =>
       current
@@ -574,7 +602,7 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
       else next.add(o.order_id);
     }
     expand(next);
-    resetScroll();
+    scroll?.scrollTo({ top: 0 });
   };
   const confirm = async () => {
     if (locked) {
@@ -701,24 +729,6 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
               保存勾选
             </button>
           )}
-          {edit && (
-            <>
-              <button
-                className="workflow-button"
-                disabled={readOnly}
-                onClick={() => void saveOrder(edit.order)}
-              >
-                保存订单
-              </button>
-              <button
-                className="workflow-button"
-                disabled={busy}
-                onClick={() => void discardOrder(edit.order)}
-              >
-                撤销本票修改
-              </button>
-            </>
-          )}
           <div className="workflow-counts">
             <span>
               已勾选{' '}
@@ -765,7 +775,7 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
       />
       <section className="dispatch-panel portal-sheet">
         <div className="packing-filters" role="group" aria-label="装箱筛选与排序">
-          <div className="sheet-title">
+          <div className="sheet-title" data-editing={!!edit}>
             <h2>装箱方案明细</h2>
             <output>
               显示 {matches.length} / {orders.length} 票
@@ -799,7 +809,7 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
               {['原订单顺序', '异常优先'].map((label, index) => (
                 <button
                   key={label}
-                  aria-pressed={!table.sorted && alertsFirst === (index === 1)}
+                  aria-pressed={!loadSort && !table.sorted && alertsFirst === (index === 1)}
                   onClick={() => {
                     table.clearSort();
                     setAlertsFirst(index === 1);
@@ -809,7 +819,32 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
                   {label}
                 </button>
               ))}
+              <button
+                type="button"
+                aria-pressed={!!loadSort}
+                aria-label={
+                  '装载率排序' +
+                  (loadSort === 'desc' ? '，当前降序' : loadSort === 'asc' ? '，当前升序' : '')
+                }
+                title="按每票单箱最高装载率排序"
+                onClick={() => {
+                  table.clearSort();
+                  setAlertsFirst(false);
+                  setLoadSort(loadSort === 'desc' ? 'asc' : 'desc');
+                }}
+              >
+                装载率 {loadSort === 'asc' ? <ArrowUpOutlined /> : <ArrowDownOutlined />}
+              </button>
             </div>
+            <button
+              className="workflow-button refresh-order"
+              disabled={!loadSort && !alertsFirst && !table.sorted}
+              title="按当前排序方式重新排列，保留筛选及修改"
+              onClick={() => setPinned(undefined)}
+            >
+              <ReloadOutlined aria-hidden />
+              刷新排序
+            </button>
             <button
               className="workflow-button expand-all"
               disabled={!matches.length}
@@ -818,6 +853,28 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
               {allOpen ? <UpSquareOutlined aria-hidden /> : <DownSquareOutlined aria-hidden />}
               {allOpen ? '收起全部' : '展开全部'}
             </button>
+            {!locked && (
+              <div className="ticket-actions">
+                <button
+                  type="button"
+                  className="workflow-button"
+                  disabled={busy || !edit}
+                  onClick={() => edit && void discardOrder(edit.order)}
+                >
+                  <UndoOutlined aria-hidden />
+                  撤销本票修改
+                </button>
+                <button
+                  type="button"
+                  className="workflow-button primary"
+                  disabled={readOnly || !edit}
+                  onClick={() => edit && void saveOrder(edit.order)}
+                >
+                  <SaveOutlined aria-hidden />
+                  保存订单
+                </button>
+              </div>
+            )}
           </div>
           <div className="result-controls">
             <label className="workflow-search">
@@ -961,7 +1018,7 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
                   </div>
                 </ResizeHeader>
                 <ResizeHeader>{table.header('supplier', '承运商')}</ResizeHeader>
-                <ResizeHeader>{table.header('boxes', '箱型 / 装载率')}</ResizeHeader>
+                <ResizeHeader>{table.header('boxes', '箱型 / 装载率', '箱型')}</ResizeHeader>
                 <ResizeHeader className="align-end">
                   {table.header('amount', '整票金额')}
                 </ResizeHeader>
@@ -1074,7 +1131,7 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
                           className={
                             'load-rate' + (loadRate != null && loadRate < 0.3 ? ' low' : '')
                           }
-                          title={'按温区计算，最高装载率 ' + utilizationText(loadRate)}
+                          title={'各温区中单箱最高装载率 ' + utilizationText(loadRate)}
                         >
                           {loadRate != null && (
                             <progress aria-label="装载率" max={1} value={Math.min(1, loadRate)} />
