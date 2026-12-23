@@ -1,3 +1,4 @@
+import type { RemoteGrid } from './useQuotePage';
 import { ColumnResize, useColumnSizing } from '@alds/workbench/column-sizing';
 import { ResizeHeader } from '@alds/workbench/resizable-table';
 import { Table, Pagination, type TableColumnsType } from 'antd';
@@ -52,6 +53,8 @@ export function Icon({ name }: { name: keyof typeof paths }) {
 type Props = {
   tab: Tab;
   scope?: string;
+  remote?: RemoteGrid;
+  loading?: boolean;
   rows: Row[];
   data: Tables;
   errors: Map<string, Row>;
@@ -151,6 +154,8 @@ function BulkActions({
 export function CenterGrid({
   tab,
   scope,
+  remote,
+  loading,
   rows: source,
   data,
   errors,
@@ -179,7 +184,7 @@ export function CenterGrid({
     zones = active(data),
     carriers = suppliers(data);
   const serials = new Map(source.map((row, i) => [row.id, i + 1]));
-  const serial = (row: Row) => serials.get(row.id)!;
+  const serial = (row: Row) => remote?.result?.indices[row.id] ?? serials.get(row.id)!;
   const status = (r: Row) => (errors.has(r.id) ? '待修正' : (blocked.get(r.id) ?? '可用'));
   // Keep the active editor in place until blur, even when it changes a filtered field.
   const [editing, setEditing] = useState<{ id: string; values: Row } | null>(null);
@@ -195,12 +200,36 @@ export function CenterGrid({
   for (const key of [...Object.keys(labels), 'index', 'status', 'action']) {
     readers[key] = (r) => (editing?.id === r.id ? editing.values[key] : cellValue(r, key));
   }
-  const table = useHeaderFilters(source, readers, resetPage);
+  const meta = remote?.result;
+  const table = useHeaderFilters(
+    source,
+    readers,
+    resetPage,
+    remote && {
+      ...remote,
+      choices: {
+        ...meta?.choices,
+        get index() {
+          return Array.from({ length: meta?.count ?? 0 }, (_, i) => String(i + 1));
+        },
+      },
+    },
+  );
   const rows = table.rows;
-  const selected = selection.size ? rows.filter((r) => selection.has(r.id)) : [];
+  const selected = remote
+    ? remote.selection
+    : selection.size
+      ? rows.filter((r) => selection.has(r.id))
+      : [];
+  const rowCount = meta?.total ?? rows.length;
+  const selectedIds = remote ? new Set(selected.map((r) => r.id)) : selection;
+  function clear() {
+    if (remote) remote.select([]);
+    else select(new Set());
+  }
   const pageSize = 20;
-  const total = Math.max(1, Math.ceil(rows.length / pageSize)),
-    current = Math.min(page, total - 1);
+  const total = Math.max(1, Math.ceil(rowCount / pageSize)),
+    current = meta?.page ?? Math.min(page, total - 1);
   function field(r: Row, k: string, index: number) {
     const v = r[k] ?? '',
       set = (value: string) => change(r, k, value);
@@ -334,21 +363,31 @@ export function CenterGrid({
         <input
           type="checkbox"
           aria-label="全选筛选结果"
-          title={'全选筛选结果，共 ' + rows.length + ' 条'}
+          title={'全选筛选结果，共 ' + rowCount + ' 条'}
           disabled={!rows.length}
-          checked={!!rows.length && selected.length === rows.length}
+          checked={!!rows.length && selected.length === rowCount}
           ref={(el) => {
-            if (el) el.indeterminate = selected.length > 0 && selected.length < rows.length;
+            if (el) el.indeterminate = selected.length > 0 && selected.length < rowCount;
           }}
-          onChange={(e) => select(new Set(e.target.checked ? rows.map((r) => r.id) : []))}
+          onChange={(e) =>
+            !e.target.checked
+              ? clear()
+              : remote
+                ? void remote.selectAll()
+                : select(new Set(rows.map((r) => r.id)))
+          }
         />
       ),
       render: (_, r) => (
         <input
           type="checkbox"
           aria-label={'选择第' + serial(r) + '行'}
-          checked={selection.has(r.id)}
+          checked={selectedIds.has(r.id)}
           onChange={(e) => {
+            if (remote)
+              return remote.select(
+                e.target.checked ? [...selected, r] : selected.filter((item) => item.id !== r.id),
+              );
             const next = new Set(selection);
             if (e.target.checked) next.add(r.id);
             else next.delete(r.id);
@@ -364,7 +403,7 @@ export function CenterGrid({
           tab={tab}
           data={data}
           rows={selected}
-          clear={() => select(new Set())}
+          clear={clear}
           bulkEdit={bulkEdit}
           remove={remove}
         />
@@ -390,12 +429,13 @@ export function CenterGrid({
             className={'mc-table ' + tab}
             tableLayout="fixed"
             size="small"
+            loading={loading}
             pagination={false}
             rowClassName={(r) => (dirty?.has(r.id) ? 'changed' : '')}
-            dataSource={rows.slice(current * pageSize, (current + 1) * pageSize)}
+            dataSource={remote ? rows : rows.slice(current * pageSize, (current + 1) * pageSize)}
             locale={{
               emptyText:
-                data[tab].length || preview
+                remote || data[tab].length || preview
                   ? '没有符合条件的记录'
                   : '暂无记录，可新增一行或批量导入 Excel',
             }}
@@ -428,8 +468,8 @@ export function CenterGrid({
       </div>
       <div className="mc-pager">
         <span>
-          共 {rows.length} 条记录
-          {table.filtered && ' / 筛选前 ' + source.length + ' 条'}
+          共 {rowCount} 条记录
+          {table.filtered && ' / 筛选前 ' + (meta?.count ?? source.length) + ' 条'}
           {table.active && (
             <button type="button" className="plain tf-clear" onClick={table.reset}>
               清除列筛选和排序
@@ -441,9 +481,9 @@ export function CenterGrid({
           current={current + 1}
           pageSize={pageSize}
           hideOnSinglePage
-          total={rows.length}
+          total={rowCount}
           showSizeChanger={false}
-          onChange={(n) => setPage(n - 1)}
+          onChange={(n) => (remote?.setPage ?? setPage)(n - 1)}
         />
       </div>
     </>

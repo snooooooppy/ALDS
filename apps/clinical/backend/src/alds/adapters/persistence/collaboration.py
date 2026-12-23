@@ -316,6 +316,31 @@ class Journal:
             raise AppError("BATCH_NOT_FOUND", "批次不存在", 404)
         return str(rev)
 
+    def draft_index(self, owner: int, obj: str) -> list[Row]:
+        with self.database.session_factory() as db:
+            self._base(db, owner, obj)
+            return [
+                dict(row)
+                for row in db.execute(
+                    text("""SELECT base,revision,created,conflict,payload IS NOT NULL AS available
+              FROM private_draft WHERE owner=:owner AND object=:obj
+              ORDER BY conflict='',created DESC"""),
+                    {"owner": owner, "obj": obj},
+                ).mappings()
+            ]
+
+    def draft_payload(self, owner: int, obj: str, revision: int, conflict: str) -> Row:
+        with self.database.session_factory() as db:
+            self._base(db, owner, obj)
+            data = db.scalar(
+                text("""SELECT payload FROM private_draft WHERE owner=:owner
+              AND object=:obj AND revision=:revision AND conflict=:conflict"""),
+                dict(owner=owner, obj=obj, revision=revision, conflict=conflict),
+            )
+            if not data:
+                raise AppError("DRAFT_CHANGED", "草稿已变化，请刷新后核对", 409)
+            return dict(json.loads(data))
+
     def drafts(self, owner: int, obj: str) -> list[Row]:
         with self.database.session_factory() as db:
             self._base(db, owner, obj)

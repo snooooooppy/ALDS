@@ -49,6 +49,18 @@ def target(request: Request, kind: str) -> tuple[int, str]:
     return write.owner, write.batch
 
 
+@router.get("/drafts/master/index")
+def master_index(request: Request) -> list[dict[str, Any]]:
+    return list(request.app.state.journal.draft_index(*target(request, "master")))
+
+
+@router.get("/drafts/master/content")
+def master_content(request: Request, revision: int, conflict: str = "") -> dict[str, Any]:
+    return dict(
+        request.app.state.journal.draft_payload(*target(request, "master"), revision, conflict)
+    )
+
+
 @router.get("/drafts/{kind}")
 def drafts(request: Request, kind: Literal["orders", "master"]) -> list[dict[str, Any]]:
     owner, obj = target(request, kind)

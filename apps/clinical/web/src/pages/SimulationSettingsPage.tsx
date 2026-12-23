@@ -1,4 +1,4 @@
-import { enqueueCalculation, jobsKey } from '@/services/calculations';
+import { enqueueCalculation, jobsKey, waitForCalculation } from '@/services/calculations';
 import { usePrivateDraft } from '@/services/usePrivateDraft';
 import { account, selection } from '@/services/httpClient';
 import { adoptLegacyKey, storageKey } from '@alds/workbench/storage';
@@ -64,6 +64,13 @@ const useDraft = create<DraftState>(() => ({
 }));
 export function SimulationSettingsPage() {
   const client = useQueryClient();
+  const activeRun = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      activeRun.current?.abort();
+    },
+    [],
+  );
   const [phase, setPhase] = useState('');
   const store = useWorkbenchStore(),
     navigate = useNavigate(),
@@ -211,12 +218,16 @@ export function SimulationSettingsPage() {
     return projection.lines;
   };
   const save = async (run: boolean, openSizes = false, checkLines = lines) => {
+    if (activeRun.current) return;
     const problem = firstError(rows);
     if (problem) {
       setError(problem.message);
       jump(problem.index, problem.key);
       return;
     }
+    const controller = new AbortController();
+    activeRun.current = controller;
+    const { signal } = controller;
     setAction(run ? 'simulate' : 'save');
     setError('');
     try {
@@ -241,6 +252,7 @@ export function SimulationSettingsPage() {
       }
       setPhase('正在校验订单…');
       const issues = await review.checkNow(checkLines);
+      if (signal.aborted) return;
       if (
         issues.length &&
         !window.confirm(
@@ -252,10 +264,25 @@ export function SimulationSettingsPage() {
         return;
       }
       if (account.id && !data.sample_mode) {
-        const job = await enqueueCalculation({ default_origin_city: store.origin, suppliers });
-        sessionStorage.setItem('alds:clinical:watch.' + account.id + '.' + job.id, '1');
+        if (signal.aborted) return;
+        setPhase('正在提交测算…');
+        const submitted = await enqueueCalculation({
+          default_origin_city: store.origin,
+          suppliers,
+        });
         void client.invalidateQueries({ queryKey: jobsKey });
-        showToast('已提交测算 · ' + job.id.slice(0, 8) + '，可在顶部查看进度', 'success');
+        const job = await waitForCalculation(submitted, ticketCount, setPhase, signal);
+        if (!job || signal.aborted) return;
+        void client.invalidateQueries({ queryKey: jobsKey });
+        if (job.status !== 'succeeded')
+          throw new Error(
+            job.message ||
+              (job.status === 'cancelled' ? '测算已取消' : '测算未完成，请查看历史记录'),
+          );
+        if (job.batch !== selection.batch)
+          throw new Error('输入已更新，请在历史记录中查看本次结果');
+        store.setSimulation(job.id, suppliers, store.origin);
+        await navigate('/simulation-results');
         return;
       }
       setPhase('正在装箱与比价 · ' + ticketCount + ' 票');
@@ -264,12 +291,14 @@ export function SimulationSettingsPage() {
         default_origin_city: store.origin,
         suppliers,
       }).finally(() => window.clearTimeout(notice));
+      if (signal.aborted) return;
       client.setQueryData(['new-simulation', result.simulation_id], result);
       store.setSimulation(result.simulation_id, suppliers, store.origin);
-      navigate('/simulation-results');
+      await navigate('/simulation-results');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      activeRun.current = null;
       setAction((current) => (current === 'refresh' ? current : undefined));
       setPhase('');
     }

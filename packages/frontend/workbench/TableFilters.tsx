@@ -25,15 +25,22 @@ export function useHeaderFilters<T>(
   source: T[],
   columns: Record<string, ColumnReader<T>>,
   onChange?: (reason: 'sort' | 'filter' | 'reset') => void,
+  remote?: {
+    criteria: { filters: Filters; sort: Sort | null };
+    choices: Filters;
+    change: (next: { filters: Filters; sort: Sort | null }, sort?: boolean) => void;
+  },
 ) {
-  const [sort, setSort] = useState<Sort | null>(null);
-  const [filters, setFilters] = useState<Filters>({});
+  const [localSort, setSort] = useState<Sort | null>(null);
+  const [localFilters, setFilters] = useState<Filters>({});
+  const { sort, filters } = remote?.criteria ?? { sort: localSort, filters: localFilters };
   const { rows, filtered, sorted } = useMemo(() => {
     const tests = Object.entries(filters)
       .filter(([key]) => !!columns[key])
       .map(([key, choices]) => ({ column: columns[key], allowed: new Set(choices) }));
     const filtered = tests.length > 0;
     const sorted = !!(sort && columns[sort.key]);
+    if (remote) return { rows: source, filtered, sorted };
     let rows = filtered
       ? source.filter((row) =>
           tests.every(({ column, allowed }) => values(column, row).some((v) => allowed.has(v))),
@@ -50,7 +57,7 @@ export function useHeaderFilters<T>(
     }
 
     return { rows, filtered, sorted };
-  }, [source, columns, filters, sort]);
+  }, [source, columns, filters, sort, remote]);
 
   function clearFilters() {
     setFilters({});
@@ -61,6 +68,7 @@ export function useHeaderFilters<T>(
     onChange?.('sort');
   }
   function reset() {
+    if (remote) return remote.change({ sort: null, filters: {} });
     setFilters({});
     setSort(null);
     onChange?.('reset');
@@ -78,22 +86,37 @@ export function useHeaderFilters<T>(
         selected={filters[key] ?? []}
         choices={() => {
           const choices = new Set(filters[key]);
-          for (const row of source) for (const value of values(column, row)) choices.add(value);
+          if (remote) for (const v of remote.choices[key] ?? []) choices.add(v);
+          else
+            for (const row of source) for (const value of values(column, row)) choices.add(value);
           return [...choices].sort(compare);
         }}
         onSort={() => {
+          if (remote)
+            return remote.change(
+              {
+                filters,
+                sort:
+                  direction === 'descend'
+                    ? null
+                    : { key, direction: direction ? 'descend' : 'ascend' },
+              },
+              true,
+            );
           setSort(
             direction === 'descend' ? null : { key, direction: direction ? 'descend' : 'ascend' },
           );
           onChange?.('sort');
         }}
         onFilter={(selected) => {
-          setFilters((current) => {
+          const apply = (current: Filters) => {
             const next = { ...current };
             if (selected.length) next[key] = selected;
             else delete next[key];
             return next;
-          });
+          };
+          if (remote) return remote.change({ filters: apply(filters), sort });
+          setFilters(apply);
           onChange?.('filter');
         }}
       />

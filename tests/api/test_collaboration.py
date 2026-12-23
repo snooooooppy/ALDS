@@ -252,3 +252,53 @@ def test_import_racing_settings_and_private_master_drafts(tmp_path: Path) -> Non
         assert {row["actor"] for row in logs if row["snapshot"] == latest} == {
             "alice" if results[0] == 200 else "bob"
         }
+
+
+def test_paged_quotes_and_lazy_drafts(tmp_path: Path) -> None:
+    app = create_app(_settings(tmp_path))
+    with TestClient(app, base_url=BASE) as a, TestClient(app, base_url=BASE) as b:
+        for client, name in [(a, "a"), (b, "b")]:
+            app.state.accounts.manage("create", name, PASSWORD, maintain=True)
+            login(client, name)
+        url = API + "/master"
+        a.headers["X-ALDS-Page"] = "1"
+        summary = a.get(url).raise_for_status()
+        base = summary.json()
+        assert base["data"]["quotes"] == [] and base["quote_count"] == 24397
+        page = url + "/page"
+        query = {"revision": base["revision"]}
+        first = a.post(page, json=query).raise_for_status()
+        print("summary, first page bytes", len(summary.content), len(first.content))
+        assert len(summary.content) < 150000 and len(first.content) < 100000
+        second = a.post(page, json=dict(query, page=1)).raise_for_status().json()
+        assert len(first.json()["rows"]) == len(second["rows"]) == 20
+        assert second["rows"][0]["id"] == "quotes20"
+        row = second["rows"][0]
+        filtered = a.post(
+            page, json=dict(query, search=row["dest_city"], supplier=row["supplier_id"])
+        ).json()
+        assert all(r["supplier_id"] == row["supplier_id"] for r in filtered["rows"])
+        patch = {
+            "edits": {"quotes20": None, "quotes0": dict(first.json()["rows"][0], unit_price="10")}
+        }
+        payload = {"quote_changes": patch}
+        draft = API + "/drafts/master"
+        a.put(
+            draft, json=dict(base=base["revision"], revision=0, payload=payload)
+        ).raise_for_status()
+        index = a.get(draft + "/index").json()
+        assert len(index) == 1 and index[0]["available"] and "payload" not in index[0]
+        assert b.get(draft + "/content?revision=1").status_code == 409
+        assert a.get(draft + "/content?revision=1").json() == payload
+        data = base["data"]
+        del data["quotes"]
+        saved = (
+            a.put(url, json=dict(query, data=data, quote_changes=patch)).raise_for_status().json()
+        )
+        assert saved["quote_count"] == 24396
+        assert a.post(page, json=query).status_code == 409
+        assert a.put(url, json=dict(query, data=data, quote_changes=patch)).status_code == 409
+        assert (
+            a.post(page, json={"revision": saved["revision"]}).json()["rows"][0]["unit_price"]
+            == "10"
+        )

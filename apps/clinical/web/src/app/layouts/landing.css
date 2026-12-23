@@ -583,3 +583,54 @@
     display: none;
   }
 }
+
+.calculation-history {
+  max-width: 1120px;
+  margin: 24px auto;
+  padding: 24px;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  line-height: 2;
+}
+.calculation-history h1 {
+  font-size: 21px;
+  margin: 0 0 12px;
+}
+.history-record {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 14px 0;
+  border-top: 1px solid #e2e8f0;
+  margin-top: 8px;
+}
+.history-record strong {
+  min-width: 190px;
+}
+.history-record > div:first-of-type {
+  margin-right: auto;
+}
+
+@media (max-width: 1150px) {
+  .dispatch-bar:has(nav a[href$='/history']) {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .dispatch-bar nav:has(a[href$='/history']) {
+    order: 3;
+    width: 100%;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 540px) {
+  .dispatch-bar nav:has(a[href$='/history']) a span {
+    display: none;
+  }
+  .calculation-history {
+    padding: 14px;
+    margin: 0 auto;
+  }
+}

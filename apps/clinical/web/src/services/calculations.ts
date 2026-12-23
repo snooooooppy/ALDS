@@ -32,3 +32,40 @@ export async function enqueueCalculation(parameters: {
     throw error;
   }
 }
+
+// Leaving the page stops observation only. The owner can still open the job from history.
+export async function waitForCalculation(
+  job: Job,
+  ticketCount: number,
+  setPhase: (value: string) => void,
+  signal: AbortSignal,
+) {
+  let attempts = 0;
+  while (!signal.aborted && ['queued', 'running', 'cancelling'].includes(job.status)) {
+    setPhase(
+      job.status === 'queued'
+        ? '排队中 · 第 ' + (job.position ?? 1) + ' 位'
+        : job.status === 'running'
+          ? '正在装箱与比价 · ' + ticketCount + ' 票'
+          : '正在取消测算…',
+    );
+    await new Promise((resolve) => window.setTimeout(resolve, 1200));
+    if (signal.aborted) return;
+    try {
+      job = await request<Job>(jobsUrl + '/' + job.id, { signal });
+      attempts = 0;
+    } catch (error) {
+      if (signal.aborted) return;
+      if (++attempts < 3) {
+        setPhase('正在重新连接…');
+        continue;
+      }
+      throw new Error(
+        '暂时无法确认测算状态，请在历史记录中查看，避免重复提交。' +
+          (error instanceof Error ? error.message : ''),
+      );
+    }
+  }
+
+  return signal.aborted ? undefined : job;
+}

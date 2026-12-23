@@ -1,4 +1,3 @@
-import { CalculationMenu } from './CalculationMenu';
 import { account, request, API_PREFIX, sessionChanged } from '@/services/httpClient';
 import { WorkbenchFrame } from '@alds/workbench/layout';
 import './landing.css';
@@ -68,7 +67,10 @@ export function WorkbenchLayout() {
           </div>
         </NavLink>
       }
-      navigation={steps.map((step) => (
+      navigation={[
+        ...steps,
+        ...(account.id && !sample ? [{ index: 4, to: '/history', label: '历史记录' }] : []),
+      ].map((step) => (
         <NavLink key={step.to} to={step.to}>
           <span>{step.index}. </span>
           {step.label}
@@ -89,7 +91,6 @@ export function WorkbenchLayout() {
       }
       actions={
         <>
-          {account.id && !sample && <CalculationMenu />}
           <ReleaseNotes />
           <details
             className="operator"

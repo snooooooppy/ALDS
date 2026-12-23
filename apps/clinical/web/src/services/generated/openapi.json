@@ -309,6 +309,16 @@
             ],
             "title": "Imported Keys"
           },
+          "quote_changes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuoteChanges"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "revision": {
             "title": "Revision",
             "type": "string"
@@ -3199,6 +3209,130 @@
         "title": "ProductRule",
         "type": "object"
       },
+      "QuoteChanges": {
+        "properties": {
+          "added": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "edits": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Edits",
+            "type": "object"
+          }
+        },
+        "title": "QuoteChanges",
+        "type": "object"
+      },
+      "QuotePage": {
+        "properties": {
+          "all_selected": {
+            "default": false,
+            "title": "All Selected",
+            "type": "boolean"
+          },
+          "changes": {
+            "$ref": "#/components/schemas/QuoteChanges"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "filters": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Filters",
+            "type": "object"
+          },
+          "geo": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geo"
+          },
+          "page": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Page",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "search": {
+            "default": "",
+            "title": "Search",
+            "type": "string"
+          },
+          "sort": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Sort"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "default": "",
+            "title": "State",
+            "type": "string"
+          },
+          "supplier": {
+            "default": "",
+            "title": "Supplier",
+            "type": "string"
+          },
+          "zone": {
+            "default": "",
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "QuotePage",
+        "type": "object"
+      },
       "Reservation": {
         "additionalProperties": false,
         "properties": {
@@ -3956,6 +4090,28 @@
           "cost_summary"
         ],
         "title": "SimulationResponse",
+        "type": "object"
+      },
+      "Sort": {
+        "properties": {
+          "direction": {
+            "enum": [
+              "ascend",
+              "descend"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "direction"
+        ],
+        "title": "Sort",
         "type": "object"
       },
       "StatusKind": {
@@ -5061,6 +5217,86 @@
         ]
       }
     },
+    "/api/v1/drafts/master/content": {
+      "get": {
+        "operationId": "master_content_api_v1_drafts_master_content_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "title": "Revision",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "conflict",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Conflict",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Master Content Api V1 Drafts Master Content Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Master Content",
+        "tags": [
+          "batches"
+        ]
+      }
+    },
+    "/api/v1/drafts/master/index": {
+      "get": {
+        "operationId": "master_index_api_v1_drafts_master_index_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Master Index Api V1 Drafts Master Index Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Master Index",
+        "tags": [
+          "batches"
+        ]
+      }
+    },
     "/api/v1/drafts/{kind}": {
       "get": {
         "operationId": "drafts_api_v1_drafts__kind__get",
@@ -5526,6 +5762,49 @@
           }
         },
         "summary": "Master Logs",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/api/v1/master/page": {
+      "post": {
+        "operationId": "quote_page_api_v1_master_page_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuotePage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Quote Page Api V1 Master Page Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Quote Page",
         "tags": [
           "datasets"
         ]

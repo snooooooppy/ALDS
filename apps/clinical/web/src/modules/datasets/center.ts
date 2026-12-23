@@ -18,6 +18,8 @@ export type Snapshot = {
   workspace: string;
   sample: boolean;
   data: Tables;
+  quote_count?: number;
+  quote_refs?: [string, string, string, number][];
 };
 export const kinds = Object.keys(tabs) as Tab[];
 export const columns: Record<Tab, Row> = {
@@ -86,16 +88,32 @@ export async function snapshot(
   data?: Tables,
   settings?: CalculationSettings,
   imported = new WeakSet<Row>(),
+  changes?: QuoteChanges,
 ) {
+  const tables = data && serialize(data, imported);
+  const changedTables =
+    base && data && tables
+      ? Object.fromEntries(
+          kinds
+            .filter((k) => k !== 'quotes' && data[k] !== base.data[k])
+            .map((k) => [k, tables.data[k]]),
+        )
+      : undefined;
   const result = await request<Snapshot>(
     url,
     base
       ? {
           method: 'PUT',
-          headers: { 'X-ALDS-Workspace': base.workspace },
-          body: { revision: base.revision, settings, ...(data && serialize(data, imported)) },
+          timeoutMs: 120000,
+          headers: { 'X-ALDS-Workspace': base.workspace, 'X-ALDS-Page': '1' },
+          body: {
+            revision: base.revision,
+            settings,
+            ...tables,
+            ...(changes && tables ? { quote_changes: changes, data: changedTables } : {}),
+          },
         }
-      : {},
+      : { headers: { 'X-ALDS-Page': '1' } },
   );
   for (const k of kinds) result.data[k].forEach((r, i) => (r.id = k + i));
   return result;
@@ -193,17 +211,37 @@ export function pending(tab: Tab, rows: Row[], data: Tables) {
   return blocked;
 }
 
-export function referenceWarning(tab: Tab, rows: Row[], data: Tables) {
+export function referenceWarning(
+  tab: Tab,
+  rows: Row[],
+  data: Tables,
+  refs?: Snapshot['quote_refs'],
+  known: Row[] = [],
+) {
+  // Only touched rows are present in a paged draft. Subtract their original
+  // references from the published totals before counting draft replacements.
+  function quoteCount(matches: (r: Row) => boolean) {
+    const changed = data.quotes.filter(matches).length;
+    if (!refs) return changed;
+    return (
+      changed -
+      known.filter(matches).length +
+      refs.reduce(
+        (sum, [supplier_id, box_id, temperature, n]) =>
+          sum + (matches({ supplier_id, box_id, temperature }) ? n : 0),
+        0,
+      )
+    );
+  }
   if (tab === 'geo') {
     const ids = new Set(rows.map((r) => identity('geo', r)));
-    const count = data.quotes.filter((q) => ids.has(identity('geo', q))).length;
+    const count = quoteCount((q) => ids.has(identity('geo', q)));
     if (count) return '所选箱型正被供应商报价引用，共 ' + count + ' 条。请先调整相关报价。';
   }
   if (tab === 'zones') {
     const zones = new Set(rows.map((r) => r.temperature?.trim()).filter(Boolean));
-    const count = [...data.geo, ...data.quotes, ...data.pv].filter((a) =>
-      zones.has(a.temperature?.trim()),
-    ).length;
+    const matches = (a: Row) => zones.has(a.temperature?.trim());
+    const count = [...data.geo, ...data.pv].filter(matches).length + quoteCount(matches);
     if (count) return '所选温区被 ' + count + ' 条箱型、报价或物料记录引用，请先解除引用。';
   }
   return '';
@@ -277,4 +315,13 @@ export function issues(
     if (Object.keys(e).length) errors.set(r.id, e);
   }
   return errors;
+}
+
+export type QuoteChanges = { edits: Record<string, Row | null>; added: Row[] };
+export function quoteChanges(original: Row[], current: Row[], dirty: Set<string>): QuoteChanges {
+  const rows = new Map(current.map((r) => [r.id, r]));
+  const edits: QuoteChanges['edits'] = {};
+  for (const r of original)
+    if (!rows.has(r.id) || dirty.has(r.id)) edits[r.id] = rows.get(r.id) ?? null;
+  return { edits, added: current.filter((r) => !r.id.startsWith('quotes')) };
 }

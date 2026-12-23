@@ -79,6 +79,13 @@ describe('主数据的业务键和待维护状态', () => {
     expect(suppliers({ ...data, geo })).toEqual(expect.arrayContaining(['甲', '乙']));
     expect(referenceWarning('geo', [otherSupplier, otherZone], data)).toBe('');
     expect(referenceWarning('geo', [box], data)).toContain('共 1 条');
+    const unseen = { ...data, quotes: [] };
+    const refs: [string, string, string, number][] = [
+      [box.supplier_id, box.box_id, box.temperature, 1],
+    ];
+    expect(referenceWarning('geo', [box], unseen, refs)).toContain('共 1 条');
+    expect(referenceWarning('geo', [box], unseen, refs, [quote])).toBe('');
+    expect(referenceWarning('zones', [data.zones[0]], unseen, refs)).toContain('3 条');
     expect(referenceWarning('zones', [data.zones[0]], data)).toContain('3 条');
     expect(volume(box, 'geo')).toBe('12');
     const duplicates = issues('geo', [box, { ...box, id: 'd', inner_l_mm: '210' }], data);
