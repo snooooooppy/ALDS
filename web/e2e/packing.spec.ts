@@ -788,11 +788,9 @@ test('shows merged groups, switches whole offers and reprices box selections', a
   const first = page.locator('#order-block-0');
   await expect(page.locator('.result-table > thead th')).toHaveCount(8);
   await expect(page.locator('.cost-strip > div')).toHaveCount(3);
-  await page.getByRole('button', { name: '列表视图' }).click();
   await page.getByRole('button', { name: '展开全部' }).click();
   await expect(page.locator('#order-block-1 .box-detail')).toBeVisible();
   await page.getByRole('button', { name: '收起全部' }).click();
-  await page.getByRole('button', { name: '完成', exact: true }).click();
   await expect(first.locator('.box-detail')).toHaveCount(0);
   const search = page.getByLabel('搜索测算结果');
   await search.fill('P122');
@@ -887,10 +885,12 @@ test('filters by packing details without changing shipment scope', async ({ page
   await expect(current).toHaveText(amount);
   await page.getByRole('button', { name: '清空筛选' }).click();
   await expect(count).toHaveText('显示 50 / 50 票');
-  await page.getByRole('button', { name: '列表视图' }).click();
-  await page.getByRole('button', { name: '异常优先' }).click();
-  await page.getByRole('button', { name: '原订单顺序' }).click();
-  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const priority = page.getByRole('button', { name: '异常优先' });
+  await priority.click();
+  await expect(priority).toHaveAttribute('aria-pressed', 'true');
+  await priority.click();
+  await expect(priority).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByLabel(/^发运 P101/)).toBeChecked();
   await expect(current).toHaveText(amount);
 });

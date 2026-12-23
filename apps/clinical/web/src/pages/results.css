@@ -48,32 +48,6 @@
   padding-inline: 12px 30px;
   cursor: pointer;
 }
-.status-switch {
-  display: inline-flex;
-  background: #f1f5fa;
-  border: 1px solid #e6edf5;
-  padding: 2px;
-  border-radius: 9px;
-}
-.status-switch button {
-  white-space: nowrap;
-  border: 0;
-  border-radius: 6px;
-  padding: 0 13px;
-  height: 28px;
-  background: none;
-  color: #455e79;
-  font-weight: 500;
-}
-.status-switch button:hover {
-  color: var(--brand);
-}
-.status-switch button[aria-pressed='true'] {
-  color: var(--brand);
-  background: #fff;
-  box-shadow: 0 1px 4px #21476d21;
-  font-weight: 600;
-}
 .packing-chip {
   padding: 0 11px;
   height: 32px;
@@ -314,7 +288,8 @@
   z-index: 1;
 }
 .order-row > td:first-child {
-  padding-right: 32px;
+  padding-inline: 8px 6px;
+  text-align: left;
 }
 .result-table > thead th:last-child,
 .result-table .order-tools {
@@ -355,20 +330,18 @@
   display: flex;
   align-items: center;
 }
+.result-table > thead tr th:first-child,
+.result-table > colgroup > col:first-child {
+  min-width: 94px;
+}
 .ship-header {
-  min-height: 49px;
-  padding-right: 26px;
-  justify-content: center;
+  gap: 2px;
+  padding-inline: 2px;
 }
 .ship-header .tf-column {
-  position: absolute;
-  right: 8px;
-  width: 24px;
-  flex-direction: column;
+  width: auto;
 }
-.ship-header .tf-column > button:is(.tf-sort, .tf-filter) {
-  min-height: 24px;
-  width: 100%;
+.ship-header .tf-column > button.tf-sort {
   justify-content: center;
 }
 .ship-header .tf-sort > span:empty {
@@ -868,15 +841,13 @@
   gap: 7px;
   flex: 1;
 }
-.tool-panel .status-switch button,
 .tool-limit input {
   flex: 1;
 }
 .tool-limit input {
   min-width: 0;
 }
-.tool-panel .more-filters select,
-.tool-panel .workflow-button {
+.tool-panel .more-filters select {
   width: 100%;
   height: 34px;
   justify-content: center;
@@ -912,58 +883,163 @@
   outline: 2px solid #0075bc;
   outline-offset: 1px;
 }
-.packing-filters .result-options[data-active='true'] {
-  color: #006aa6;
-  background: #edf7ff;
+
+.result-toolbar,
+.result-query,
+.result-views {
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
-.packing-filters .sheet-title .workflow-search {
-  width: clamp(140px, 13vw, 215px);
+.result-toolbar {
+  gap: 12px;
+  font-size: 13px;
+}
+.result-query {
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  background: white;
+}
+.result-query:focus-within {
+  border-color: #358abf;
+}
+.packing-filters .result-query .workflow-search {
+  width: clamp(148px, 14vw, 232px);
+}
+.packing-filters .result-query .compact-search {
+  height: 32px;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  font-size: 13px;
+}
+.result-query .compact-search::placeholder {
+  color: #63758b;
+}
+.result-query::before {
+  content: '';
+  order: 1;
+  width: 1px;
+  height: 16px;
+  background: #cfdeeb;
+}
+.result-command {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #304d69;
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+}
+.result-command .anticon {
+  font-size: 15px;
+}
+.result-query .result-options {
+  order: 2;
+}
+.result-command:hover:not(:disabled),
+.result-command[aria-pressed='true'],
+.result-command[aria-expanded='true'],
+.result-command[data-active='true'] {
+  color: #005e96;
+  background: #eaf5fd;
+}
+.result-command:disabled {
+  cursor: default;
+  color: #73849b;
+}
+.result-command:focus-visible,
+.packing-filters .result-query .compact-search:focus-visible {
+  outline: 2px solid #126ca4;
+  outline-offset: -2px;
+}
+.result-command:active:not(:disabled) {
+  background: #d4ebfc;
+}
+.result-views {
+  gap: 2px;
+}
+.result-views .expand-all {
+  margin-left: 6px;
+  position: relative;
+}
+.result-views .expand-all:before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  height: 16px;
+  width: 1px;
+  background: #cfdeeb;
 }
 .packing-filters .sheet-title .workflow-button {
   white-space: nowrap;
 }
 @media (max-width: 1250px) {
-  .packing-filters .sheet-title[data-editing='true'] :is(h2, .manual-legend) {
+  .packing-filters .sheet-title output span,
+  .packing-filters .sheet-title[data-editing='true'] .manual-legend {
     display: none;
   }
-  .packing-filters .sheet-title output span {
-    display: none;
+  .result-command {
+    padding-inline: 7px;
+  }
+  .result-toolbar {
+    gap: 6px;
   }
 }
-@media (max-width: 960px) {
-  .packing-filters .sheet-title .workflow-search {
+@media (max-width: 1100px) {
+  .packing-filters .sheet-title[data-editing='true'] .result-toolbar {
+    order: 2;
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+@media (max-width: 900px) {
+  .result-toolbar {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .result-query,
+  .packing-filters .result-query .workflow-search {
     flex: 1;
-    min-width: 100px;
   }
-  .packing-filters .sheet-title[data-editing='true'] output {
-    display: none;
+  .result-query {
+    min-width: min(240px, 100%);
   }
-  .packing-filters .sheet-title .workflow-button {
-    padding-inline: 8px;
+  .result-views {
+    flex-wrap: wrap;
   }
 }
 @media (max-width: 560px) {
-  /* Keep the shipment column pinned and let the actions scroll with the row. */
   .result-table > thead th:last-child,
   .result-table .order-tools {
     right: auto;
   }
-}
-@media (max-width: 740px) {
-  .packing-filters .sheet-title .manual-legend,
-  .packing-filters .sheet-title .workflow-button .anticon {
+  .packing-filters .sheet-title {
+    gap: 6px;
+  }
+  .packing-filters .sheet-title .manual-legend {
     display: none;
   }
-  .packing-filters .sheet-title .ticket-actions {
-    order: -1;
+  .result-views {
     width: 100%;
+    justify-content: space-between;
   }
-  .packing-filters .sheet-title output {
-    flex: 1;
-    min-width: 45%;
+  .result-views .expand-all:before {
+    display: none;
   }
-  .packing-filters .sheet-title .workflow-button {
-    font-size: 12px;
+  .result-views .expand-all {
+    margin-left: 0;
+  }
+  .result-command {
     padding-inline: 5px;
   }
 }

@@ -38,3 +38,21 @@ it('离开页面后忽略已经在途的成功响应，不取消服务器任务'
   expect(await result).toBeUndefined();
   expect(request).toHaveBeenCalledTimes(1);
 });
+
+it('引擎重试回到排队时暂停装箱阶段，重新运行后恢复', async () => {
+  vi.useFakeTimers();
+  const status = vi.fn(),
+    phase = vi.fn();
+  const running = { ...queued, status: 'running' };
+  vi.mocked(request)
+    .mockResolvedValueOnce(queued)
+    .mockResolvedValueOnce(running)
+    .mockResolvedValueOnce({ ...queued, status: 'succeeded' });
+  const result = waitForCalculation(running, 5, phase, new AbortController().signal, status);
+  await vi.advanceTimersByTimeAsync(1200);
+  expect(status).toHaveBeenLastCalledWith('queued');
+  expect(phase).toHaveBeenLastCalledWith('排队中 · 第 2 位');
+  await vi.advanceTimersByTimeAsync(2400);
+  expect(status.mock.calls.flat()).toEqual(['running', 'queued', 'running']);
+  expect((await result)?.status).toBe('succeeded');
+});

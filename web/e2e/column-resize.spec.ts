@@ -48,8 +48,10 @@ test('订单固定表头与数据同步调整，结果表与展开明细独立�
   await expect
     .poll(async () => Math.abs((await body.boundingBox())!.x - (await header.boundingBox())!.x))
     .toBeLessThan(2);
+  const reviewHeight = await header.evaluate((cell) => cell.offsetHeight);
   await runSample(page);
   const outer = page.locator('.result-table > thead th').nth(1);
+  expect(await outer.evaluate((cell) => cell.offsetHeight)).toBe(reviewHeight);
   await drag(outer, 62);
   const adjusted = await width(outer);
   await page

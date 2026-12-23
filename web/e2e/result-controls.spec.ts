@@ -509,9 +509,18 @@ test('测算时显示阶段，最高单箱装载率排序在修改保存后保�
   );
   await expect(dialog.getByRole('status')).toContainText('正在计算装箱方案');
   await expect(dialog.locator('dd').first()).toHaveText('50 票');
+  const log = dialog.getByRole('region', { name: '装箱演算示意' });
+  await expect(log.getByRole('listitem')).toHaveCount(4);
+  await log.getByRole('button', { name: '暂停轮播' }).click();
+  const frozen = await log.locator('ol').innerText();
   await expect(dialog.locator('time')).toHaveText(/已用 [3-9] 秒/);
+  expect(await log.locator('ol').innerText()).toBe(frozen);
+  await log.getByRole('button', { name: '继续轮播' }).click();
+  await expect.poll(() => log.locator('ol').innerText()).not.toBe(frozen);
+  await expect(log.getByRole('listitem').last()).toContainText(/P1\d\d/);
   await expect(dialog.getByRole('status')).toContainText('正在计算装箱方案');
-  await expect(dialog.locator('.packing-parcel')).toHaveCount(8);
+  await expect(dialog.getByRole('heading', { name: '智能装箱计算中' })).toBeVisible();
+  await expect(dialog.locator('.packing-parcel')).toHaveCount(7);
   await expect(dialog.locator('.packing-parcel').first()).toHaveCSS(
     'animation-name',
     'parcel-place',
@@ -521,7 +530,7 @@ test('测算时显示阶段，最高单箱装载率排序在修改保存后保�
     // Every item must stay in its slot after landing, until the stack resets.
     const animations = svg.getAnimations({ subtree: true });
     for (const animation of animations) animation.pause();
-    return [3400, 3900].map((time) => {
+    return [2250, 2600].map((time) => {
       for (const animation of animations) animation.currentTime = time;
       return Array.from(svg.querySelectorAll('.packing-parcel'), (node) => {
         const style = getComputedStyle(node);
@@ -559,4 +568,68 @@ test('测算时显示阶段，最高单箱装载率排序在修改保存后保�
   await expect(first).toContainText('P101');
   await page.getByRole('button', { name: '刷新排序' }).click();
   await expect(first).toContainText('P102');
+});
+
+test('重算旧响应不覆盖新搜索，撤销本票保留另存的发运勾选版本', async ({ page }) => {
+  await page.route('**/api/v1/simulations', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), plan_number: 'TEST-001', selection_version: 1 },
+    });
+  });
+  const versions: number[] = [];
+  await page.route('**/selection', async (route) => {
+    versions.push(route.request().postDataJSON().version);
+    await route.fulfill({ json: { version: versions.length + 1 } });
+  });
+  const first = await sampleResults(page);
+  const search = page.getByLabel('搜索测算结果');
+  await page.getByRole('button', { name: '异常优先' }).click();
+  await search.fill('P101');
+  await first.getByRole('button', { name: /展开明细/ }).click();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/preview?persist=false', async (route) => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  await first.getByLabel('推荐箱型', { exact: true }).selectOption('BX56');
+  await search.fill('P102');
+  await expect(first).toContainText('P102');
+  release();
+  const undo = page.getByRole('button', { name: '撤销本票修改' });
+  await expect(undo).toBeEnabled();
+  await expect(first).toContainText('P102');
+  const check = page.getByLabel('全选当前筛选结果');
+  const save = page.getByRole('button', { name: '保存勾选' });
+  await check.uncheck();
+  await save.click();
+  await expect(save).toHaveCount(0);
+  await undo.click();
+  await expect(check).not.toBeChecked();
+  await check.check();
+  await save.click();
+  await expect(save).toHaveCount(0);
+  expect(versions).toEqual([1, 2]);
+});
+
+test('订单筛选支持连续键盘操作，缩窄发运列仍保留控件空间', async ({ page }) => {
+  await sampleResults(page);
+  const trigger = page.getByRole('button', { name: '订单筛选' });
+  await trigger.press('Enter');
+  await expect(page.getByLabel('筛选测算结果')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel('一票多药')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await trigger.press('Enter');
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await expect(trigger).toBeFocused();
+  const cell = page.locator('.result-table > thead th').first();
+  for (let i = 0; i < 5; i++) await cell.getByRole('separator').press('ArrowLeft');
+  expect((await cell.boundingBox())!.width).toBeGreaterThanOrEqual(94);
 });
