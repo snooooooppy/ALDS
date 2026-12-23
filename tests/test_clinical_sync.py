@@ -45,7 +45,7 @@ def pair(tmp_path: Path) -> tuple[Path, Path]:
     (dev / "scripts").mkdir()
     shutil.copy(Path(__file__).parents[1] / "scripts/clinical_sync.py", dev / "scripts")
     base = commit(dev, {ENTRY: "dev", ".gitignore": "__pycache__/\n"})
-    git(dev, "worktree", "add", "-qb", "refactor-commercial", str(uat))
+    git(dev, "worktree", "add", "-qb", "codex/clinical-multi-user", str(uat))
     version = commit(uat, {"infrastructure/integration/uat.py": "uat"})
     runner = (
         "from scripts import clinical_sync as c\n"
@@ -81,6 +81,23 @@ def test_entry_change_is_checked_and_syncable(pair: tuple[Path, Path]) -> None:
     run(dev, "check")
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "apps/portal/src/PortalSession.tsx",
+        "scripts/build_initial_data.py",
+        "docs/master-data/geo.csv",
+        "docs/template/预约单模版.xlsx",
+    ],
+)
+def test_shared_portal_and_inputs(pair: tuple[Path, Path], path: str) -> None:
+    dev, uat = pair
+    sha = commit(uat, {path: "shared"})
+    assert path in run(dev, "check", code=1)
+    run(dev, "sync", sha, "--apply")
+    run(dev, "check")
+
+
 def test_history_anchor_cannot_hide_drift(pair: tuple[Path, Path]) -> None:
     dev, uat = pair
     sha = commit(uat, {ENTRY: "different"})
@@ -92,7 +109,12 @@ def test_history_anchor_cannot_hide_drift(pair: tuple[Path, Path]) -> None:
 
 
 @pytest.mark.parametrize(
-    "path", ["tests/integration/local.py", "web/e2e/integration/portal.spec.ts"]
+    "path",
+    [
+        "tests/integration/local.py",
+        "web/e2e/integration/portal.spec.ts",
+        "apps/portal/src/useCommercialReady.ts",
+    ],
 )
 def test_integration_is_branch_specific(pair: tuple[Path, Path], path: str) -> None:
     dev, uat = pair
