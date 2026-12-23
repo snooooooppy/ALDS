@@ -67,10 +67,7 @@ export function WorkbenchLayout() {
           </div>
         </NavLink>
       }
-      navigation={[
-        ...steps,
-        ...(account.id && !sample ? [{ index: 4, to: '/history', label: '历史记录' }] : []),
-      ].map((step) => (
+      navigation={steps.map((step) => (
         <NavLink key={step.to} to={step.to}>
           <span>{step.index}. </span>
           {step.label}
@@ -107,6 +104,16 @@ export function WorkbenchLayout() {
               {account.name || import.meta.env.VITE_OPERATOR || '测试001'}
             </summary>
             <div className="operator-menu">
+              {account.id && !sample && (
+                <NavLink
+                  to="/history"
+                  onClick={() => {
+                    if (operator.current) operator.current.open = false;
+                  }}
+                >
+                  历史记录
+                </NavLink>
+              )}
               {(account.maintain || sample) && (
                 <NavLink
                   to="/master-data"

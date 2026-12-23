@@ -613,22 +613,7 @@
   margin-right: auto;
 }
 
-@media (max-width: 1150px) {
-  .dispatch-bar:has(nav a[href$='/history']) {
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-  .dispatch-bar nav:has(a[href$='/history']) {
-    order: 3;
-    width: 100%;
-    overflow-x: auto;
-    white-space: nowrap;
-  }
-}
 @media (max-width: 540px) {
-  .dispatch-bar nav:has(a[href$='/history']) a span {
-    display: none;
-  }
   .calculation-history {
     padding: 14px;
     margin: 0 auto;

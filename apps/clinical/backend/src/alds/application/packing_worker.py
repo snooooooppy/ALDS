@@ -55,6 +55,9 @@ def _loop(pipe: Connection) -> None:
                     if req.get("max_containers") and all("cost_minor" in b for b in req["bins"]):
                         result["minimum_cost_confirmed"] = minimum_cost_confirmed(req, result)
                     bins = result.pop("bins")
+                    result["peak_box_utilization"] = max(
+                        b["metrics"]["effective_utilization"] for b in bins
+                    )
                     counts = Counter(b["box_type"] for b in bins)
                     result["counts"] = tuple(sorted(counts.items()))
                     result["layout"] = zlib.compress(json.dumps(bins).encode(), level=1)

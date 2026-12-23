@@ -96,3 +96,23 @@ def test_saved_box_is_not_reset_without_confirmation(client: TestClient) -> None
     assert other in final["orders"]
     assert not final["committed"] and final["committed_at"] is None
     assert client.get(url + "/exports/appointment").status_code == 409
+
+
+def test_peak_uses_fullest_carton_in_uneven_layout(client: TestClient) -> None:
+    _seed_datasets(client)
+    _limit_sap1(client, "B1", 2, "S1")
+    rows = [_order_row("Z", "01", "3")]
+    client.post(
+        "/api/v1/orders/import", files={"file": ("orders.csv", _order_csv(rows), "text/csv")}
+    ).raise_for_status()
+    base = "/api/v1/simulations"
+    sim = client.post(base, json={"parameters": {"suppliers": ["S1"]}}).raise_for_status().json()
+    oid = sim["orders"][0]["order_id"]
+    path = base + "/" + sim["simulation_id"] + "/orders/" + _path_order_id(oid)
+    edit = {"expected_revision": 0, "segments": [{"unit_id": oid, "box_id": "B1", "box_count": 2}]}
+    preview = client.post(path + "/preview?persist=false", json=edit).raise_for_status().json()
+    saved = client.patch(path, json=edit).raise_for_status().json()
+    for response in (preview, saved):
+        segment = response["order"]["proposals"][0]["segments"][0]
+        assert Decimal(segment["volume_utilization"]) == Decimal("0.234375")
+        assert segment["peak_box_utilization"] == 0.3125

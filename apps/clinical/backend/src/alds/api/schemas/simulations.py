@@ -114,6 +114,7 @@ class SegmentResult(ApiModel):
         description="人工修改的字段及该承运商首次推荐值，单价按当前箱型合同价对比",
     )
     volume_utilization: str | None = None
+    peak_box_utilization: float | None = None
     box_parts: list[BoxPart] = Field(default_factory=list)
     unit_id: Identifier
     zone_id: Identifier | None = None

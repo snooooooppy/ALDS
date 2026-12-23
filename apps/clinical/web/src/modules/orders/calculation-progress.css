@@ -1,0 +1,59 @@
+.calculation-progress .calculation-status {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 18px 0 12px;
+}
+.calculation-progress time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: #52657e;
+}
+.calculation-track {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  color: #52657e;
+  text-align: center;
+  font-size: 12px;
+}
+.calculation-track span {
+  position: relative;
+  overflow: hidden;
+  padding-top: 13px;
+}
+.calculation-track span::before,
+.calculation-track .current::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 5px;
+  border-radius: 4px;
+  background: #d7e0eb;
+}
+.calculation-track .done::before,
+.calculation-track .current::after {
+  background: #2f5597;
+}
+.calculation-track .current {
+  color: #2f5597;
+  font-weight: 600;
+}
+.calculation-track .current::after {
+  width: 55%;
+}
+.calculation-progress p {
+  margin: 18px 0 0;
+  color: #52657e;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .calculation-track .current::after {
+    animation: calculation-stage 1.25s ease-in-out infinite alternate;
+  }
+}
+@keyframes calculation-stage {
+  to {
+    transform: translateX(82%);
+  }
+}
