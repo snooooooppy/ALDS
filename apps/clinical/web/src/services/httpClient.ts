@@ -23,6 +23,17 @@ export const account = { id: '', name: '', maintain: true };
 export const selection = { batch: '', master: '', revision: 0, workspace: '' };
 const batchKey = () => 'alds:clinical:batch.' + account.id;
 
+// Only report reads, their shipment summary and the viewer use the archived
+// batch. The active upload, draft, revision and workspace stay untouched.
+let reportScope: { base: string; batch: string } | undefined;
+export function bindReportBatch(id: string, batch: string) {
+  const scope = { base: API_PREFIX + '/simulations/' + encodeURIComponent(id), batch };
+  reportScope = scope;
+  return () => {
+    if (reportScope === scope) reportScope = undefined;
+  };
+}
+
 export function selectBatch(id: string, result?: string) {
   sessionStorage.setItem(batchKey(), id);
   if (result) sessionStorage.setItem(batchKey() + '.result', result);
@@ -104,6 +115,14 @@ async function execute<T>(
 ): Promise<T> {
   const { method = 'GET', body, signal, timeoutMs = DEFAULT_TIMEOUT_MS, headers = {} } = options;
 
+  const archived =
+    reportScope &&
+    (path === reportScope.base ||
+      path.startsWith(reportScope.base + '/') ||
+      path.startsWith(API_PREFIX + '/packing-jobs/'))
+      ? reportScope.batch
+      : undefined;
+  const batch = archived ?? selection.batch;
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -130,13 +149,14 @@ async function execute<T>(
         Accept:
           options.responseType && options.responseType !== 'json' ? '*/*' : 'application/json',
         ...(account.id &&
+        !archived &&
         selection.workspace &&
         !SAFE_METHODS.has(method) &&
         !path.includes('/session/')
           ? { 'X-ALDS-Workspace': selection.workspace }
           : {}),
-        ...(account.id && selection.batch ? { 'X-ALDS-Batch': selection.batch } : {}),
-        ...(account.id && selection.master
+        ...(account.id && batch ? { 'X-ALDS-Batch': batch } : {}),
+        ...(account.id && !archived && selection.master
           ? { 'X-ALDS-Master': selection.master, 'X-ALDS-Revision': String(selection.revision) }
           : {}),
         ...(token ? { 'X-ALDS-Token': token } : {}),
@@ -153,6 +173,7 @@ async function execute<T>(
       if (
         account.id &&
         payload?.code === 'BATCH_NOT_FOUND' &&
+        !archived &&
         selection.batch &&
         !path.includes('/batches/')
       ) {

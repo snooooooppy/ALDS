@@ -51,7 +51,13 @@ test('passes the dispatch city and selected carriers to simulation settings', as
   await page.getByLabel('选择参选供应商').click();
   await page.locator('label').filter({ hasText: '承运商乙' }).click();
   await expect(page.getByText('已选 1 家')).toBeVisible();
+  await expect(page.getByText('测试.xlsx')).toHaveCount(0);
+  await page.route('**/v1/orders/import*', (route) => route.fulfill({ json: { imported: 1 } }));
+  const choose = page.waitForEvent('filechooser');
   await page.getByRole('link', { name: /订单明细核对/ }).click();
+  await (
+    await choose
+  ).setFiles({ name: '本次上传.csv', mimeType: 'text/csv', buffer: Buffer.from('P1') });
   await expect(page.locator('.file-info')).toContainText('上海市');
   await expect(page.locator('.file-info')).toContainText('承运商甲');
   await expect(page.locator('.file-info')).not.toContainText('承运商乙');

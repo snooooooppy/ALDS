@@ -41,6 +41,9 @@ function BatchRow({ batch }: { batch: Shipment }) {
         <span>报表已过保留期，已确认原票仍锁定</span>
       ) : (
         <div className="prep-downloads">
+          <Link to={'/simulation-results?report=' + encodeURIComponent(batch.simulation_id)}>
+            查看结果
+          </Link>
           <DownloadLink href={reportUrl(batch.simulation_id, 'simulation')}>
             <DownloadOutlined aria-hidden />
             模拟结果
@@ -97,7 +100,7 @@ function RecentBatches({ workspace }: { workspace: string }) {
         <div className="prep-empty">
           <InboxOutlined aria-hidden />
           <b>暂无已确认批次</b>
-          <p>确认发运方案后，可在这里下载模拟结果和预约单。</p>
+          <p>确认发运方案后，可在这里查看结果、下载模拟结果和预约单。</p>
         </div>
       ) : (
         <div

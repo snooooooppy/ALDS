@@ -22,13 +22,11 @@ import {
 import { DownloadLink } from '@/shared/components/DownloadLink';
 import { ErrorState, LoadingState } from '@/shared/components/AsyncState';
 import { useToast } from '@/shared/hooks/useToast';
-import { useWorkbenchStore } from '@/stores/workbenchStore';
+import { seedDispatch, useWorkbenchStore } from '@/stores/workbenchStore';
 
-import { account, API_PREFIX, request, selectBatch, selection } from '@/services/httpClient';
+import { selectBatch } from '@/services/httpClient';
 import { ApiError } from '@/services/apiError';
 import './preparation.css';
-type Batch = { id: string; number: string; filename: string; revision: number };
-
 export function DataPreparationPage() {
   const navigate = useNavigate();
   const { showToast } = useToast();
@@ -36,7 +34,6 @@ export function DataPreparationPage() {
   const [datasets, setDatasets] = useState<DatasetStatusResponse | null>(null);
   const [error, setError] = useState('');
 
-  const [batches, setBatches] = useState<Batch[]>([]);
   const [activity, setActivity] = useState('');
   const busy = Boolean(activity);
   const [dragging, setDragging] = useState(false);
@@ -58,8 +55,6 @@ export function DataPreparationPage() {
     const id = ++requestId.current;
     try {
       const datasetResponse = await getDatasets();
-      if (account.id && !datasetResponse.sample_mode)
-        setBatches(await request<Batch[]>(API_PREFIX + '/batches'));
       if (id !== requestId.current) return;
       setDatasets(datasetResponse);
       useWorkbenchStore.setState({ sample: datasetResponse.sample_mode });
@@ -91,6 +86,7 @@ export function DataPreparationPage() {
       });
       if (!result) return;
       if (result.batch_id) {
+        seedDispatch(result.batch_id, store.origin, store.suppliers);
         selectBatch(result.batch_id);
         return;
       }
@@ -115,9 +111,7 @@ export function DataPreparationPage() {
       const result = exit ? await exitSample() : await loadSampleOrders();
       store.reset();
       showToast(
-        'imported' in result
-          ? `已载入示例主数据和 ${result.imported} 行订单`
-          : '已恢复原主数据和订单',
+        'imported' in result ? `已载入示例主数据和 ${result.imported} 行订单` : '已退出示例模式',
         'success',
       );
       await load();
@@ -148,6 +142,9 @@ export function DataPreparationPage() {
   if (!datasets) return <LoadingState label="正在读取发运配置…" />;
 
   const { suppliers, order_summary: orders } = datasets;
+  // A saved batch belongs to its workbench, never prefill the next upload.
+  const sampleReady =
+    datasets.sample_mode && !orders.filename && orders.row_count > 0 && !store.simulationId;
   const boxes = datasets.datasets.find((item) => item.kind === 'geo');
   const prices = datasets.datasets.find((item) => item.kind === 'quotes');
   const selected = suppliers.filter((id) => store.suppliers.includes(id));
@@ -280,31 +277,14 @@ export function DataPreparationPage() {
           )}
           <div className="dispatch-row prep-order-heading">
             <h2>发运订单明细</h2>
-            {account.id && !datasets.sample_mode && batches.length > 0 && (
-              <select
-                aria-label="我的订单批次"
-                className="batch-select"
-                disabled={busy}
-                value={selection.batch}
-                onChange={(event) => selectBatch(event.target.value)}
-              >
-                <option value="" disabled>
-                  继续上次工作或选择批次
-                </option>
-                {batches.map((batch, index) => (
-                  <option key={batch.id} value={batch.id}>
-                    {index === 0 ? '最近导入 · ' : ''}
-                    {batch.number} · {batch.filename} · 第 {batch.revision} 版
-                  </option>
-                ))}
-              </select>
-            )}
             <DownloadLink href={orderTemplateUrl()} download>
               <DownloadOutlined aria-hidden /> 下载订单模板
             </DownloadLink>
           </div>
           <input
             type="file"
+            id="dispatch-order-upload"
+            data-require-upload={!sampleReady}
             accept=".xlsx,.xls,.csv"
             hidden
             ref={orderFileRef}
@@ -331,18 +311,15 @@ export function DataPreparationPage() {
             }}
           >
             <button type="button" disabled={busy} className="prep-upload" onClick={chooseFile}>
-              <OrderSheet loaded={!!orders.row_count} />
-              {orders.row_count ? (
+              <OrderSheet loaded={sampleReady} />
+              {sampleReady ? (
                 <>
-                  <b>
-                    {orders.filename || (datasets.sample_mode ? '示例发运订单.xlsx' : '已载入订单')}
-                  </b>
+                  <b>示例发运订单.xlsx</b>
                   <span>
                     已载入 {orders.row_count} 行 / {orders.ticket_count} 票订单
                   </span>
                   <span className="prep-replace">
-                    <SwapOutlined aria-hidden />{' '}
-                    {account.id && !datasets.sample_mode ? '导入新批次' : '更换文件'}
+                    <SwapOutlined aria-hidden /> 更换文件
                   </span>
                 </>
               ) : (
@@ -353,7 +330,7 @@ export function DataPreparationPage() {
                 </>
               )}
             </button>
-            {orders.row_count > 0 && (
+            {sampleReady && (
               <button
                 className="dispatch-next"
                 disabled={busy}
@@ -365,7 +342,9 @@ export function DataPreparationPage() {
             {busy && <LoadingState label={activity} />}
           </div>
           <div className="dispatch-actions">
-            <span>{datasets.sample_mode ? '示例数据 · 退出后恢复原数据' : '没有订单文件？'}</span>
+            <span>
+              {datasets.sample_mode ? '示例数据 · 退出后可导入正式订单' : '没有订单文件？'}
+            </span>
             <button disabled={busy} onClick={() => void loadSample()}>
               <ExperimentOutlined aria-hidden />{' '}
               {datasets.sample_mode ? '重新载入示例' : '载入示例'}

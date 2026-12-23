@@ -68,7 +68,18 @@ export function WorkbenchLayout() {
         </NavLink>
       }
       navigation={steps.map((step) => (
-        <NavLink key={step.to} to={step.to}>
+        <NavLink
+          key={step.to}
+          to={step.to}
+          onClick={(event) => {
+            if (pathname === '/data-preparation' && step.to === '/order-verification') {
+              const input = document.getElementById('dispatch-order-upload');
+              if (input?.dataset.requireUpload === 'false') return;
+              event.preventDefault();
+              input?.click();
+            }
+          }}
+        >
           <span>{step.index}. </span>
           {step.label}
         </NavLink>

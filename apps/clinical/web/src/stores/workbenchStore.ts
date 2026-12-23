@@ -16,10 +16,18 @@ type WorkbenchState = {
   reset: () => void;
 };
 
-const sessionKey = storageKey(
-  'clinical',
-  'workbench' + (account.id ? '.' + account.id + '.' + selection.batch : ''),
-);
+function workbenchKey(batch: string) {
+  return storageKey('clinical', 'workbench' + (account.id ? '.' + account.id + '.' + batch : ''));
+}
+const sessionKey = workbenchKey(selection.batch);
+
+// Carry only explicit dispatch choices across the new-batch page load.
+export function seedDispatch(batch: string, origin: string, suppliers: string[]) {
+  if (!account.id) return;
+  const key = workbenchKey(batch);
+  if (sessionStorage.getItem(key) === null)
+    sessionStorage.setItem(key, JSON.stringify({ state: { origin, suppliers }, version: 0 }));
+}
 
 export const useWorkbenchStore = create<WorkbenchState>()(
   persist(

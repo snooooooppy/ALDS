@@ -90,6 +90,10 @@ function Records() {
   async function act(job: Job, action: 'open' | 'cancel' | 'resume' | 'end' | 'reopen' | 'purge') {
     try {
       if (action === 'open') {
+        if (job.confirmed) {
+          navigate('/simulation-results?report=' + encodeURIComponent(job.id) + '&from=history');
+          return;
+        }
         if (job.batch !== selection.batch) {
           selectBatch(job.batch, job.id);
           return;

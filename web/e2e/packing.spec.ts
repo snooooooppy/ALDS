@@ -519,6 +519,14 @@ test('allows all order columns to be edited and locks the selected shipment only
   await expect(page.getByLabel(/^发运 P101/)).toBeDisabled();
   await page.locator('.dispatch-brand').click();
   await expect(page.locator('.dispatch-batch')).toContainText('49 票');
+  await expect(page.getByText('选择文件并导入')).toBeVisible();
+  await page.locator('.dispatch-batch').getByRole('link', { name: '查看结果' }).click();
+  await expect(page.getByText('已确认锁定')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.decision .portal-footer')).toContainText('已勾选 49 / 50');
+  await expect(page.getByLabel(/^发运 P101/)).toBeDisabled();
+  await page.locator('.back-review').click();
+  await expect(page.getByText('选择文件并导入')).toBeVisible();
 });
 
 test('pastes a rectangle across virtual rows and rejects overflow atomically', async ({ page }) => {

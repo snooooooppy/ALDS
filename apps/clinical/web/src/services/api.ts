@@ -178,7 +178,9 @@ export function createSimulation(
 }
 
 export function getSimulation(simulationId: string): Promise<SimulationResponse> {
-  return request<SimulationResponse>(`${API_PREFIX}/simulations/${simulationId}`);
+  return request<SimulationResponse>(
+    `${API_PREFIX}/simulations/${encodeURIComponent(simulationId)}`,
+  );
 }
 
 export type AdjustmentBody = Pick<

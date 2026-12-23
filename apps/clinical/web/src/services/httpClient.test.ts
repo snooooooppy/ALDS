@@ -178,3 +178,33 @@ it('换号后拒绝旧标签页的写入，不重新获取令牌或重放请求'
   expect(fetchMock).toHaveBeenCalledTimes(2);
   expect(reload).toHaveBeenCalledOnce();
 });
+
+it('跨批查看仅为指定方案及其装箱预览使用历史批次，不覆盖当前批次', async () => {
+  vi.resetModules();
+  const { account, selection, bindReportBatch, request: send } = await import('./httpClient');
+  account.id = 'reader';
+  Object.assign(selection, { batch: 'current', workspace: 'editing', master: 'm', revision: 7 });
+  const responses = vi.fn().mockImplementation(async () => jsonResponse({ token: 'session' }));
+  vi.stubGlobal('fetch', responses);
+  const release = bindReportBatch('old', 'previous');
+  await send('/api/v1/simulations/old');
+  await send('/api/v1/simulations/old/shipment?confirm=false', { method: 'POST' });
+  await send('/api/v1/packing-jobs/current-job');
+  await send('/api/v1/simulations/old2');
+  release();
+  await send('/api/v1/simulations/old/shipment?confirm=false', { method: 'POST' });
+  const heads = responses.mock.calls
+    .filter(([url]) => !url.endsWith('/session'))
+    .map(([, opts]) => opts.headers);
+  expect(heads.map((h) => h['X-ALDS-Batch'])).toEqual([
+    'previous',
+    'previous',
+    'previous',
+    'current',
+    'current',
+  ]);
+  expect(heads[1]['X-ALDS-Workspace']).toBeUndefined();
+  expect(heads[1]['X-ALDS-Master']).toBeUndefined();
+  expect(heads[4]['X-ALDS-Workspace']).toBe('editing');
+  expect(selection.batch).toBe('current');
+});

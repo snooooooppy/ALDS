@@ -12,10 +12,10 @@ export function PackingLog({ plans, active }: { plans: string[]; active: boolean
     }));
     return { stream, initial };
   });
-  const [paused, setPaused] = useState(false);
+
   const [entries, setEntries] = useState<Entry[]>(initial);
   useEffect(() => {
-    if (!active || paused) return;
+    if (!active) return;
     const timer = window.setInterval(() => {
       const message = stream.next().value;
       setEntries((previous) => [
@@ -24,16 +24,11 @@ export function PackingLog({ plans, active }: { plans: string[]; active: boolean
       ]);
     }, 1300);
     return () => window.clearInterval(timer);
-  }, [active, paused, stream]);
+  }, [active, stream]);
   if (!active) return null;
   return (
-    <section className="packing-log" aria-label="装箱演算示意">
-      <header>
-        演算示意 · 票序 / 参算票数
-        <button type="button" onClick={() => setPaused(!paused)}>
-          {paused ? '继续轮播' : '暂停轮播'}
-        </button>
-      </header>
+    <section className="packing-log" aria-label="装箱算法">
+      <header>装箱算法 · 参算订单</header>
       <ol aria-live="off">
         {entries.map(({ sequence, message }) => {
           const index = sequence % plans.length;
