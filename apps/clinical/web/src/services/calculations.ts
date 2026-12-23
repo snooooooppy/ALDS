@@ -44,13 +44,14 @@ export async function waitForCalculation(
   let attempts = 0;
   while (!signal.aborted && ['queued', 'running', 'cancelling'].includes(job.status)) {
     if (job.status === 'running') onRunning?.();
-    setPhase(
-      job.status === 'queued'
-        ? '排队中 · 第 ' + (job.position ?? 1) + ' 位'
-        : job.status === 'running'
-          ? '正在装箱与比价 · ' + ticketCount + ' 票'
-          : '正在取消测算…',
-    );
+    if (!attempts)
+      setPhase(
+        job.status === 'queued'
+          ? '排队中 · 第 ' + (job.position ?? 1) + ' 位'
+          : job.status === 'running'
+            ? job.message || '正在装箱与比价 · ' + ticketCount + ' 票'
+            : '正在取消测算…',
+      );
     await new Promise((resolve) => window.setTimeout(resolve, 1200));
     if (signal.aborted) return;
     try {

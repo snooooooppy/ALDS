@@ -15,11 +15,12 @@ it('轮询同一任务，断线恢复后获取完成状态，不重新提交', a
     phase = vi.fn();
   vi.mocked(request)
     .mockRejectedValueOnce(new Error())
-    .mockResolvedValueOnce({ ...queued, status: 'running' })
+    .mockResolvedValueOnce({ ...queued, status: 'running', message: '已比价 3 / 5 票' })
     .mockResolvedValueOnce({ ...queued, status: 'succeeded' });
   const result = waitForCalculation(queued, 5, phase, ctrl.signal);
   expect(phase).toHaveBeenCalledWith('排队中 · 第 2 位');
   await vi.advanceTimersByTimeAsync(3600);
+  expect(phase).toHaveBeenLastCalledWith('已比价 3 / 5 票');
   expect((await result)?.status).toBe('succeeded');
   expect(request).toHaveBeenCalledTimes(3);
   for (const call of vi.mocked(request).mock.calls)

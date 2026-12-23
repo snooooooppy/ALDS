@@ -8,10 +8,14 @@ export function CalculationProgress({
   phase,
   stage,
   count,
+  supplierCount,
+  rowCount,
 }: {
   phase: string;
   stage: number;
   count: number;
+  supplierCount: number;
+  rowCount: number;
 }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -22,11 +26,29 @@ export function CalculationProgress({
     );
     return () => window.clearInterval(timer);
   }, []);
+  const packing = stage === 2 && !/重新连接|取消/.test(phase);
+  const [detail, setDetail] = useState(false);
+  useEffect(() => {
+    setDetail(false);
+    if (!packing || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const timer = window.setInterval(() => setDetail((v) => !v), 2600);
+    return () => window.clearInterval(timer);
+  }, [packing, phase]);
+  const next =
+    packing && detail
+      ? count + ' 票订单 · ' + rowCount + ' 条商品行 · ' + supplierCount + ' 家参选供应商'
+      : phase;
+  const [line, setLine] = useState(next);
+  useEffect(() => {
+    if (line === next) return;
+    const timer = window.setTimeout(() => setLine(next), packing ? 160 : 0);
+    return () => window.clearTimeout(timer);
+  }, [line, next, packing]);
   return (
     <Modal
       open
       centered
-      width={446}
+      width={482}
       title="正在执行测算"
       footer={null}
       closable={false}
@@ -35,8 +57,20 @@ export function CalculationProgress({
       className="calculation-progress"
     >
       <div className="calculation-status">
-        <strong role="status">{phase}</strong>
+        <strong>{steps[stage]}</strong>
         <time>已用 {seconds} 秒</time>
+      </div>
+      <div className="calculation-live" data-packing={packing}>
+        <span aria-hidden className="activity">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <i key={i} style={{ animationDelay: -(i * 170) + 'ms' }} />
+          ))}
+        </span>
+        <span role="status">
+          <span key={line} className={line === next ? 'enter' : 'leave'}>
+            {line}
+          </span>
+        </span>
       </div>
       <div
         className="calculation-track"
@@ -49,7 +83,7 @@ export function CalculationProgress({
       >
         {steps.map((name, index) => (
           <span key={name} className={index < stage ? 'done' : index === stage ? 'current' : ''}>
-            {name}
+            <span>{name}</span>
           </span>
         ))}
       </div>

@@ -43,9 +43,6 @@
   font-family: system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   color: #455e79;
 }
-.result-controls .clear-packing {
-  margin-left: auto;
-}
 .more-filters select {
   appearance: none;
   padding-inline: 12px 30px;
@@ -77,7 +74,7 @@
   box-shadow: 0 1px 4px #21476d21;
   font-weight: 600;
 }
-.result-controls label:not(.workflow-search) {
+.result-tools label:not(.workflow-search) {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -103,12 +100,12 @@
   border-color: #9ecdee;
   background: var(--soft);
 }
-.packing-filters input[type='number'] {
+.result-tools input[type='number'] {
   width: 68px;
   height: 32px;
   padding: 4px 7px;
 }
-.packing-filters [role='alert'] {
+.result-tools [role='alert'] {
   color: #a15800;
 }
 .packing-filters output {
@@ -170,22 +167,6 @@
   .cost-strip > div:first-child b {
     font-size: 21px;
   }
-  .result-controls {
-    gap: 8px;
-    font-size: 12px;
-  }
-  .result-controls .workflow-search {
-    width: clamp(145px, 18vw, 210px);
-  }
-  .status-switch button {
-    padding-inline: 10px;
-  }
-  .packing-chip {
-    padding-inline: 7px;
-  }
-  .packing-filters input[type='number'] {
-    width: 57px;
-  }
 }
 @media (max-width: 970px) {
   .cost-strip {
@@ -197,35 +178,8 @@
   .cost-strip b {
     margin-top: 0;
   }
-  .packing-filters .status-switch button {
-    padding-inline: 8px;
-  }
-  .result-controls .workflow-search {
-    flex: 1;
-    min-width: 170px;
-  }
-  .result-controls .clear-packing {
-    padding-inline: 6px;
-  }
-}
-@media (max-width: 920px) {
-  .result-controls .workflow-search {
-    flex: 1 0 calc(100% - 300px);
-  }
 }
 @media (max-width: 740px) {
-  .result-controls {
-    gap: 7px;
-  }
-  .packing-filters .sheet-title {
-    font-size: 12px;
-  }
-  .packing-filters .sheet-title > .status-switch {
-    margin-right: auto;
-  }
-  .result-controls label:not(.workflow-search) {
-    gap: 5px;
-  }
   .cost-strip > div {
     padding-inline: 10px;
   }
@@ -250,46 +204,6 @@
     justify-content: space-between;
     padding-inline: 7px;
     overflow-wrap: anywhere;
-  }
-  .packing-filters .sheet-title {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    justify-items: start;
-  }
-  .packing-filters .sheet-title output {
-    margin-right: 0;
-    justify-self: end;
-    text-align: right;
-  }
-  .packing-filters .sheet-title .notice-reopen {
-    grid-column: 1 / -1;
-  }
-  .packing-filters .sheet-title .status-switch {
-    grid-column: 1;
-  }
-  .packing-filters .sheet-title .expand-all {
-    justify-self: end;
-  }
-  .result-controls .workflow-search {
-    flex: 1;
-    min-width: 145px;
-  }
-  .result-controls .status-switch {
-    order: 1;
-    flex: auto;
-  }
-  .result-controls .status-switch button {
-    flex: 1;
-  }
-  .more-filters {
-    order: 1;
-  }
-  .result-controls > label:not(.workflow-search),
-  .result-controls [role='alert'] {
-    order: 2;
-  }
-  .packing-filters input[type='number'] {
-    width: 52px;
   }
   .workflow-body .pending-notice {
     font-size: 12px;
@@ -902,7 +816,6 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  margin-left: auto;
 }
 .packing-filters .ticket-actions .workflow-button {
   white-space: nowrap;
@@ -916,77 +829,97 @@
   box-shadow: none;
 }
 
-@media (min-width: 1001px) and (max-width: 1180px) {
-  .packing-filters .sheet-title .manual-legend {
+.result-tools {
+  background: white;
+  border: 1px solid #dbe6f0;
+  border-radius: 14px;
+  box-shadow: 0 12px 36px #163b6426;
+  padding: 16px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: min(330px, 94vw);
+  max-height: 70dvh;
+  overflow: auto;
+  color: #284361;
+  font-size: 13px;
+}
+.result-tools > :not(.packing-chip) {
+  grid-column: 1/-1;
+}
+.result-tools .tools-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.tools-heading:not(:first-child) {
+  border-top: 1px solid #e4edf6;
+  padding-top: 12px;
+}
+.tools-heading button {
+  color: #016ba8;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+.result-tools .status-switch button,
+.result-tools input[type='number'] {
+  flex: 1;
+}
+.result-tools .more-filters select {
+  width: 100%;
+}
+.result-tools .packing-chip {
+  justify-content: center;
+}
+.result-tools .workflow-button {
+  justify-content: center;
+}
+.packing-filters .result-options[data-active='true'] {
+  color: #006aa6;
+  background: #edf7ff;
+}
+.packing-filters .sheet-title .workflow-search {
+  width: clamp(150px, 15vw, 225px);
+}
+.packing-filters .sheet-title .workflow-button {
+  white-space: nowrap;
+}
+@media (max-width: 1250px) {
+  .packing-filters .sheet-title[data-editing='true'] :is(h2, .manual-legend) {
     display: none;
   }
-  .packing-filters .sheet-title .status-switch button {
+  .packing-filters .sheet-title output span {
+    display: none;
+  }
+}
+@media (max-width: 960px) {
+  .packing-filters .sheet-title .workflow-search {
+    flex: 1;
+    min-width: 100px;
+  }
+  .packing-filters .sheet-title[data-editing='true'] output {
+    display: none;
+  }
+  .packing-filters .sheet-title .workflow-button {
     padding-inline: 8px;
   }
 }
-@media (max-width: 1000px) {
-  .packing-filters .sheet-title {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    align-items: center;
-  }
-  .packing-filters .sheet-title output {
-    grid-area: 1/1;
-    justify-self: end;
-    margin-right: 0;
-  }
-  .packing-filters .sheet-title h2 {
-    grid-area: 1/1;
-    justify-self: start;
-  }
-  .packing-filters .sheet-title .manual-legend {
+@media (max-width: 740px) {
+  .packing-filters .sheet-title .manual-legend,
+  .packing-filters .sheet-title .workflow-button .anticon {
     display: none;
-  }
-  .packing-filters .refresh-order {
-    grid-area: 1/2;
-    justify-self: end;
-  }
-  .packing-filters .sheet-title .status-switch {
-    grid-area: 2/1;
-    justify-self: start;
-  }
-  .packing-filters .sheet-title .expand-all {
-    grid-area: 2/2;
-    justify-self: end;
   }
   .packing-filters .sheet-title .ticket-actions {
-    display: none;
-  }
-  .packing-filters .sheet-title[data-editing='true'] :is(h2, output, .refresh-order) {
-    display: none;
-  }
-  .packing-filters .sheet-title[data-editing='true'] .ticket-actions {
-    display: flex;
-    grid-area: 1/1/2/-1;
-    justify-self: end;
-  }
-  .packing-filters .sheet-title .notice-reopen {
-    grid-column: 1 / -1;
-  }
-}
-@media (max-width: 480px) {
-  .packing-filters .sheet-title .status-switch button {
-    padding-inline: 6px;
+    order: -1;
+    width: 100%;
   }
   .packing-filters .sheet-title output {
-    font-size: 11px;
-    max-width: 105px;
+    flex: 1;
+    min-width: 45%;
   }
-  .packing-filters .sheet-title .expand-all .anticon,
-  .packing-filters .refresh-order .anticon {
-    display: none;
-  }
-}
-@media (max-width: 365px) {
-  .packing-filters .sheet-title output {
-    display: none;
-  }
-  .packing-filters .sheet-title .status-switch button {
-    padding-inline: 3px;
+  .packing-filters .sheet-title .workflow-button {
+    font-size: 12px;
+    padding-inline: 5px;
   }
 }

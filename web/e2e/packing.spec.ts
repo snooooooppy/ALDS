@@ -788,9 +788,11 @@ test('shows merged groups, switches whole offers and reprices box selections', a
   const first = page.locator('#order-block-0');
   await expect(page.locator('.result-table > thead th')).toHaveCount(8);
   await expect(page.locator('.cost-strip > div')).toHaveCount(3);
+  await page.getByRole('button', { name: '筛选与操作' }).click();
   await page.getByRole('button', { name: '展开全部' }).click();
   await expect(page.locator('#order-block-1 .box-detail')).toBeVisible();
   await page.getByRole('button', { name: '收起全部' }).click();
+  await page.getByRole('button', { name: '完成', exact: true }).click();
   await expect(first.locator('.box-detail')).toHaveCount(0);
   const search = page.getByLabel('搜索测算结果');
   await search.fill('P122');
@@ -844,6 +846,7 @@ test('shows merged groups, switches whole offers and reprices box selections', a
   await page.getByRole('button', { name: '撤销本票修改' }).click();
   await expect(first.locator('.order-cost b')).toHaveText('¥279.00');
   await search.fill('P122');
+  await page.getByRole('button', { name: '筛选与操作' }).click();
   await page.getByRole('button', { name: /预警 \(/ }).click();
   await expect(page.getByText('没有匹配的订单', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: /全部状态/ }).click();
@@ -859,6 +862,7 @@ test('filters by packing details without changing shipment scope', async ({ page
   await expect(current).toContainText('¥', { timeout: 20000 });
   const amount = await current.innerText();
   const count = page.locator('.packing-filters output');
+  await page.getByRole('button', { name: '筛选与操作' }).click();
   await page.getByLabel('一票多药').check();
   await expect(count).toHaveText('显示 12 / 50 票');
   await page.getByLabel('一票多药').uncheck();
@@ -871,6 +875,7 @@ test('filters by packing details without changing shipment scope', async ({ page
   await expect(count).toHaveText('显示 50 / 50 票');
   await page.getByRole('button', { name: '异常优先' }).click();
   await page.getByRole('button', { name: '原订单顺序' }).click();
+  await page.getByRole('button', { name: '完成', exact: true }).click();
   await expect(page.getByLabel(/^发运 P101/)).toBeChecked();
   await expect(current).toHaveText(amount);
 });

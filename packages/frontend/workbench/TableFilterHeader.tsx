@@ -6,6 +6,7 @@ import './tableFilters.css';
 type Props = {
   label: ReactNode;
   name: string;
+  sortName?: string;
   direction: 'ascend' | 'descend' | null;
   selected: string[];
   choices: () => string[];
@@ -19,6 +20,7 @@ const chunk = 100;
 export function TableFilterHeader({
   label,
   name,
+  sortName = name,
   direction,
   selected,
   choices,
@@ -47,8 +49,8 @@ export function TableFilterHeader({
       <button
         type="button"
         className="tf-sort"
-        aria-label={'按' + name + '排序'}
-        title={name + ' · ' + state}
+        aria-label={'按' + sortName + '排序'}
+        title={sortName + ' · ' + state}
         onClick={onSort}
       >
         <span>{label}</span>
