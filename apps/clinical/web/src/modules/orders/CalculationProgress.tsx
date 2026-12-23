@@ -27,7 +27,7 @@ function PackingStack({ active }: { active: boolean }) {
             <g
               className="packing-parcel"
               style={{
-                animationTimingFunction: `linear(0 ${i * 9}%, .8 ${i * 9 + 6}%, 1 ${i * 9 + 9}%)`,
+                animationTimingFunction: `linear(0 0%, 0 ${i * 9}%, .8 ${i * 9 + 6}%, 1 ${i * 9 + 9}%, 1 100%)`,
               }}
             >
               <path d="M-26 13 0 26V44L-26 31Z" fill="#287bb6" />
