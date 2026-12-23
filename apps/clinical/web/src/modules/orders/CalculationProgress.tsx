@@ -4,6 +4,16 @@ import './calculation-progress.css';
 
 const steps = ['校验订单', '提交任务', '装箱与比价', '打开结果'];
 
+// Independent speeds keep the decorative streams out of sync with job polling.
+const streams = Array.from({ length: 28 }, (_, i) => ({
+  duration: 1800 + ((i * 719) % 2400),
+  delay: -((i * 1379) % 4200),
+  text: Array.from(
+    { length: 10 },
+    (_, j) => '01Σア7タX3キ9サ2Δ6ナ5'[(i * 7 + j * j + 3 * j + i * j) % 16],
+  ).join(''),
+}));
+
 export function CalculationProgress({
   phase,
   stage,
@@ -27,28 +37,11 @@ export function CalculationProgress({
     return () => window.clearInterval(timer);
   }, []);
   const packing = stage === 2 && !/重新连接|取消/.test(phase);
-  const [detail, setDetail] = useState(false);
-  useEffect(() => {
-    setDetail(false);
-    if (!packing || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const timer = window.setInterval(() => setDetail((v) => !v), 2600);
-    return () => window.clearInterval(timer);
-  }, [packing, phase]);
-  const next =
-    packing && detail
-      ? count + ' 票订单 · ' + rowCount + ' 条商品行 · ' + supplierCount + ' 家参选供应商'
-      : phase;
-  const [line, setLine] = useState(next);
-  useEffect(() => {
-    if (line === next) return;
-    const timer = window.setTimeout(() => setLine(next), packing ? 160 : 0);
-    return () => window.clearTimeout(timer);
-  }, [line, next, packing]);
   return (
     <Modal
       open
       centered
-      width={482}
+      width={496}
       title="正在执行测算"
       footer={null}
       closable={false}
@@ -56,22 +49,41 @@ export function CalculationProgress({
       mask={{ closable: false }}
       className="calculation-progress"
     >
-      <div className="calculation-status">
-        <strong>{steps[stage]}</strong>
-        <time>已用 {seconds} 秒</time>
+      <div className="calculation-live">
+        {packing && (
+          <div className="calculation-rain" aria-hidden="true">
+            {streams.map(({ duration, delay, text }, i) => (
+              <i
+                key={i}
+                style={{ animationDuration: duration + 'ms', animationDelay: delay + 'ms' }}
+              >
+                {text}
+              </i>
+            ))}
+          </div>
+        )}
+        <div className="calculation-status">
+          <strong>{steps[stage]}</strong>
+          <time>已用 {seconds} 秒</time>
+        </div>
+        <div role="status">
+          <span key={phase}>{phase}</span>
+        </div>
       </div>
-      <div className="calculation-live" data-packing={packing}>
-        <span aria-hidden className="activity">
-          {[0, 1, 2, 3, 4].map((i) => (
-            <i key={i} style={{ animationDelay: -(i * 170) + 'ms' }} />
-          ))}
-        </span>
-        <span role="status">
-          <span key={line} className={line === next ? 'enter' : 'leave'}>
-            {line}
-          </span>
-        </span>
-      </div>
+      <dl className="calculation-stats">
+        <div>
+          <dt>订单</dt>
+          <dd>{count} 票</dd>
+        </div>
+        <div>
+          <dt>商品行</dt>
+          <dd>{rowCount} 条</dd>
+        </div>
+        <div>
+          <dt>参选供应商</dt>
+          <dd>{supplierCount} 家</dd>
+        </div>
+      </dl>
       <div
         className="calculation-track"
         role="progressbar"
@@ -87,7 +99,7 @@ export function CalculationProgress({
           </span>
         ))}
       </div>
-      <p>共 {count} 票，完成后自动打开结果。请勿重复提交。</p>
+      <p>测算完成后自动打开结果。请勿重复提交。</p>
     </Modal>
   );
 }

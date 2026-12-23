@@ -74,12 +74,6 @@
   box-shadow: 0 1px 4px #21476d21;
   font-weight: 600;
 }
-.result-tools label:not(.workflow-search) {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  white-space: nowrap;
-}
 .packing-chip {
   padding: 0 11px;
   height: 32px;
@@ -835,45 +829,89 @@
   border-radius: 14px;
   box-shadow: 0 12px 36px #163b6426;
   padding: 16px;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  width: min(330px, 94vw);
+  width: min(314px, 94vw);
   max-height: 70dvh;
   overflow: auto;
   color: #284361;
   font-size: 13px;
 }
-.result-tools > :not(.packing-chip) {
-  grid-column: 1/-1;
+
+.result-tools .ant-tabs-tab {
+  padding: 4px 0 12px;
 }
-.result-tools .tools-heading {
+.result-tools .ant-tabs-nav {
+  margin-bottom: 14px;
+}
+.result-tools .ant-tabs-tab-btn {
+  color: #334e6b;
+}
+.tool-panel {
+  display: grid;
+  gap: 14px;
+  color: #46607b;
+  font-size: 13px;
+}
+.tool-panel > * {
+  display: grid;
+  gap: 6px;
+}
+.tool-choices,
+.tool-limit,
+.tool-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 10px;
 }
-.tools-heading:not(:first-child) {
-  border-top: 1px solid #e4edf6;
-  padding-top: 12px;
-}
-.tools-heading button {
-  color: #016ba8;
-  border: none;
-  background: none;
-  cursor: pointer;
-}
-.result-tools .status-switch button,
-.result-tools input[type='number'] {
+.tool-choices label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   flex: 1;
 }
-.result-tools .more-filters select {
+.tool-panel .status-switch button,
+.tool-limit input {
+  flex: 1;
+}
+.tool-limit input {
+  min-width: 0;
+}
+.tool-panel .more-filters select,
+.tool-panel .workflow-button {
   width: 100%;
-}
-.result-tools .packing-chip {
+  height: 34px;
   justify-content: center;
 }
-.result-tools .workflow-button {
-  justify-content: center;
+.tool-panel .compact-select,
+.tool-panel .compact-search {
+  border: 1px solid #c4d4e4;
+  border-radius: 8px;
+  color: #203e5e;
+  background: white;
+}
+.tool-panel .compact-search::placeholder {
+  color: #596f87;
+}
+.tool-footer {
+  justify-content: space-between;
+  border-top: 1px solid #e4edf6;
+  padding-top: 12px;
+  margin-top: 18px;
+}
+.tool-reset {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: #0067a2;
+  cursor: pointer;
+}
+.tool-reset:disabled {
+  color: #71859b;
+  cursor: default;
+}
+.result-tools :focus-visible {
+  outline: 2px solid #0075bc;
+  outline-offset: 1px;
 }
 .packing-filters .result-options[data-active='true'] {
   color: #006aa6;
