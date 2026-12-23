@@ -26,7 +26,13 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import type { ReviewHandle, Filters } from '@/modules/orders/ReviewGrid';
 import { OrderFinder } from '@/modules/orders/OrderFinder';
-import { defaultHidden, firstError, projectDraft, type Key } from '@/modules/orders/review';
+import {
+  defaultHidden,
+  eligiblePlans,
+  firstError,
+  projectDraft,
+  type Key,
+} from '@/modules/orders/review';
 import { orderKey } from '@/config/orderColumns';
 import { ColumnSettingsDialog } from '@/modules/orders/ColumnSettingsDialog';
 import { warehouse } from '@/config/warehouse';
@@ -86,7 +92,9 @@ export function SimulationSettingsPage() {
   const [attempt, retry] = useState(0);
   const [draft, setDraft] = useState<DraftState>(() => ({ ...projectDraft([]), dirty: false }));
   const { rows, lines, dirty } = draft;
+  const [plans, setPlans] = useState<string[]>([]);
   const ticketCount = useMemo(() => new Set(lines.map(orderKey)).size, [lines]);
+
   const [filters, setFilters] = useState<Filters>({});
   const review = useOrderReview(
     rows,
@@ -220,6 +228,7 @@ export function SimulationSettingsPage() {
     activeRun.current = controller;
     const { signal } = controller;
     setStage(0);
+    setPlans([]);
     setAction(run ? 'simulate' : 'save');
     setError('');
     try {
@@ -248,6 +257,8 @@ export function SimulationSettingsPage() {
         jump(first.row - 1, first.field);
         return;
       }
+      const eligible = eligiblePlans(checkLines, issues);
+      setPlans(eligible);
       if (account.id && !data.sample_mode) {
         if (signal.aborted) return;
         setStage(1);
@@ -257,8 +268,12 @@ export function SimulationSettingsPage() {
           suppliers,
         });
         void client.invalidateQueries({ queryKey: jobsKey });
-        const job = await waitForCalculation(submitted, ticketCount, setPhase, signal, () =>
-          setStage(2),
+        const job = await waitForCalculation(
+          submitted,
+          eligible.length,
+          setPhase,
+          signal,
+          (status) => setStage(status === 'queued' ? 1 : 2),
         );
         if (!job || signal.aborted) return;
         void client.invalidateQueries({ queryKey: jobsKey });
@@ -372,7 +387,8 @@ export function SimulationSettingsPage() {
           rowCount={rows.length}
           stage={stage}
           phase={phase}
-          count={ticketCount}
+          ticketCount={ticketCount}
+          plans={plans}
         />
       )}
       {source.warnings?.map((w, i) => (

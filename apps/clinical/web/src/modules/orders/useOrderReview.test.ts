@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { reviewOrders, type OrderIssue } from '@/services/api';
-import { firstError, invalidFields, projectDraft, type Draft } from './review';
+import { eligiblePlans, firstError, invalidFields, projectDraft, type Draft } from './review';
 import { useOrderReview } from './useOrderReview';
 
 vi.mock('@/services/api', () => ({ reviewOrders: vi.fn() }));
@@ -133,4 +133,15 @@ it('checks normalized saved values before simulation and does not also send the 
   expect(review).toHaveBeenCalledTimes(1);
   expect(review.mock.calls[0][0][0].drug_sap).toBe('10');
   expect(result.current.checking).toBe(false);
+});
+
+it('演算示意按整票排除待维护行，保留同方案的其他中心', () => {
+  const { lines } = projectDraft([
+    row,
+    { ...row, drug_sap: '11' },
+    { ...row, center_id: 'B' },
+    { ...row, plan_id: 'P2' },
+  ]);
+  expect(eligiblePlans(lines, [{ row: 2 }, { row: 2 }])).toEqual(['P1', 'P2']);
+  expect(eligiblePlans(lines, [{ row: 1 }, { row: 3 }])).toEqual(['P2']);
 });

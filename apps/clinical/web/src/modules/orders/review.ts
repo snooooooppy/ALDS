@@ -1,4 +1,4 @@
-import { ORDER_COLUMNS } from '@/config/orderColumns';
+import { ORDER_COLUMNS, orderKey } from '@/config/orderColumns';
 import type { OrderRow, ReviewLine } from '@/services/api';
 export type Draft = Omit<OrderRow, 'qty'> & { qty: string };
 export type Key = keyof Draft;
@@ -92,4 +92,14 @@ export function firstError(rows: Draft[]) {
         (key === 'qty' ? '必须为正整数' : '不能为空且最多 128 个字符'),
     };
   }
+}
+
+// A single flagged line holds the whole ticket, but not other centers with the same plan ID.
+export function eligiblePlans(lines: ReviewLine[], issues: { row: number }[]) {
+  const tickets = new Map(lines.map((line) => [orderKey(line), line.plan_id.trim()]));
+  for (const { row } of issues) {
+    const line = lines[row - 1];
+    if (line) tickets.delete(orderKey(line));
+  }
+  return [...tickets.values()];
 }

@@ -1,65 +1,23 @@
+import { PackingLog } from './PackingLog';
 import { useEffect, useState } from 'react';
 import { Modal } from 'antd';
+import { PackingBlueprint } from './PackingBlueprint';
 import './calculation-progress.css';
 
 const steps = ['校验订单', '提交任务', '装箱与比价', '打开结果'];
 
-// Project a 2 x 2 x 2 stack in back-to-front order. The model illustrates
-// placement only. The status and stage below come from the actual task.
-function PackingStack({ active }: { active: boolean }) {
-  return (
-    <svg
-      aria-hidden="true"
-      className="packing-stack"
-      data-active={active}
-      viewBox="0 0 128 116"
-      fill="none"
-      strokeLinejoin="round"
-    >
-      <path d="M8 76 64 48 120 76 64 104Z" fill="#d4e6f5" stroke="#7ba7c8" />
-      <path d="M8 76V38L64 10 120 38V76M64 10V48" stroke="#729abd" strokeDasharray="3 3" />
-      {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
-        const x = i % 2,
-          y = Math.floor(i / 2) % 2,
-          z = Math.floor(i / 4);
-        return (
-          <g key={i} transform={`translate(${64 + (x - y) * 27} ${31 + (x + y) * 13.5 - z * 19})`}>
-            <g
-              className="packing-parcel"
-              style={{
-                animationTimingFunction: `linear(0 0%, 0 ${i * 9}%, .8 ${i * 9 + 6}%, 1 ${i * 9 + 9}%, 1 100%)`,
-              }}
-            >
-              <path d="M-26 13 0 26V44L-26 31Z" fill="#287bb6" />
-              <path d="M26 13 0 26V44L26 31Z" fill="#15568d" />
-              <path d="M0 0 26 13 0 26-26 13Z" fill="#79c3f1" />
-              <path d="M-15 7 11 20V25L16 22.5V17.5L-10 4.5Z" fill="#d6f1ff" />
-              <path d="M-22 20 -12 25V30L-22 25Z" fill="#ecf8ff" />
-            </g>
-          </g>
-        );
-      })}
-      <path
-        d="M8 38 64 66 120 38V76L64 104 8 76Z"
-        fill="#c5e9ff"
-        fillOpacity=".16"
-        stroke="#6596ba"
-      />
-      <path d="M64 66V104" stroke="#9ac4e2" />
-    </svg>
-  );
-}
-
 export function CalculationProgress({
   phase,
   stage,
-  count,
+  ticketCount,
+  plans,
   supplierCount,
   rowCount,
 }: {
   phase: string;
   stage: number;
-  count: number;
+  ticketCount: number;
+  plans: string[];
   supplierCount: number;
   rowCount: number;
 }) {
@@ -77,40 +35,45 @@ export function CalculationProgress({
     <Modal
       open
       centered
-      width={496}
-      title="正在执行测算"
+      width={886}
+      title={<span className="calculation-label">正在执行测算</span>}
       footer={null}
       closable={false}
       keyboard={false}
       mask={{ closable: false }}
       className="calculation-progress"
     >
+      <div className="calculation-heading">
+        <span>ALDS · SPATIAL SOLVER</span>
+        <time>已用 {seconds} 秒</time>
+      </div>
       <div className="calculation-live">
-        <PackingStack active={packing} />
-        <div>
-          <div className="calculation-status">
-            <strong>{steps[stage]}</strong>
-            <time>已用 {seconds} 秒</time>
-          </div>
-          <div role="status">
+        <PackingBlueprint active={packing} />
+        <div className="calculation-details">
+          <h2>
+            {packing ? '智能装箱计算中' : /取消|重新连接|排队中/.test(phase) ? phase : steps[stage]}
+          </h2>
+          <p>逐票演算三维堆叠方案，校验温区与箱型约束，比较各承运商的整票运费。</p>
+          <dl className="calculation-stats">
+            <div>
+              <dt>批次订单</dt>
+              <dd>{ticketCount} 票</dd>
+            </div>
+            <div>
+              <dt>商品行</dt>
+              <dd>{rowCount} 条</dd>
+            </div>
+            <div>
+              <dt>参选供应商</dt>
+              <dd>{supplierCount} 家</dd>
+            </div>
+          </dl>
+          <div className="calculation-log" role="status">
             <span key={phase}>{phase}</span>
           </div>
+          {plans.length > 0 && <PackingLog active={packing} plans={plans} />}
         </div>
       </div>
-      <dl className="calculation-stats">
-        <div>
-          <dt>订单</dt>
-          <dd>{count} 票</dd>
-        </div>
-        <div>
-          <dt>商品行</dt>
-          <dd>{rowCount} 条</dd>
-        </div>
-        <div>
-          <dt>参选供应商</dt>
-          <dd>{supplierCount} 家</dd>
-        </div>
-      </dl>
       <div
         className="calculation-track"
         role="progressbar"
@@ -126,7 +89,6 @@ export function CalculationProgress({
           </span>
         ))}
       </div>
-      <p>测算完成后自动打开结果。请勿重复提交。</p>
     </Modal>
   );
 }

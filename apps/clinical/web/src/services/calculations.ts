@@ -39,11 +39,11 @@ export async function waitForCalculation(
   ticketCount: number,
   setPhase: (value: string) => void,
   signal: AbortSignal,
-  onRunning?: () => void,
+  onStatus?: (status: Job['status']) => void,
 ) {
   let attempts = 0;
   while (!signal.aborted && ['queued', 'running', 'cancelling'].includes(job.status)) {
-    if (job.status === 'running') onRunning?.();
+    if (!attempts) onStatus?.(job.status);
     if (!attempts)
       setPhase(
         job.status === 'queued'
