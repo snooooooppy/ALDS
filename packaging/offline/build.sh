@@ -46,6 +46,7 @@ done
 docker image save -o "$out/images.tar" alds-{gateway,commercial,clinical}:"$tag"
 (cd "$out" && shasum -a 256 RELEASE.txt images.tar docker-debs.sha256 install-docker.sh deploy.sh baseline.sh check.sh compose.yaml README.md > SHA256SUMS)
 umask 077
-COPYFILE_DISABLE=1 tar -C "$tmp" -czf "$tmp/$archive" alds-offline
+# Avoid macOS extended attribute records that GNU tar warns about on Ubuntu.
+COPYFILE_DISABLE=1 tar --format=ustar -C "$tmp" -czf "$tmp/$archive" alds-offline
 (cd "$tmp" && shasum -a 256 "$archive" > "$archive.sha256")
 mv "$tmp/$archive" "$tmp/$archive.sha256" dist/
