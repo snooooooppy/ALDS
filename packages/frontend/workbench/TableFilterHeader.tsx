@@ -49,7 +49,12 @@ export function TableFilterHeader({
       <button
         type="button"
         className="tf-sort"
-        aria-label={'按' + sortName + '排序'}
+        aria-label={
+          (sortName !== name && typeof label === 'string' ? label + '，' : '') +
+          '按' +
+          sortName +
+          '排序'
+        }
         title={sortName + ' · ' + state}
         onClick={onSort}
       >

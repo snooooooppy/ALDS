@@ -2,6 +2,7 @@ import { ColumnResize, useColumnSizing, type Widths } from './columnSizing';
 import {
   useContext,
   useRef,
+  useLayoutEffect,
   type ComponentPropsWithRef,
   type ComponentPropsWithoutRef,
 } from 'react';
@@ -16,6 +17,25 @@ function measure(cell: HTMLTableCellElement) {
 
 export function ResizeHeader({ children, ...props }: ComponentPropsWithRef<'th'>) {
   const resize = useContext(ColumnResize);
+  const enabled = !!resize && !props.className?.includes('ant-table-cell-scrollbar');
+  const grip = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const node = grip.current;
+    const cell = node?.closest('th');
+    if (!node || !cell) return;
+    const update = () => {
+      const width = Math.round(cell.getBoundingClientRect().width);
+      node.setAttribute('aria-valuemin', String(Math.min(48, width)));
+      node.setAttribute('aria-valuenow', String(width));
+      node.setAttribute('aria-valuetext', width + ' 像素');
+      node.setAttribute('aria-valuemax', String(Math.max(1600, width)));
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(cell);
+    return () => observer.disconnect();
+  }, [enabled]);
   const drag = useRef<{ x: number; widths: Widths; id: number } | null>(null);
   const apply = (cell: HTMLTableCellElement, widths: Widths, delta: number) => {
     const next = [...widths];
@@ -26,8 +46,9 @@ export function ResizeHeader({ children, ...props }: ComponentPropsWithRef<'th'>
   return (
     <th {...props}>
       {children}
-      {resize && !props.className?.includes('ant-table-cell-scrollbar') && (
+      {enabled && resize && (
         <span
+          ref={grip}
           className="column-resizer"
           role="separator"
           aria-orientation="vertical"

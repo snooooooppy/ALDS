@@ -137,7 +137,7 @@
     'PingFang SC',
     sans-serif;
   border-bottom: 1px solid #f0f0f0;
-  --table-icon: rgb(0 0 0 / 29.4%);
+  --table-icon: #5f748b;
   --table-icon-active: #2f5597;
 }
 .review-grid .ant-table-filter-trigger {

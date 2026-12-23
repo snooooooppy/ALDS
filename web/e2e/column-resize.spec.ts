@@ -28,6 +28,7 @@ test('主数据拖动、键盘微调和双击复原均不改变排序', async ({
   const grip = cell.locator('.column-resizer');
   await grip.press('ArrowLeft');
   await expect.poll(async () => Math.abs((await width(cell)) - before - 58)).toBeLessThan(2);
+  await expect(grip).toHaveAttribute('aria-valuenow', String(Math.round(await width(cell))));
   await grip.dblclick();
   await expect.poll(() => width(cell)).toBeCloseTo(before, 0);
   await expect(page.locator('.mc-pager .tf-clear')).toHaveCount(0);
