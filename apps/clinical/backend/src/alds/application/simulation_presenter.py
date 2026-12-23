@@ -108,7 +108,11 @@ def _order_rows_payload(session: SimulationSession, oid: str) -> list[dict[str, 
 
 def appointment_orders(session: SimulationSession) -> list[dict[str, Any]]:
     return [
-        _order_payload(comparison, session)
+        dict(
+            _order_payload(comparison, session),
+            originals=session.rows_by_order[comparison["order_id"]],
+            origin=session.parameters.default_origin_city,
+        )
         for comparison in session.result["comparisons"]
         if comparison.get("selected_supplier")
     ]

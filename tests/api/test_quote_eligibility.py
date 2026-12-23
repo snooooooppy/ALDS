@@ -69,17 +69,20 @@ def _run(
 def test_missing_quote_duration_blocks_a_route_until_completed(
     client: TestClient,
 ) -> None:
-    row = _order_row("P1", "01", "1")
-    row.update(药物SAP编码="IM04-IBI3036001", 医院所在城市="伊犁哈萨克自治州")
-    client.post(
-        "/api/v1/orders/import", files={"file": ("orders.csv", _order_csv([row]), "text/csv")}
-    ).raise_for_status()
-    params = {"suppliers": ["中集冷云"]}
+    _run(
+        client,
+        [_box("28L"), _box("130L")],
+        [
+            _quote("28L", "", origin_city="苏州", dest_city="北京"),
+            _quote("130L", "", origin_city="苏州", dest_city="北京"),
+        ],
+    )
+    params = {"suppliers": ["S1"]}
     review = {"rows": client.get("/api/v1/orders").json()["rows"], "origin": "苏州", **params}
     issues = client.post("/api/v1/datasets/review", json=review).raise_for_status().json()
     assert len(issues) == 1 and issues[0]["master"] == "quotes"
     message = issues[0]["message"]
-    assert all(k in message for k in ("中集冷云", "2-8℃", "28L", "130L", "线路时效"))
+    assert all(k in message for k in ("S1", "2-8℃", "28L", "130L", "线路时效"))
     blocked = client.post("/api/v1/simulations", json={"parameters": params})
     assert blocked.status_code == 422 and message in blocked.json()["message"]
 
@@ -87,9 +90,7 @@ def test_missing_quote_duration_blocks_a_route_until_completed(
     quote = next(
         q
         for q in master["data"]["quotes"]
-        if q["box_id"] == "28L"
-        and q["temperature"] == "2-8℃"
-        and q["dest_city"] == "伊犁哈萨克自治州"
+        if q["box_id"] == "28L" and q["temperature"] == "2-8℃" and q["dest_city"] == "北京"
     )
     quote["duration_hours"] = "96"
     client.put("/api/v1/master", json=master).raise_for_status()
@@ -259,3 +260,18 @@ def test_three_decimal_quote_is_rounded_only_after_multiplication(client: TestCl
     segment = result["orders"][0]["proposals"][0]["segments"][0]
     assert segment["unit_price"] == "100.123"
     assert segment["amount"] == "300.37"
+
+
+def test_disabled_box_excluded_from_selection_and_adjustment(client: TestClient) -> None:
+    result = (
+        _run(
+            client,
+            [_box("12L", enabled="0"), _box("28L", enabled="1")],
+            [_quote("12L", "24", unit_price="1"), _quote("28L", "24")],
+        )
+        .raise_for_status()
+        .json()
+    )
+    segment = result["orders"][0]["proposals"][0]["segments"][0]
+    assert segment["box_id"] == "28L"
+    assert {item["box_id"] for item in segment["box_options"]} == {"28L"}

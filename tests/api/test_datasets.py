@@ -61,13 +61,13 @@ def test_import_status_preview_and_clear(client: TestClient) -> None:
     status = client.get("/api/v1/datasets").json()
     pv = next(item for item in status["datasets"] if item["kind"] == "pv")
     assert pv["loaded"] is True
-    assert pv["row_count"] == 234
+    assert pv["row_count"] == 235
     assert "pv" not in status["missing"]
 
     preview = client.get("/api/v1/datasets/pv/preview").json()
     assert preview["columns"][0] == "物料编码"
     assert client.get("/api/v1/master").json()["data"]["pv"][-2]["sap_code"] == "Z1"
-    assert preview["total"] == 234
+    assert preview["total"] == 235
 
     assert client.delete("/api/v1/datasets/pv").status_code == 204
     assert client.get("/api/v1/datasets/pv/preview").status_code == 404
@@ -90,7 +90,7 @@ def test_invalid_columns_keep_previous(client: TestClient) -> None:
 
     assert response.status_code == 422
     assert response.json()["code"] == "DATASET_COLUMNS_MISMATCH"
-    assert client.get("/api/v1/datasets/pv/preview").json()["total"] == 234
+    assert client.get("/api/v1/datasets/pv/preview").json()["total"] == 235
 
 
 def test_duplicate_keys_rejected(client: TestClient) -> None:
@@ -190,7 +190,7 @@ def test_restart_restores_datasets_and_preferences(tmp_path: Path) -> None:
         status = second.get("/api/v1/datasets").json()
         pv = next(item for item in status["datasets"] if item["kind"] == "pv")
         assert pv["loaded"] is True
-        assert second.get("/api/v1/datasets/pv/preview").json()["total"] == 234
+        assert second.get("/api/v1/datasets/pv/preview").json()["total"] == 235
         assert second.get("/api/v1/preferences").json() == {
             "preferences": {"hidden_order_columns": ["药物名称"]}
         }
@@ -207,7 +207,7 @@ def test_only_current_contracts_are_available(client: TestClient) -> None:
     status = client.get("/api/v1/datasets").json()
     assert {d["kind"] for d in status["datasets"]} == {"pv", "geo", "quotes"}
     assert "quotes" in status["missing"]
-    assert client.get("/api/v1/datasets/suppliers").json() == ["中集冷云"]
+    assert client.get("/api/v1/datasets/suppliers").json() == ["中集冷云", "生生"]
     assert client.get("/api/v1/datasets/quotes/preview").status_code == 404
     assert client.get("/api/v1/templates/zones").status_code == 422
     assert (
@@ -216,7 +216,7 @@ def test_only_current_contracts_are_available(client: TestClient) -> None:
         ).status_code
         == 200
     )
-    assert client.get("/api/v1/datasets/suppliers").json() == ["中集冷云"]
+    assert client.get("/api/v1/datasets/suppliers").json() == ["中集冷云", "生生"]
 
 
 def test_initial_master_data_matches_workbooks(tmp_path: Path) -> None:
@@ -224,16 +224,18 @@ def test_initial_master_data_matches_workbooks(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         repository = client.app.state.workspaces.original.datasets.repository
         for kind, name, count in (
-            ("pv", "ALDS-pv.xlsx", 232),
-            ("quotes", "ALDS-quotes-中集.xlsx", 5345),
-            ("geo", "箱型规格主数据(1).xlsx", 15),
+            ("pv", "MasterData - 产品主数据.csv", 233),
+            ("quotes", "MasterData - 供应商报价.csv", 24397),
+            ("geo", "MasterData - 箱型规格.csv", 108),
         ):
             initial = repository.latest(kind)
             assert initial is not None and initial.version == 1
             assert initial.row_count == count and initial.source_file == name
             assert initial.columns == tuple(FIELDS[kind])
             exported = client.get(f"{base}/{kind}/export")
-            response = client.post(f"{base}/{kind}/import", files=_upload(name, exported.content))
+            response = client.post(
+                f"{base}/{kind}/import", files=_upload(kind + ".xlsx", exported.content)
+            )
             assert response.is_success, response.text
             assert response.json()["imported"] == 0
             assert repository.latest(kind) == initial
@@ -280,8 +282,8 @@ def test_initial_data_repairs_legacy_workspace_once(tmp_path: Path) -> None:
     base = "/api/v1/datasets"
     with _client(tmp_path) as client:
         assert client.get(base).json()["missing"] == []
-        assert client.get(base + "/quotes/preview").json()["total"] == 5345
-        assert client.get(base + "/pv/preview").json()["total"] == 232
+        assert client.get(base + "/quotes/preview").json()["total"] == 24397
+        assert client.get(base + "/pv/preview").json()["total"] == 233
         assert client.delete(base + "/quotes").is_success
     with _client(tmp_path) as client:
         assert set(client.get(base).json()["missing"]) == {"quotes"}
@@ -318,7 +320,7 @@ def test_temperature_dictionary_persistence_usage_and_isolation(tmp_path: Path) 
             assert client.delete(f"/api/v1/datasets/{kind}").is_success
         for kind, values in [
             ("quotes", ["S1", "苏州", "北京", zones[-1], "B1", "150", "24"]),
-            ("geo", ["S1", "B1", "200", "200", "200", zones[-1]]),
+            ("geo", ["S1", "B1", "200", "200", "200", zones[-1], "1"]),
             ("pv", ["X", "测试", zones[-1], "100", "100", "100"]),
             ("cap", ["S1", "B1", "X", "3"]),
         ]:
@@ -437,13 +439,13 @@ def test_quote_temperature_excel_and_csv_merge_on_import(client: TestClient) -> 
     assert response.json()["added_temperatures"] == []
     assert response.json()["imported"] == 4
     assert client.get(base + "/temperatures").json() == [*before, "-35至-20℃"]
-    records = client.get(base + "/quotes/preview?offset=5345").json()["rows"]
+    records = client.get(base + "/quotes/preview?offset=24397").json()["rows"]
     assert [r[3] for r in records] == ["-25至-15℃"] * 2 + ["-35至-20℃"] * 2
     assert records[0][1:3] == ["苏州", "上海"]
     assert client.post(base + "/quotes/import", files=files).json()["added_temperatures"] == []
     template = load_workbook(BytesIO(client.get("/api/v1/templates/geo").content))
     assert "-35至-20℃" in template.worksheets[0].data_validations.dataValidation[0].formula1
-    geo = ",".join(FIELDS["geo"]) + "\nS2,B1,200,200,200,-35至-20℃"
+    geo = ",".join(FIELDS["geo"]) + "\nS2,B1,200,200,200,-35至-20℃,1"
     assert client.post(base + "/geo/import", files=_upload("geo.csv", geo.encode())).is_success
     assert (
         client.post(

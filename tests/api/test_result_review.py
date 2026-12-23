@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 
+import pytest
 from fastapi.testclient import TestClient
 
 from alds.application.packing_service import verify_proposal
@@ -15,6 +16,8 @@ from .test_simulations import (
     _seed_all,
     _seed_datasets,
 )
+
+pytestmark = pytest.mark.usefixtures("solver_defaults")
 
 
 def test_recalculation_restores_layout_for_target_without_repacking_other_tickets(

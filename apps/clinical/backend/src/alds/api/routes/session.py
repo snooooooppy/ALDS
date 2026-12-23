@@ -11,10 +11,19 @@ from alds.shared.errors import AppError
 router = APIRouter()
 
 
-class Login(BaseModel):
+class Credentials(BaseModel, extra="forbid"):
     username: str = Field(min_length=1, max_length=64)
     password: SecretStr = Field(min_length=1, max_length=256)
+
+
+class Login(Credentials):
     remember: bool = False
+
+
+@router.post("/session/register", status_code=201)
+def register(request: Request, body: Credentials) -> Response:
+    request.app.state.accounts.register(body.username, body.password.get_secret_value())
+    return Response(status_code=201)
 
 
 @router.get("/session", response_model=SessionResponse)
@@ -41,7 +50,7 @@ def login(request: Request, body: Login) -> Response:
     response.set_cookie(
         accounts.cookie,
         token,
-        path="/clinical/",
+        path="/",
         secure=accounts.secure,
         httponly=True,
         samesite="strict",
@@ -58,6 +67,6 @@ def logout(request: Request) -> Response:
     accounts.logout(request.cookies.get(accounts.cookie, ""))
     response = Response(status_code=204)
     response.delete_cookie(
-        accounts.cookie, path="/clinical/", secure=accounts.secure, httponly=True, samesite="strict"
+        accounts.cookie, path="/", secure=accounts.secure, httponly=True, samesite="strict"
     )
     return response

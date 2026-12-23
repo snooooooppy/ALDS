@@ -1,4 +1,4 @@
-"""Reusable spawned solvers. Only automatic recommendations use the second process."""
+"""Reusable spawned solvers. Additional workers only serve independent automatic selections."""
 
 import hashlib
 import json
@@ -180,11 +180,16 @@ def _selection_key(req: Row) -> str:
 
 def _worker_count() -> int:
     cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
-    return 2 if (cores or 1) >= 4 else 1
+    configured = os.getenv("ALDS_PACKING_WORKERS")
+    if configured is None:
+        return 2 if (cores or 1) >= 4 else 1
+    if configured not in ("1", "2", "3", "4"):
+        raise ValueError("ALDS_PACKING_WORKERS 必须为 1 至 4")
+    return min(cores or 1, int(configured))
 
 
 class PackingWorkers:
-    """One primary worker for layouts and a lazy helper for independent selections."""
+    """One layout worker and bounded, lazily started automatic selection workers."""
 
     def __init__(self) -> None:
         self.resume()
@@ -192,12 +197,12 @@ class PackingWorkers:
     def resume(self) -> None:
         # Frozen sessions keep a reference to this facade when leaving sample mode.
         self.primary = Worker()
-        self.helper = Worker() if _worker_count() > 1 else None
+        self.helpers = [Worker() for _ in range(_worker_count() - 1)]
 
     def close(self) -> None:
         self.primary.close()
-        if self.helper:
-            self.helper.close()
+        for helper in self.helpers:
+            helper.close()
 
     def run(self, req: Row, seconds: float = 2, cancel: Event | None = None) -> Row:
         return self.primary.run(req, seconds, cancel)
@@ -205,10 +210,10 @@ class PackingWorkers:
     def select(self, requests: Iterable[Problem], cache: dict[str, Row]) -> dict[Candidate, Row]:
         """Reuse verified layouts and native facts within one simulation. Never share failures."""
         results: dict[Candidate, Row] = {}
-        primary, helper = self.primary, self.helper
+        primary, helpers = self.primary, self.helpers
         # Bound the number of materialized problems even for large uploads. The
         # compressed layout cache spans chunks and both supplier scopes of this run.
-        with ThreadPoolExecutor(max_workers=1) as executor:
+        with ThreadPoolExecutor(max_workers=max(1, len(helpers))) as executor:
             for chunk in batched(requests, 256):
                 if primary.closed.is_set():
                     raise AppError("WORKSPACE_CHANGED", "工作区已切换，请重新测算", 409)
@@ -226,15 +231,15 @@ class PackingWorkers:
                 if not pending:
                     continue
                 # Each group has a single owner. Only the parent assembles quotes,
-                # in the original order, after both consumers have finished.
-                extra = (
+                # in the original order, after all consumers have finished.
+                extra = [
                     executor.submit(self._drain, helper, primary, pending)
-                    if helper and not helper.closed.is_set() and len(pending) > 1
-                    else None
-                )
+                    for helper in helpers[: len(pending) - 1]
+                    if not helper.closed.is_set()
+                ]
                 done = self._drain(primary, primary, pending)
-                if extra:
-                    done.extend(extra.result())
+                for future in extra:
+                    done.extend(future.result())
                 for ticket, key, answer in done:
                     results[ticket] = answer
                     if answer["status"] == "FEASIBLE":

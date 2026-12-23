@@ -1,3 +1,4 @@
+import { ResizableTable, ResizeHeader } from '@alds/workbench/resizable-table';
 import { useHeaderFilters } from '@alds/workbench/table';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { DownOutlined } from '@ant-design/icons';
@@ -181,128 +182,130 @@ export function OrderDetail({
               </button>
             </div>
           )}
-          <table className="box-detail" aria-label={'箱组明细 ' + order.order_id}>
-            <colgroup>
-              <col style={{ width: 170 }} />
-              <col />
-              <col style={{ width: 88 }} />
-              <col style={{ width: 228 }} />
-              <col style={{ width: 88 }} />
-              <col style={{ width: 'var(--amount)' }} />
-            </colgroup>
-            <thead>
-              <tr>
-                <th>{table.header('sap', 'SAP 编码')}</th>
-                <th>
-                  <div className="drug-header">
-                    {table.header('drug', '药品名称')}与{table.header('zone', '温区')}
-                  </div>
-                </th>
-                <th className="align-end">{table.header('qty', '数量')}</th>
-                <th>{table.header('box', '推荐箱型')}</th>
-                <th className="align-center">{table.header('count', '箱数')}</th>
-                <th className="align-end">{table.header('amount', '箱组金额')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {groupedLines(table.rows).map(({ row, span }) => {
-                const s = row.segment;
-                const size = row.temporary_dimensions;
-                const unitPrice = s?.box_parts?.length
-                  ? s.box_parts.map((p) => money(p.unit_price)).join(' / ')
-                  : money(s?.unit_price);
-                return (
-                  <tr key={row.unit_id + ':' + row.index}>
-                    <td className="code">
-                      {row.sap_code}
-                      {size && (
-                        <small className="temporary-size" title="仅用于本批次，未写入产品主数据">
-                          临时尺寸 {size.length_mm} × {size.width_mm} × {size.height_mm} mm
-                        </small>
-                      )}
-                    </td>
-                    <td>
-                      <div className="drug-name">
-                        <b>{row.drug_name}</b>
-                        <span className="temp-dot" {...changeMarker(s, 'zone_id')}>
-                          {row.zone_label || s?.zone_label || '—'}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="num">
-                      <b>{row.qty}</b>
-                    </td>
-                    {span > 0 &&
-                      (s ? (
-                        <>
-                          <td
-                            rowSpan={span}
-                            title={
-                              s.minimum_cost_confirmed == null
-                                ? undefined
-                                : s.minimum_cost_confirmed
-                                  ? '本温区最低价已确认'
-                                  : '本温区最低价未确认'
-                            }
-                            {...changeMarker(s, 'box_id')}
-                          >
-                            <div className="box-model">
-                              {s.editable && s.box_options?.length ? (
-                                <div className="box-select">
-                                  <select
-                                    aria-label="推荐箱型"
-                                    disabled={readOnly}
-                                    value={s.box_id ?? ''}
-                                    onChange={(e) => changeBox(s, e.target.value)}
-                                  >
-                                    {s.box_options.map((o) => (
-                                      <option key={o.box_id} value={o.box_id}>
-                                        {o.label || o.box_id}
-                                      </option>
-                                    ))}
-                                  </select>
-                                  <DownOutlined aria-hidden />
-                                </div>
-                              ) : s.box_parts?.length ? (
-                                boxLabel(s)
+          <div className="column-scroll">
+            <ResizableTable
+              initialWidths={[170, undefined, 88, 228, 88, 'var(--amount)']}
+              className="box-detail"
+              aria-label={'箱组明细 ' + order.order_id}
+            >
+              <thead>
+                <tr>
+                  <ResizeHeader>{table.header('sap', 'SAP 编码')}</ResizeHeader>
+                  <ResizeHeader>
+                    <div className="drug-header">
+                      {table.header('drug', '药品名称')}与{table.header('zone', '温区')}
+                    </div>
+                  </ResizeHeader>
+                  <ResizeHeader className="align-end">{table.header('qty', '数量')}</ResizeHeader>
+                  <ResizeHeader>{table.header('box', '推荐箱型')}</ResizeHeader>
+                  <ResizeHeader className="align-center">
+                    {table.header('count', '箱数')}
+                  </ResizeHeader>
+                  <ResizeHeader className="align-end">
+                    {table.header('amount', '箱组金额')}
+                  </ResizeHeader>
+                </tr>
+              </thead>
+              <tbody>
+                {groupedLines(table.rows).map(({ row, span }) => {
+                  const s = row.segment;
+                  const size = row.temporary_dimensions;
+                  const unitPrice = s?.box_parts?.length
+                    ? s.box_parts.map((p) => money(p.unit_price)).join(' / ')
+                    : money(s?.unit_price);
+                  return (
+                    <tr key={row.unit_id + ':' + row.index}>
+                      <td className="code">
+                        {row.sap_code}
+                        {size && (
+                          <small className="temporary-size" title="仅用于本批次，未写入产品主数据">
+                            临时尺寸 {size.length_mm} × {size.width_mm} × {size.height_mm} mm
+                          </small>
+                        )}
+                      </td>
+                      <td>
+                        <div className="drug-name">
+                          <b>{row.drug_name}</b>
+                          <span className="temp-dot" {...changeMarker(s, 'zone_id')}>
+                            {row.zone_label || s?.zone_label || '—'}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="num">
+                        <b>{row.qty}</b>
+                      </td>
+                      {span > 0 &&
+                        (s ? (
+                          <>
+                            <td
+                              rowSpan={span}
+                              title={
+                                s.minimum_cost_confirmed == null
+                                  ? undefined
+                                  : s.minimum_cost_confirmed
+                                    ? '本温区最低价已确认'
+                                    : '本温区最低价未确认'
+                              }
+                              {...changeMarker(s, 'box_id')}
+                            >
+                              <div className="box-model">
+                                {s.editable && s.box_options?.length ? (
+                                  <div className="box-select">
+                                    <select
+                                      aria-label="推荐箱型"
+                                      disabled={readOnly}
+                                      value={s.box_id ?? ''}
+                                      onChange={(e) => changeBox(s, e.target.value)}
+                                    >
+                                      {s.box_options.map((o) => (
+                                        <option key={o.box_id} value={o.box_id}>
+                                          {o.label || o.box_id}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <DownOutlined aria-hidden />
+                                  </div>
+                                ) : s.box_parts?.length ? (
+                                  boxLabel(s)
+                                ) : (
+                                  s.box_id || '待指定'
+                                )}
+                                {order.rows.length > 1 && (
+                                  <small title="该温区货物总体积占箱组有效容积的比例">
+                                    装载率 {utilizationText(utilization(s))}
+                                  </small>
+                                )}
+                              </div>
+                            </td>
+                            <td
+                              className="box-count"
+                              rowSpan={span}
+                              {...changeMarker(s, 'box_count')}
+                            >
+                              {s.editable ? (
+                                <CountInput segment={s} readOnly={readOnly} change={changeCount} />
                               ) : (
-                                s.box_id || '待指定'
+                                s.box_count
                               )}
-                              {order.rows.length > 1 && (
-                                <small title="该温区货物总体积占箱组有效容积的比例">
-                                  装载率 {utilizationText(utilization(s))}
-                                </small>
+                            </td>
+                            <td className="num" rowSpan={span} title={'单价 ' + unitPrice}>
+                              {s.manual_price && (
+                                <small {...changeMarker(s, 'unit_price')}>单价 {unitPrice}</small>
                               )}
-                            </div>
+                              <b>{money(s.amount)}</b>
+                            </td>
+                          </>
+                        ) : (
+                          <td colSpan={3} rowSpan={span}>
+                            {pending ? '待复核装箱方案' : '暂无可用箱型'}
                           </td>
-                          <td
-                            className="box-count"
-                            rowSpan={span}
-                            {...changeMarker(s, 'box_count')}
-                          >
-                            {s.editable ? (
-                              <CountInput segment={s} readOnly={readOnly} change={changeCount} />
-                            ) : (
-                              s.box_count
-                            )}
-                          </td>
-                          <td className="num" rowSpan={span} title={'单价 ' + unitPrice}>
-                            {s.manual_price && (
-                              <small {...changeMarker(s, 'unit_price')}>单价 {unitPrice}</small>
-                            )}
-                            <b>{money(s.amount)}</b>
-                          </td>
-                        </>
-                      ) : (
-                        <td colSpan={3} rowSpan={span}>
-                          {pending ? '待复核装箱方案' : '暂无可用箱型'}
-                        </td>
-                      ))}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                        ))}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </ResizableTable>
+          </div>
         </div>
       </td>
     </tr>

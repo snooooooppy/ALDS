@@ -1,3 +1,4 @@
+import { ResizableTable, ResizeHeader } from '@alds/workbench/resizable-table';
 import { useState } from 'react';
 import {
   previewAdjustment,
@@ -214,13 +215,15 @@ export function AdjustmentDialog({
         </div>
       )}
       <div className="tblwrap">
-        <table className="adjustment-grid">
+        <ResizableTable scopeKey={String(contractOnly)} className="adjustment-grid">
           <thead>
             <tr>
-              <th>{table.header('zone', '温区')}</th>
-              <th>{table.header('box', '箱型')}</th>
-              <th>{table.header('count', '箱数')}</th>
-              {!contractOnly && <th>{table.header('price', '人工单价（可选）')}</th>}
+              <ResizeHeader>{table.header('zone', '温区')}</ResizeHeader>
+              <ResizeHeader>{table.header('box', '箱型')}</ResizeHeader>
+              <ResizeHeader>{table.header('count', '箱数')}</ResizeHeader>
+              {!contractOnly && (
+                <ResizeHeader>{table.header('price', '人工单价（可选）')}</ResizeHeader>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -311,7 +314,7 @@ export function AdjustmentDialog({
               );
             })}
           </tbody>
-        </table>
+        </ResizableTable>
       </div>
       {error ? <p className="form-error">{error}</p> : null}
       {preview && !changed ? (

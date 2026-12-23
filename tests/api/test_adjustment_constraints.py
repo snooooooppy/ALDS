@@ -11,6 +11,9 @@ _COLD = "2-8℃"
 _AMBIENT = "15-25℃"
 
 
+pytestmark = pytest.mark.usefixtures("solver_defaults")
+
+
 def _seed(client: TestClient) -> None:
     offers = [
         (supplier, zone, box, price)

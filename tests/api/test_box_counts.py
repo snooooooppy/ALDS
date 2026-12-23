@@ -9,6 +9,8 @@ from openpyxl import load_workbook
 
 from .test_simulations import _order_csv, _order_row, _path_order_id, _replace_master
 
+pytestmark = pytest.mark.usefixtures("solver_defaults")
+
 
 def _simulate(
     client: TestClient, count: int, *, large_price: str | None = None
@@ -72,8 +74,13 @@ def test_auto_and_fixed_cartons_can_exceed_five(client: TestClient, count: int) 
     )
     assert batch["boxes"] == [{"supplier": "A", "box": "M", "count": count}]
     data = client.get(base + "/exports/appointment").raise_for_status().content
-    sheet = load_workbook(BytesIO(data)).active
-    assert (sheet["K2"].value, sheet["L2"].value, sheet["N2"].value) == ("M", count, 12 * count)
+    book = load_workbook(BytesIO(data))
+    sheet = book["供应商预约信息"]
+    assert (sheet["S2"].value, sheet["T2"].value, book["原订单推荐信息"]["AM2"].value) == (
+        "M",
+        count,
+        12 * count,
+    )
 
 
 def test_manual_cartons_must_all_be_used_and_never_exceed_units(client: TestClient) -> None:

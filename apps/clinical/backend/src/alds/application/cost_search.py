@@ -170,20 +170,19 @@ def refine(
                     results[ticket] = answer
 
     if pending:
-        with ThreadPoolExecutor(max_workers=1) as executor:
+        with ThreadPoolExecutor(max_workers=max(1, len(workers.helpers))) as executor:
             for stage in range(1, len(ROUND_SECONDS) + 1):
                 queue = deque(sorted(pending, key=priority))
                 if monotonic() >= deadline:
                     break
-                helper = workers.helper
-                extra = (
+                extra = [
                     executor.submit(drain, helper, stage, queue)
-                    if helper and not helper.closed.is_set() and len(queue) > 1
-                    else None
-                )
+                    for helper in workers.helpers[: len(queue) - 1]
+                    if not helper.closed.is_set()
+                ]
                 drain(workers.primary, stage, queue)
-                if extra:
-                    extra.result()
+                for future in extra:
+                    future.result()
     for key, req in pending.items():
         for ticket in groups[key]:
             answer = results[ticket]

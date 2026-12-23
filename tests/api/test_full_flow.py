@@ -176,9 +176,16 @@ def test_full_execution_flow(seeded_client: TestClient) -> None:
     assert execution[7] == "是"
 
     appointment_book = load_workbook(io.BytesIO(appointment_export.content))
-    assert appointment_book.sheetnames == ["Sheet1"]
-    detail_rows = list(appointment_book["Sheet1"].iter_rows(values_only=True))
+    assert appointment_book.sheetnames == ["原订单推荐信息", "供应商预约信息", "箱型数量汇总"]
+    detail_rows = list(appointment_book["原订单推荐信息"].iter_rows(values_only=True))
     assert len(detail_rows) == 65  # 64 行订单明细和 1 行表头
+
+    booking = list(appointment_book.worksheets[1].values)
+    assert booking[0][:3] == ("序号", "供应商", "取件日期")
+    assert all(row[1] and row[2:5] == (None, None, None) for row in booking[1:])
+    assert sum(row[19] for row in booking[1:]) == sum(
+        row[2] for row in list(appointment_book.worksheets[2].values)[1:]
+    )
 
     # 保存后撤销提交，导出重新被拦截
     second_save = client.patch(path, json={**body, "expected_revision": 1, "draft_id": None})

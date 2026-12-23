@@ -41,7 +41,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def handle_validation_error(
         request: Request, exc: RequestValidationError
     ) -> JSONResponse:
-        if request.url.path.endswith("/session/login"):
+        if request.url.path.endswith(("/session/login", "/session/register")):
             return JSONResponse(
                 status_code=422,
                 content=_payload("LOGIN_INVALID", "请检查账号和口令", _request_id(request), []),

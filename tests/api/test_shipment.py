@@ -49,7 +49,7 @@ def test_confirmed_subset_and_archive(client: TestClient) -> None:
         if kind == "appointment":
             rows = list(book.worksheets[0].values)
             assert len(rows) == 2
-            assert rows[1][3] == order["plan_no"]
+            assert rows[1][1] == order["plan_no"]
         else:
             archived = recent[-1]["cost"]
             assert archived["benchmark_count"] == archived["pool_count"] == 1

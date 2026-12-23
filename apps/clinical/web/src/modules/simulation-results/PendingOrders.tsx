@@ -1,3 +1,4 @@
+import { ResizableTable, ResizeHeader } from '@alds/workbench/resizable-table';
 import { memo, useMemo, useState } from 'react';
 import { ExclamationCircleFilled } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
@@ -66,11 +67,11 @@ export const PendingOrders = memo(function PendingOrders({
         )}
         {open && (
           <div className="tblwrap pending-orders">
-            <table>
+            <ResizableTable>
               <thead>
                 <tr>
-                  <th>{table.header('order', '订单号')}</th>
-                  <th>{table.header('issue', '待维护原因')}</th>
+                  <ResizeHeader>{table.header('order', '订单号')}</ResizeHeader>
+                  <ResizeHeader>{table.header('issue', '待维护原因')}</ResizeHeader>
                 </tr>
               </thead>
               <tbody>
@@ -85,7 +86,7 @@ export const PendingOrders = memo(function PendingOrders({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </ResizableTable>
           </div>
         )}
       </details>

@@ -1,3 +1,5 @@
+import { ColumnResize, useColumnSizing } from '@alds/workbench/column-sizing';
+import { ResizeHeader } from '@alds/workbench/resizable-table';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Modal, Select, Space, Table } from 'antd';
 import { API_PREFIX, request } from '@/services/httpClient';
@@ -58,6 +60,7 @@ function RecoveryDialog({
   saved: (s: Snapshot) => void;
 }) {
   const url = API_PREFIX + '/governance/master/' + kind;
+  const { widths, total, resize: resizeColumns } = useColumnSizing(kind);
   const [history, setHistory] = useState<History>();
   const [target, setTarget] = useState<string>();
   const [action, setAction] = useState<Action>('restore');
@@ -210,25 +213,38 @@ function RecoveryDialog({
                 ? '共 ' + preview.changes.length + ' 条变更'
                 : '与当前版本一致'}
             </strong>
-            <Table
-              size="small"
-              pagination={{ pageSize: 6 }}
-              rowKey="identity"
-              dataSource={preview.changes}
-              scroll={{ y: 300 }}
-              columns={[
-                {
-                  title: '记录',
-                  render: (_, r: Diff) => (
-                    <>
-                      {!r.before ? '新增' : !r.after ? '移除' : '修改'} · {keyLabel(r.identity)}
-                    </>
-                  ),
-                },
-                { title: '当前值', render: (_, r: Diff) => values(r, 'before') },
-                { title: '发布后', render: (_, r: Diff) => values(r, 'after') },
-              ]}
-            />
+            <ColumnResize.Provider value={resizeColumns}>
+              <Table
+                size="small"
+                pagination={{ pageSize: 6 }}
+                rowKey="identity"
+                dataSource={preview.changes}
+                components={{ header: { cell: ResizeHeader } }}
+                style={total ? { width: total, maxWidth: '100%' } : undefined}
+                scroll={{ x: total, y: 300 }}
+                columns={[
+                  {
+                    title: '记录',
+                    width: widths?.[0],
+                    render: (_, r: Diff) => (
+                      <>
+                        {!r.before ? '新增' : !r.after ? '移除' : '修改'} · {keyLabel(r.identity)}
+                      </>
+                    ),
+                  },
+                  {
+                    title: '当前值',
+                    width: widths?.[1],
+                    render: (_, r: Diff) => values(r, 'before'),
+                  },
+                  {
+                    title: '发布后',
+                    width: widths?.[2],
+                    render: (_, r: Diff) => values(r, 'after'),
+                  },
+                ]}
+              />
+            </ColumnResize.Provider>
           </>
         )}
       </Space>

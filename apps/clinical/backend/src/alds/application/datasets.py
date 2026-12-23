@@ -206,10 +206,10 @@ class DatasetService:
             self.invalidate()
         warnings = []
         if kind is DatasetKind.QUOTES:
-            boxes = {master.business_key("geo", b) for b in data["geo"]}
+            boxes = {master.business_key("geo", b) for b in data["geo"] if b.get("enabled") != "0"}
             pending = sum(master.business_key("geo", q) not in boxes for q in incoming.values())
             if pending:
-                warnings.append(f"{pending} 条报价未匹配箱型规格，待补齐后参与测算")
+                warnings.append(f"{pending} 条报价未匹配启用的箱型规格，待补齐或启用后参与测算")
         return DatasetImportResult(kind, len(additions), False, warnings, [])
 
     def preview(self, kind: DatasetKind, offset: int = 0) -> DatasetPreviewResult:

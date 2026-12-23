@@ -37,6 +37,7 @@ export const columns: Record<Tab, Row> = {
     inner_w_mm: '宽（mm）',
     inner_h_mm: '高（mm）',
     temperature: '适用温区',
+    enabled: '是否启用',
     volume: '有效容积（L）',
   },
   pv: {
@@ -115,7 +116,7 @@ export function volume(r: Row, tab: Tab) {
 }
 export function blank(tab: Tab, r: Row = {}): Row {
   const row: Row = { ...r, id: crypto.getRandomValues(new Uint32Array(4)).join('-') };
-  if (tab === 'zones') row.enabled = '1';
+  if (tab === 'zones' || tab === 'geo') row.enabled ??= '1';
   return row;
 }
 export async function preview(tab: Tab, file: File) {
@@ -185,6 +186,7 @@ export function pending(tab: Tab, rows: Row[], data: Tables) {
     const reasons: string[] = [];
     if (!(+r.duration_hours > 0)) reasons.push('待补时效');
     if (!box) reasons.push('待补箱型');
+    else if (box.enabled === '0') reasons.push('箱型已停用');
     else if (missingDimensions('geo', box)) reasons.push('箱型待补尺寸');
     if (reasons.length) blocked.set(r.id, reasons.join('，'));
   }

@@ -179,9 +179,9 @@ def test_subset_uses_all_tariffs_without_inviting_other_carriers(
     assert workbook["成本汇总"]["B3"].value == float(current)
     assert workbook["成本汇总"]["B5"].value == float(saving)
     appointment = load_workbook(BytesIO(client.get(url + "/exports/appointment").content))
-    assert appointment.active.max_row == 2
-    assert appointment.active["B2"].value == supplier
-    assert appointment.active["D2"].value == "P002"
+    assert appointment["原订单推荐信息"].max_row == 2
+    assert appointment["原订单推荐信息"]["AJ2"].value == supplier
+    assert appointment["原订单推荐信息"]["B2"].value == "P002"
 
 
 def test_manual_amount_never_becomes_the_benchmark(client: TestClient) -> None:

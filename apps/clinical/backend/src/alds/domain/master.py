@@ -27,6 +27,7 @@ FIELDS = {
         "inner_w_mm": "宽（mm）",
         "inner_h_mm": "高（mm）",
         "temperature": "适用温区",
+        "enabled": "是否启用",
     },
     "quotes": {
         "supplier_id": "供应商",
@@ -87,6 +88,8 @@ def liters(row: dict[str, str]) -> Decimal:
 
 def normalized_row(kind: str, row: dict[str, str]) -> dict[str, str]:
     result = {k: row.get(k, "").strip() for k in FIELDS[kind]}
+    if kind == "geo" and "enabled" not in row:
+        result["enabled"] = "1"
     if result.get("supplier_id") == "中集":
         result["supplier_id"] = "中集冷云"
     if kind == "quotes":
@@ -125,6 +128,8 @@ def validate(
                     raise ValueError("标识符无效")
                 if k == "box_id" and "," in v:
                     raise ValueError("箱型编码不能包含混箱分隔符英文逗号")
+                if k == "enabled" and v not in ("0", "1"):
+                    raise ValueError("是否启用须为 1 或 0")
                 if k == "temperature" and v not in allowed:
                     raise ValueError("请选择温区字典中已启用的温区")
                 if k in ("origin_city", "dest_city") and v.endswith(("省", "自治区")):

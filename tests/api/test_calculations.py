@@ -36,7 +36,9 @@ def submit(client, key):
 
 
 def setup(app, client, name="alice"):
-    app.state.accounts.manage("create", name, PASSWORD)
+    app.state.accounts.manage(
+        "create", name, PASSWORD, maintain=name == "alice", admin=name == "alice"
+    )
     login(client, name)
     if name == "alice":
         _seed_datasets(client)

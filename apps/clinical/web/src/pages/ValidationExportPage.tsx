@@ -150,7 +150,7 @@ export function ExportDialog({
           </article>
           <article>
             <b>2. 供应商发运预约单.xlsx</b>
-            <p>按订单列出药品明细、各温区箱型、箱数、单箱金额和整票金额。</p>
+            <p>包含原订单推荐信息、按供应商分组的预约信息和箱型数量汇总。</p>
             <DownloadLink
               download
               href={reportUrl(batch.simulation_id, 'appointment')}

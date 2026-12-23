@@ -11,6 +11,8 @@ from alds.application.packing_service import verify_proposal
 
 from .test_simulations import _order_csv, _order_row, _replace_master, _seed_datasets
 
+pytestmark = pytest.mark.usefixtures("solver_defaults")
+
 
 def _load(client: TestClient, rows: list[dict[str, str]]) -> None:
     client.post(

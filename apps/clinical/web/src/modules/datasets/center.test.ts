@@ -25,6 +25,7 @@ const pv: Row = {
 };
 const box: Row = {
   id: 'geo',
+  enabled: '1',
   supplier_id: '甲',
   box_id: '12L',
   inner_l_mm: '200',
@@ -117,6 +118,9 @@ describe('主数据的业务键和待维护状态', () => {
     ]) {
       expect(pending('quotes', [quote], { ...data, geo }).get('q')).toBe('待补箱型');
     }
+    expect(blank('geo').enabled).toBe('1');
+    const disabled = [{ ...box, enabled: '0' }];
+    expect(pending('quotes', [quote], { ...data, geo: disabled }).get('q')).toBe('箱型已停用');
     const geo = [{ ...box, inner_l_mm: '0' }];
     expect(pending('quotes', [quote], { ...data, geo }).get('q')).toBe('箱型待补尺寸');
   });
@@ -150,6 +154,7 @@ describe('增量导入草稿', () => {
       'inner_w_mm',
       'inner_h_mm',
       'temperature',
+      'enabled',
     ]);
     expect(Object.keys(payload.data.pv[0])).toHaveLength(6);
     expect(Object.keys(payload.data.quotes[0])).toHaveLength(7);

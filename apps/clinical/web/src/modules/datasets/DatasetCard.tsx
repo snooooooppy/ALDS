@@ -1,3 +1,4 @@
+import { ResizableTable, ResizeHeader } from '@alds/workbench/resizable-table';
 import { useRef, useState } from 'react';
 import {
   clearDataset,
@@ -354,12 +355,12 @@ export function DatasetCard({
             </a>
           </p>
           <div className="tblwrap">
-            <table>
+            <ResizableTable scopeKey={status.kind}>
               <thead inert={busy || !!edit}>
                 <tr>
-                  <th>操作</th>
+                  <ResizeHeader>操作</ResizeHeader>
                   {preview.columns.map((column) => (
-                    <th key={column}>{table.header(column, column)}</th>
+                    <ResizeHeader key={column}>{table.header(column, column)}</ResizeHeader>
                   ))}
                 </tr>
               </thead>
@@ -440,7 +441,7 @@ export function DatasetCard({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </ResizableTable>
           </div>
         </Modal>
       ) : null}

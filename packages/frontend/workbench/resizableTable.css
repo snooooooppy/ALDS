@@ -1,0 +1,32 @@
+th > .column-resizer {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: 7px;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+  z-index: 3;
+}
+th > .column-resizer::after {
+  content: '';
+  position: absolute;
+  inset: 22% 1px 22% auto;
+  width: 1px;
+  background: #8399ae55;
+}
+th > .column-resizer:is(:hover, :active, :focus-visible)::after {
+  inset-block: 0;
+  width: 3px;
+  background: #147f9c;
+}
+table[data-adjusted] > :is(thead, tbody) > tr > :is(th, td):not([colspan]) {
+  overflow-wrap: anywhere;
+}
+table[data-adjusted] > tbody > tr > td > :is(input:not([type='checkbox']), select) {
+  min-width: 0 !important;
+  max-width: 100%;
+}
+.column-scroll {
+  overflow-x: auto;
+}

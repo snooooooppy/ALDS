@@ -1,3 +1,4 @@
+import { ResizableTable, ResizeHeader } from '@alds/workbench/resizable-table';
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -804,15 +805,15 @@ function LayoutComparison({ bin, options }: { bin: Bin; options: Bin[] }) {
   );
   return (
     <>
-      <table>
+      <ResizableTable>
         <thead>
           <tr>
-            <th>{table.header('name', '摆放')}</th>
-            <th>{table.header('layers', '叠层')}</th>
-            <th>{table.header('height', '堆高')}</th>
-            <th>{table.header('spread', '柱顶高差')}</th>
-            <th>{table.header('center', centerName(bin) + '高度')}</th>
-            <th>{table.header('offset', '偏移')}</th>
+            <ResizeHeader>{table.header('name', '摆放')}</ResizeHeader>
+            <ResizeHeader>{table.header('layers', '叠层')}</ResizeHeader>
+            <ResizeHeader>{table.header('height', '堆高')}</ResizeHeader>
+            <ResizeHeader>{table.header('spread', '柱顶高差')}</ResizeHeader>
+            <ResizeHeader>{table.header('center', centerName(bin) + '高度')}</ResizeHeader>
+            <ResizeHeader>{table.header('offset', '偏移')}</ResizeHeader>
           </tr>
         </thead>
         <tbody>
@@ -831,7 +832,7 @@ function LayoutComparison({ bin, options }: { bin: Bin; options: Bin[] }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </ResizableTable>
       {table.active && (
         <button type="button" onClick={table.reset}>
           清除列筛选和排序

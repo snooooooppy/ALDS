@@ -34,6 +34,24 @@ def _key(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
 
 
+def _limited_derive(password: str, salt: bytes) -> bytes:
+    if not _VERIFY.acquire(timeout=2):
+        raise AppError("LOGIN_BUSY", "请稍后重试", 429)
+    try:
+        return _derive(password, salt)
+    finally:
+        _VERIFY.release()
+
+
+def _validate_password(password: str) -> None:
+    if not 12 <= len(password) <= 256 or not password.strip():
+        raise ValueError("密码长度须为 12 至 256 个字符，不能全为空格")
+
+
+def _valid_name(name: str) -> bool:
+    return bool(name) and len(name) <= 64 and name.isprintable() and name.strip() == name
+
+
 class Accounts:
     def __init__(self, path: Path, *, secure: bool = True):
         self.secure = secure
@@ -91,6 +109,7 @@ class Accounts:
                 if mode == "http-test" and self.secure:
                     db.execute("DELETE FROM clinical_session")
                     db.execute("UPDATE clinical_account SET reset_required=1")
+                    db.execute("DELETE FROM schema_meta WHERE key='admin_activation'")
                 db.execute(
                     "INSERT OR REPLACE INTO schema_meta VALUES('clinical_transport',?)", (target,)
                 )
@@ -130,6 +149,52 @@ class Accounts:
             (action, int(time.time()), name),
         )
 
+    def bootstrap_admin(self) -> None:
+        """Provision only an empty identity store. Never reset an existing administrator."""
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            # Retire pending first-use setup without changing passwords or transport resets.
+            db.execute(
+                "UPDATE clinical_account SET reset_required=0 "
+                "WHERE username='admin' AND reset_required=2"
+            )
+            db.execute("DELETE FROM schema_meta WHERE key='admin_activation'")
+            if db.execute("SELECT 1 FROM clinical_account LIMIT 1").fetchone():
+                return
+            salt = secrets.token_bytes(16)
+            row = db.execute(
+                "INSERT INTO clinical_account(username,salt,verifier,admin,maintain) "
+                "VALUES('admin',?,?,1,1)",
+                (salt, _derive("admin123", salt)),
+            )
+            db.execute(
+                "UPDATE preference SET key=? WHERE key='preferences'",
+                (f"preferences.{row.lastrowid}",),
+            )
+            self._audit(db, "admin", "bootstrap")
+
+    def register(self, name: str, password: str) -> None:
+        if not _valid_name(name) or name.casefold() == "admin":
+            raise AppError("INVALID_USERNAME", "用户名无效或已保留，请更换用户名", 422)
+        try:
+            _validate_password(password)
+        except ValueError as exc:
+            raise AppError("INVALID_PASSWORD", str(exc), 422) from exc
+        salt = secrets.token_bytes(16)
+        verifier = _limited_derive(password, salt)
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute(
+                "SELECT 1 FROM clinical_account WHERE username=? COLLATE NOCASE", (name,)
+            ).fetchone():
+                raise AppError("USERNAME_TAKEN", "该用户名已被使用", 409)
+            db.execute(
+                "INSERT INTO clinical_account(username,salt,verifier,admin,maintain) "
+                "VALUES(?,?,?,0,0)",
+                (name, salt, verifier),
+            )
+            self._audit(db, name, "register")
+
     def manage(
         self,
         action: str,
@@ -139,11 +204,10 @@ class Accounts:
         admin: bool = False,
         maintain: bool = False,
     ) -> None:
-        if not name or len(name) > 64 or not name.isprintable() or name.strip() != name:
+        if not _valid_name(name):
             raise ValueError("请输入有效的账号名")
         if action in {"create", "reset"}:
-            if not 12 <= len(password) <= 256:
-                raise ValueError("口令长度须为 12 至 256 个字符")
+            _validate_password(password)
             salt = secrets.token_bytes(16)
             verifier = _derive(password, salt)
         with closing(self.connect()) as db, db:
@@ -198,12 +262,7 @@ class Accounts:
                 "AND enabled AND NOT reset_required",
                 (name,),
             ).fetchone()
-            if not _VERIFY.acquire(timeout=2):
-                raise AppError("LOGIN_BUSY", "请稍后重试", 429)
-            try:
-                derived = _derive(password, row[1] if row else bytes(16))
-            finally:
-                _VERIFY.release()
+            derived = _limited_derive(password, row[1] if row else bytes(16))
             denied = AppError("LOGIN_FAILED", "账号或口令不正确", 401)
             if not row or not secrets.compare_digest(derived, row[2]):
                 raise denied
