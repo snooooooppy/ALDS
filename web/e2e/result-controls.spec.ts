@@ -509,13 +509,12 @@ test('测算时显示阶段，最高单箱装载率排序在修改保存后保�
   );
   await expect(dialog.getByRole('status')).toContainText('正在计算装箱方案');
   await expect(dialog.locator('dd').first()).toHaveText('50 票');
-  const log = dialog.getByRole('region', { name: '装箱演算示意' });
+  const log = dialog.getByRole('region', { name: '装箱算法' });
   await expect(log.getByRole('listitem')).toHaveCount(4);
-  await log.getByRole('button', { name: '暂停轮播' }).click();
+  await expect(log.getByRole('button')).toHaveCount(0);
   const frozen = await log.locator('ol').innerText();
   await expect(dialog.locator('time')).toHaveText(/已用 [3-9] 秒/);
-  expect(await log.locator('ol').innerText()).toBe(frozen);
-  await log.getByRole('button', { name: '继续轮播' }).click();
+
   await expect.poll(() => log.locator('ol').innerText()).not.toBe(frozen);
   await expect(log.getByRole('listitem').last()).toContainText(/P1\d\d/);
   await expect(dialog.getByRole('status')).toContainText('正在计算装箱方案');

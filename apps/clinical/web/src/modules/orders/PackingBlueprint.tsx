@@ -148,7 +148,7 @@ export const PackingBlueprint = memo(function PackingBlueprint({ active }: { act
           </text>
         </g>
       </svg>
-      <span>三维堆叠示意</span>
+      <span>三维空间排布</span>
     </div>
   );
 });

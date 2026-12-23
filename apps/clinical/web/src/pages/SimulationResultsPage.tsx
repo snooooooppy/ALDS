@@ -50,7 +50,8 @@ import {
   utilizationText,
 } from '@/modules/simulation-results/selectors';
 import { useEffect, useMemo, useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { jobsUrl, type Job } from '@/services/calculations';
 import PackingViewer from '@/modules/packing/PackingViewer';
 import { PreviewBoundary } from '@/modules/packing/PreviewBoundary';
 import { AdjustmentDialog } from '@/modules/simulation-results/AdjustmentDialog';
@@ -78,7 +79,7 @@ import { ExportDialog } from './ValidationExportPage';
 import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
 import { warehouse } from '@/config/warehouse';
 import type { components } from '@/services/generated/api-types';
-import { account, selection, API_PREFIX, request } from '@/services/httpClient';
+import { account, selection, API_PREFIX, request, bindReportBatch } from '@/services/httpClient';
 import { shipment, restoreRecommendation } from '@/services/api';
 import { ApiError } from '@/services/apiError';
 import { useToast } from '@/shared/hooks/useToast';
@@ -96,27 +97,44 @@ const CostAnalysis = lazy(() =>
   })),
 );
 export function SimulationResultsPage() {
-  const id = useWorkbenchStore((s) => s.simulationId);
+  const [params] = useSearchParams();
+  const report = params.get('report');
+  const current = useWorkbenchStore((s) => s.simulationId);
+  const id = report || current;
   const sample = useWorkbenchStore((s) => s.sample);
   const { data: plans = [] } = useQuery({
     queryKey: ['saved-plans', account.id, selection.batch],
     queryFn: () => request<components['schemas']['PlanEntry'][]>(API_PREFIX + '/plans'),
-    enabled: !!account.id && !!selection.batch && !sample,
+    enabled: !report && !!account.id && !!selection.batch && !sample,
     refetchInterval: 5000,
   });
   useEffect(() => {
     if (!id && plans.length && !sample) useWorkbenchStore.setState({ simulationId: plans[0].id });
   }, [id, plans, sample]);
-  return <PlanResults key={id} plans={plans} />;
+  return (
+    <PlanResults
+      key={report ? 'report:' + report : id}
+      plans={report ? [] : plans}
+      report={report}
+    />
+  );
 }
-function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] }) {
+function PlanResults({
+  plans,
+  report,
+}: {
+  plans: components['schemas']['PlanEntry'][];
+  report: string | null;
+}) {
   const navigate = useNavigate();
+  const [routeParams] = useSearchParams();
+  const paramsReturn = routeParams.get('from') === 'history' ? '/history' : '/data-preparation';
   const store = useWorkbenchStore();
   const { showToast } = useToast();
   const client = useQueryClient();
-  const simulationId = store.simulationId;
+  const simulationId = report || store.simulationId;
   const [fresh] = useState(() =>
-    client.getQueryData<SimulationResponse>(['new-simulation', simulationId]),
+    report ? undefined : client.getQueryData<SimulationResponse>(['new-simulation', simulationId]),
   );
   const [simulation, setSimulation] = useState<SimulationResponse | null>(fresh ?? null);
 
@@ -193,14 +211,27 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
 
   const [exporting, setExporting] = useState(false);
 
+  const cancelled = useRef(false);
+  const releaseBatch = useRef<() => void>(undefined);
   const load = useCallback(async () => {
     if (!simulationId) {
       return;
     }
     setError('');
     try {
+      if (report && account.id && !store.sample) {
+        const job = await request<Job>(jobsUrl + '/' + encodeURIComponent(report));
+        if (job.id !== report || !job.confirmed || job.status !== 'succeeded')
+          throw new Error('该批次暂无可查看的已确认结果');
+        if (cancelled.current) return;
+        if (job.batch !== selection.batch)
+          releaseBatch.current = bindReportBatch(report, job.batch);
+      }
       const loaded = await getSimulation(simulationId);
-      if (loaded.plan_number)
+      if (cancelled.current) return;
+      if (loaded.simulation_id !== simulationId || (report && !loaded.committed))
+        throw new Error('未找到对应的测算结果');
+      if (!report && loaded.plan_number)
         useWorkbenchStore
           .getState()
           .setSimulation(
@@ -216,12 +247,17 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     }
-  }, [simulationId]);
+  }, [simulationId, report, store.sample]);
 
   useEffect(() => {
+    cancelled.current = false;
     if (fresh && fresh.simulation_id === simulationId) {
       client.removeQueries({ queryKey: ['new-simulation', simulationId], exact: true });
     } else void load();
+    return () => {
+      cancelled.current = true;
+      releaseBatch.current?.();
+    };
   }, [client, fresh, simulationId, load]);
 
   const orders = useMemo(() => simulation?.orders ?? [], [simulation]);
@@ -729,7 +765,7 @@ function PlanResults({ plans }: { plans: components['schemas']['PlanEntry'][] })
         <>
           <button
             className="workflow-button back-review"
-            onClick={() => navigate('/order-verification')}
+            onClick={() => (report ? navigate(paramsReturn) : navigate('/order-verification'))}
           >
             <ArrowLeftOutlined aria-hidden />
             返回
