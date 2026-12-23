@@ -1,0 +1,4 @@
+设置项,值
+alpha,0.9
+rules,"{""products"":{},""boxes"":[]}"
+mode,enforce_3d

@@ -8,13 +8,22 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-UAT = "refactor-commercial"
+UAT = "codex/clinical-multi-user"
 DEV = "refactor-v2"
 # 历史起点仅用于限制移植和展示日志，不豁免任何差异。
 UAT_BASE = "feb5e11673f234fe5e826ba92a3fd6c2f02da036"
 DEV_BASE = "ce17f9b37aba81608f75afd39f1d3fba38009743"
 SCOPE = (
     "apps/clinical/",
+    "apps/portal/",
+    ":(exclude)apps/portal/src/useCommercialReady.ts",
+    "scripts/clinical_sync.py",
+    "scripts/build_initial_data.py",
+    "scripts/benchmark_personal.py",
+    "scripts/benchmark_simulation.py",
+    "docs/master-data/",
+    "docs/template/",
+    "docs/data-contracts/主数据初始化核对清单.csv",
     "packages/",
     "tests/",
     ":(exclude)tests/integration/**",
@@ -83,7 +92,7 @@ def check(uat: str, dev: str, show_diff: bool) -> int:
         )
     dirty = pending(*SCOPE)
     state = "有未提交改动" if dirty else "无未提交改动"
-    print(f"临床及通用测试差异 {len(drift)}，检查范围内{state}")
+    print(f"临床、门户公共代码、数据及通用测试差异 {len(drift)}，检查范围内{state}")
     return int(bool(drift) or dirty)
 
 

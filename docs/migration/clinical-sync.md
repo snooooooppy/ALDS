@@ -4,10 +4,10 @@
 
 | 工作树 | 本地分支 | 交付范围 |
 |---|---|---|
-| ALDS-UAT | `refactor-commercial` | 临床优化、原 Streamlit 商业化兼容、Ubuntu 内网离线包 |
+| ALDS-UAT | `codex/clinical-multi-user` | 临床优化、原 Streamlit 商业化兼容、Ubuntu 内网离线包 |
 | ALDS-Dev | `refactor-v2` | 新商业化、OCR、联合回归及商业化独立验收 |
 
-临床改动先在 UAT 完成，再逐条带到 Dev。Dev 发现临床问题时也先在 UAT 复现、修复。保留两边各自的门户、启动器、部署和商业化实现。不要整分支互相合并或覆盖目录。两个工作树共享 Git 历史，各自维护依赖、`.env`、账号挂载和数据卷。
+临床改动先在 UAT 完成，再逐条带到 Dev。Dev 发现临床问题时也先在 UAT 复现、修复。保留两边各自的商业化入口就绪逻辑、启动器、部署和商业化实现。不要整分支互相合并或覆盖目录。两个工作树共享 Git 历史，各自维护依赖、`.env`、账号挂载和数据卷。
 
 以下命令在注明的工作树根目录执行，示例假定两个目录相邻。开始前确认分支、工作区和上游进度。当前本机 UAT 的门户和 Streamlit 使用 18865、8511，取值由本机 `.env` 决定。Dev 日常网关默认 8501。内网服务器仍使用其 IPv4 的 TCP 8501。
 
@@ -44,7 +44,7 @@ services:
 ## 读懂差异
 
 - `check` 以 Dev → UAT 显示文件状态。A 表示 UAT 独有，D 表示 Dev 独有，M 表示不同。用 `check --diff` 看所有差异的补丁。每侧最多列出 10 条相关历史，可能包含已移植的提交，需逐条查看。未提交文件只列状态，分别用 `git diff`、`git diff --cached` 检查。
-- 逐文件比较 `apps/clinical/`、`packages/`、`tests/`、`web/e2e/` 的内容和文件模式。排除两处 integration 目录、测试说明、商业化专用浏览器用例与工作台隔离用例。精确范围见 [SCOPE](../../scripts/clinical_sync.py)。门户、集成层、商业化、根依赖清单和锁文件、部署、文档等需另行评审。
+- 逐文件比较门户（商业化就绪逻辑 `useCommercialReady.ts` 除外）、临床基准和数据构建脚本、主数据源、核对清单、预约单模板、`apps/clinical/`、`packages/`、`tests/`、`web/e2e/` 的内容和文件模式。排除两处 integration 目录、测试说明、商业化专用浏览器用例与工作台隔离用例。精确范围见 [SCOPE](../../scripts/clinical_sync.py)。集成层、商业化、根依赖清单和锁文件、部署、文档等需另行评审。
 - P3.1 已统一原有 6 个临床文件和 6 个测试文件涉及的共用逻辑。历史起点仅限制可移植的提交和日志范围，不豁免差异。不要通过改动起点或排除临床文件来消除告警。
 - 退出码 0 表示范围内完全一致且工作树无相关改动，1 表示存在差异或未提交改动，2 表示检查条件不满足或同步被拒绝。先核对原因再同步，文件一致后仍须双侧回归。
 
@@ -62,7 +62,7 @@ git status --short
 git diff --check
 ```
 
-4. 按文件暂存一个可独立移植的临床修复及其测试。用 `git diff --cached` 复核后提交，记录 `git rev-parse HEAD`。按项目约定更新 CHANGELOG，分支专属文档、入口、部署和日志另行提交。若走临时需求分支，先将已验收提交合入本地 refactor-commercial 再检查。不要使用整包混合提交做自动同步。
+4. 按文件暂存一个可独立移植的临床修复及其测试。用 `git diff --cached` 复核后提交，记录 `git rev-parse HEAD`。按项目约定更新 CHANGELOG，分支专属文档、入口、部署和日志另行提交。若走临时需求分支，先将已验收提交合入本地 codex/clinical-multi-user 再检查。不要使用整包混合提交做自动同步。
 
 ## UAT → Dev 同步
 
@@ -70,7 +70,7 @@ git diff --check
 
 ```bash
 python3 scripts/clinical_sync.py check --diff
-git log --oneline feb5e11..refactor-commercial -- apps/clinical packages tests/api web/e2e
+git log --oneline feb5e11..codex/clinical-multi-user -- apps/clinical packages tests/api web/e2e
 printf '输入已核对的 UAT 临床提交 SHA '
 read -r sha
 git show "$sha"
@@ -98,13 +98,13 @@ npm run test:e2e
 ```bash
 git status -sb
 git rev-parse HEAD
-git push origin refactor-commercial
+git push origin codex/clinical-multi-user
 uv sync --extra dev --locked
-ALDS_TEST_USERS_FILE="$PWD/../ALDS/commercial-logistics/user_config.json" bash packaging/offline/build.sh
+bash packaging/offline/build.sh
 (cd dist && shasum -a 256 -c alds-office-ubuntu24.04-amd64.tar.gz.sha256)
 ```
 
-示例使用主仓库中获准的四个测试账号。包内有明文配置，禁止提交 Git，限受控内网传递。先在独立 Docker 环境执行 `uv run pytest tests/api/docker_check.py`，本机 8501 已被 Dev 占用时换测试主机。记录提交号和 SHA-256。升级前导出会话并备份数据库，保留原卷、.env、config 和 input_tables。按离线指南部署，验证七个 HTTP 200、临床测算与两类导出、商业化登录和上传。回退时停止新版，用上一版包及配套配置和备份恢复，禁止删除数据卷。
+离线包包含临床主数据，新库自动创建管理员。按离线指南在独立环境验证新卷、账号创建、门户登录、临床测算与两类导出、商业化上传和退出。记录提交号和 SHA-256。保留原卷、旧包和配置以便回退。
 
 **Dev 商业化验收**。在 ALDS-Dev 先跑 `uv run pytest apps/commercial/tests` 及前述全量检查。使用独立验收卷，避免改动日常 Dev 网关。OCR 与后续部署配置参见该分支的 `docs/migration/p2-docker.md`。
 

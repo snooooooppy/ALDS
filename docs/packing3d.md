@@ -100,7 +100,7 @@ ALDS 同时核对业务下界。对底面严格对齐的细长包装，如果长
 
 ## 更新主数据
 
-新工作区使用随程序发布的[业务模板](template/)数据初始化。当前有 209 个产品、15 条箱型规格和 2,280 条报价可用于测算。需要扩展覆盖范围时，可按[初始化核对清单](data-contracts/主数据初始化核对清单.csv)补齐产品尺寸、线路时效和对应温区的箱型规格。
+新库使用[主数据](master-data/)初始化。产品需有完整尺寸，报价需匹配启用的同供应商、箱型和温区规格。可在维护中心查看待补记录。
 
 在订单核对页查看待维护原因。若部分箱型缺资料，系统从其余满足条件的箱型中选箱。若没有一家供应商能覆盖整票所有温区，先维护主数据，再重新测算。人工改箱和调价也须有对应线路、温区和箱型的有效报价。调价只作用于当前方案。人工调整、提交和导出均校验总容积与单一 SAP 的数量上限。有效容积按原始精度比较。
 
@@ -110,7 +110,7 @@ ALDS 同时核对业务下界。对底面严格对齐的细长包装，如果长
 - POST /api/v1/simulations/{sid}/orders/{oid}/packing-jobs?revision=0 返回 job_id。可加 deep=true。
 - GET /api/v1/packing-jobs/{id} 查询进度，追加 /plans 获取摘要，追加 /plans/{pid}/bins/{bid} 返回布局。DELETE 取消并释放。修改订单版本后原任务失效。
 - 坐标采用箱内最小角，XYZ 分别为长、宽、高，接口单位 mm。前端映射到 Three.js 的 X、-Z、Y。步骤从 1 开始。
-- Windows 发布使用 packaging/windows/alds.spec。需在干净的离线 Windows x64 设备确认启动、Packvium 子进程求解、WebGL2 和无 GPU 降级。第三方声明包含 Packvium、Three.js、React Three Fiber、Drei。
+- [办公网离线验收](delivery/release-checklist.md)需核对 Packvium 子进程求解、WebGL2 预览和无 GPU 时的降级体验。
 
 ### 多箱预览与摆放切换
 

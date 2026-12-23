@@ -1,15 +1,29 @@
 # API 契约
 
-正式接口统一前缀 `/api/v1`。前端类型由 OpenAPI 生成。路径中的 `{sid}` 表示 `simulation_id`，`{oid}` 表示经 URL 编码的 `order_id`。
+临床后端与本机前端使用 `/api/v1`。内网浏览器使用 `/clinical/api/v1`，网关转发时移除 `/clinical`。前端类型由 OpenAPI 生成。路径中的 `{sid}` 表示 `simulation_id`，`{oid}` 表示经 URL 编码的 `order_id`。
 
-- 使用 `GET /session` 获取 `token`，写请求通过 `X-ALDS-Token` 传入。
+- 个人账号模式下，`POST /session/register` 只接受 `username` 和 `password`，注册成功返回 201，重名返回 409。注册和登录要求同源，无需会话令牌。
+- `POST /session/login` 成功返回 204 并写入会话 Cookie。
+- 登录后使用 `GET /session` 获取 `token`，写请求通过 `X-ALDS-Token` 传入。
 - 操作主数据或补录尺寸时，通过 `X-ALDS-Workspace` 传入 `GET /datasets` 的 `workspace_id` 或 `GET /master` 的 `workspace`。工作区已切换时返回 `409 WORKSPACE_CHANGED`。
+
+## 个人账号正式工作区
+
+- `GET /batches` 仅列本人批次。导入订单返回 `batch_id`，传 `check_duplicate=true` 时本人同内容返回 409 和已有批次标识。继续使用原批次，或去掉该参数重新导入。
+- 每个标签页以 `X-ALDS-Batch` 选择批次。`GET /batches/{batch}/revisions/{revision}` 读取本人指定版本。保存订单须带原 `revision`，行数变化须另行导入。
+- 从 `GET /datasets` 获取 `master_revision` 和 `order_summary.revision`，通过 `X-ALDS-Master` 和 `X-ALDS-Revision` 回传。公共维护、订单保存、尺寸补录及测算需校验相应版本。`PUT /master` 以请求体中的 `revision` 为准。版本冲突返回 409，重新核对后再提交。
+- `GET /drafts/{kind}` 读取本人草稿与冲突副本。`kind` 为 `orders` 或 `master`，后者要求维护权限。`PUT` 提交字符串基准 `base`、草稿修订 `revision`（初始为 0）和 `payload`。另起编辑传 `preserve=true` 保留原稿。冲突时非空内容另存并返回 409。正式保存后以新基准和匹配的草稿修订提交 `payload=null` 清空主稿。
+
+- `GET /governance` 返回磁盘水位、本人长期未操作方案数量和最早五项。管理员另见最近备份时间与复制结果。空间不足时大写入返回 `507 STORAGE_LOW`，允许查询及下载。
+- `POST /governance/plans/{sid}/{action}` 支持本人未确认方案结束（`end`）、重开（`reopen`）及清除已结束或失败、取消、超时记录（`purge`）。有未保存调整时默认返回 409。仅当输入已过期且用户明确同意，`end?discard_stale_drafts=true` 才能随结束原子恢复各票上次保存状态。任务 `confirmed` 标记已确认，`ended` 和 `expired` 分别表示已结束、归档过期。报表摘要 `expired=true` 时不能下载原件，仍可继续剩余订单。
 
 ## 主数据
 
+- 维护员用 `GET /governance/master/{kind}` 获取修订、可恢复版本及启停记录。向同路径追加 `/preview` 后 POST 提交 `revision`、`action`（`disable`、`enable` 或 `restore`）及 `target`（业务键字符串或快照 ID）。检查 `changes` 与 `blocked`，确认时原参数附加返回的 `preview`，POST 至 `/publish`。预览或版本失效返回 409。支持 `pv/geo/quotes/cap`，`zones/settings` 仅支持恢复。
+
 - `GET /master` 返回三张业务表、温区字典、测算设置和工作区版本标识。各表列及业务键见[主数据契约](dataset-contracts.md)。
 - `GET /master/{tab}/template` 与 `POST /master/{tab}/preview` 支持 `pv`、`geo` 和 `quotes`。预览只做解析与格式归一，保留错误值供修正。
-- `PUT /master` 提交 `revision`、核对后的完整 `data` 和可选 `settings`。可通过 `imported_keys` 标明导入记录的业务键。并发修改返回 `409 STALE_DATA`。
+- `PUT /master` 提交 `revision`、核对后的完整 `data` 和可选 `settings`。仅修改公共测算设置时可只提交 `revision` 和 `settings`。可通过 `imported_keys` 标明导入记录的业务键。并发修改返回 `409 STALE_DATA`。
 - `GET /master/logs?limit=25&offset=0` 分页读取本工作区的操作日志。
 - `POST /datasets/{kind}/import` 新增、跳过同值行，遇到待确认更新返回 `409 CONFIRM_UPDATE` 和变更前后数据。请在维护页预览确认后提交。
 - `GET /datasets` 的 `row_count` 为已保存条数，`blocked_count` 为暂不能参与测算的条数。产品和箱型检查尺寸，报价检查对应规格、单价及线路时效。
@@ -27,7 +41,13 @@
 
 ## 测算与装箱
 
-`POST /simulations` 创建测算。`parameters.suppliers` 指定本次竞价池，至少勾选一家。以下请求只让两家参与推荐，全库供应商仍可参与基准核价。
+个人账号正式工作区使用 `POST /calculation-jobs`，携带批次、版本和 `Idempotency-Key`（1–128 个字母、数字、点、下划线或短横线）。202 返回任务和相对查询地址。同账号同键重发返回原任务，换参返回 409。相同输入的活跃任务复用，完成后用新键重新计算。每人最多 5 项，全局 50 项，超限返回 429。
+
+- `GET /calculation-jobs` 返回本人最多 50 项，优先显示活跃和中断任务。可用 `batch` 筛选，`ended=true` 只取已结束方案，`offset` 按条目从 0 起算。任务的 `draft_count` 为未保存调整票数。每 3 秒查询，排队位置从 1 开始，时间为 Unix 秒。
+- `GET /calculation-jobs/{id}` 查询单项。`POST /calculation-jobs/{id}/cancel` 取消排队或执行中的任务。`POST /calculation-jobs/{id}/resume` 按原输入恢复中断任务。查看和操作他人任务均返回 404。
+- `succeeded` 后带任务所属批次请求 `GET /simulations/{id}`。输入已变化时 `stale=true`，结果标为过期。排队前检查请求结构和版本，求解阶段的业务错误通过任务 `failed` 和 `message` 返回。
+
+本机、共享模式和示例继续使用 `POST /simulations` 同步创建测算。`parameters.suppliers` 指定本次竞价池，至少勾选一家。以下请求只让两家参与推荐，全库供应商仍可参与基准核价。
 
 ```json
 {
@@ -39,7 +59,7 @@
 ```
 
 - `GET /simulations/{sid}` 读取结果。`parameters` 返回生效参数。`settings.strategy` 和 `parameters.strategy` 仅支持 `cost`。单箱与多箱一起按运费比较。三维约束和求解参数见[三维装箱](../packing3d.md)。
-- 测算独立复核订单。资料缺失或同票收货地址、到货时间冲突等问题按整票列入 `pending_orders`，不计入本次 `cost_summary.total`。全部待维护时返回 `422 ORDER_LINES_EXCLUDED`。
+- 测算独立复核订单。资料缺失或同票收货地址、到货时间冲突等问题按整票列入 `pending_orders`，不计入本次 `cost_summary.total`。同步测算全部待维护时返回 `422 ORDER_LINES_EXCLUDED`。
 - `orders[].proposals[]` 只包含池内供应商。各家可以使用不同的箱型组合。先按已通过校验的整票 `total_amount` 选最低价，每票全部温区由同一家承运。再固定所选箱单核价，若发现池内更便宜且可执行的同箱单报价，自动推荐同步更新承运商、金额和布局。池外供应商只能参与基准比较。
 - `orders[].selected_supplier_id`、`current_amount` 表示当前执行供应商和金额。`selection_source` 为 `recommended_auto` 或 `manual`。`rows[].temporary_dimensions` 记录本批次临时采用的三个尺寸，使用主数据时为空。
 - `proposals[].segments[]` 按运输温区分段，使用 `unit_id` 定位。`max_box_count` 为本票该温区所有订单行的件数之和，每箱至少一件。自动和人工都使用该上限。单温区超过 50,000 件时停止求解。`box_count` 是该段总箱数，混用多种箱型时从 `box_parts[]` 读取各自的 `box_id`、`count` 和 `unit_price`。
@@ -92,7 +112,7 @@
 
 1. `POST /preview` 预览调整。请求传入订单的 `expected_revision`，可选 `supplier_id` 和要修改的 `segments[]`。再次预览或保存草稿时携带最新 `order.draft_id`。`expected_revision` 始终取 `order.revision`，预览响应顶层的 `revision` 为拟保存版本。订单或草稿冲突分别返回 `409 REVISION_CONFLICT`、`409 DRAFT_CONFLICT`。
 2. 用 `PATCH /simulations/{sid}/orders/{oid}` 保存。可直接提交调整，也可只传 `expected_revision` 和 `draft_id` 保存当前草稿。`POST /discard` 使用同样两项标识丢弃草稿。
-3. `POST /recalculate?revision=N&confirm_reset=true` 重新计算本票并恢复自动推荐。已有保存修改时，缺少确认返回 `409 RESET_CONFIRMATION_REQUIRED`。
+3. `POST /recalculate?revision=N&confirm_reset=true` 个人账号正式方案恢复本票冻结推荐，其他模式重新计算。已有保存修改时，缺少确认返回 `409 RESET_CONFIRMATION_REQUIRED`。
 
 每个修改段用 `unit_id` 标识，同次请求不得重复。指定 `box_id` 和 `box_count` 时，要求使用 1 至 `max_box_count` 个确切的非空箱。找不到符合指定数量的完整布局时返回 422，保留原方案和版本。历次调整只替换相应温区。`unit_price` 为人工单价，`reset_price=true` 清除人工单价，两者互斥。订单与温区段的 `manual_changes` 仅列出实际变化字段及其对照值。
 
@@ -105,8 +125,11 @@
 ## 发运与报表
 
 - `GET /simulations/{sid}/validation` 返回校验结果与 `blockers`。`POST /simulations/{sid}/shipment` 接收本次发运订单及各自的保存版本，例如 `{"revisions":{"P122|1027|0010000022":0}}`。返回 `order_ids`、按供应商和箱型合并的 `boxes` 及限定在本次订单的 `cost` 等信息。空集合或范围错误返回 `422 DISPATCH_RANGE`，订单版本变化返回 `409 DISPATCH_CHANGED`。
-- 同一发运请求加 `?confirm=true`，校验选中的订单后锁定发运范围并保存两份报表。`GET /reports` 按确认时间倒序返回当前工作区内存中的发运摘要，每次最多三条。响应头含 `X-Reports-Before` 时，将其值作为下一次请求的 `before` 参数获取更早批次。`GET /reports/{sid}/{kind}` 下载确认时的文件，过期返回 `404 REPORT_MISSING`。
-- 整批提交可使用 `POST /simulations/{sid}/commit`，提交后通过 `GET /simulations/{sid}/exports/{kind}` 下载。`kind=simulation` 为含比价明细的内部报表，`kind=appointment` 为供应商发运预约单，不含全库核价数据。
+- 正式个人工作区按 `X-ALDS-Batch` 选择批次。`GET /plans` 按完成时间倒序返回本批方案、供应商和确认编号。`PUT /simulations/{sid}/selection` 提交 `positions`（订单的 `source_order`）和 `version`（读取方案时的 `selection_version`），返回新版本。版本冲突须刷新。
+- 确认时传 `Idempotency-Key`（默认方案 ID）与 `selection_version`。相同方案、选票和修订返回原确认，换参或同源重复确认返回 409。跨批疑似重复时预览返回 `duplicate=true`，复核后方可传 `acknowledge_duplicate=true`。响应含 `report_id` 和确认时剩余票数 `remaining`。
+- `POST /reports/{sid}/batches/remaining` 从完整来源扣除已占用原票，含待维护行，重复请求返回同一 `batch_id`。`POST /reports/{sid}/batches/revision` 每次显式创建一份已确认范围的业务修订。两者只允许本人调用。
+- 同一发运请求加 `?confirm=true`，校验选中的订单后锁定发运范围并保存两份报表。`GET /reports` 按确认时间倒序返回本人发运摘要（非正式工作区仅保留内存记录），每次最多三条。响应头含 `X-Reports-Before` 时，将其值作为下一次请求的 `before` 参数获取更早批次。`GET /reports/{sid}/{kind}` 下载确认时的文件，过期返回 `404 REPORT_MISSING`。
+- 正式个人工作区拒绝旧式整批提交，`/exports/{kind}` 仅读取已确认原件。本机、共享模式和示例整批提交可使用 `POST /simulations/{sid}/commit`，提交后通过 `GET /simulations/{sid}/exports/{kind}` 下载。`kind=simulation` 为含比价明细的内部报表，`kind=appointment` 为供应商发运预约单，不含全库核价数据。
 
 ## 金额
 
@@ -143,7 +166,7 @@
 | 发运汇总、发运确认和核对清单导出 | 120 秒 |
 | 创建测算和恢复推荐 | 300 秒 |
 
-请求支持 `AbortSignal` 取消。超时与取消分别映射为 `TIMEOUT`、`CANCELED`，前端可区分展示。
+请求支持 `AbortSignal` 取消。超时与取消分别映射为 `TIMEOUT`、`CANCELED`，前端可区分展示。浏览器中止等待不保证后台同步测算已经停止。
 
 ## 生成流程
 
@@ -152,16 +175,17 @@
 uv run python scripts/export_openapi.py
 
 # 生成前端类型（自动先导出 OpenAPI）
-npm run api:types
+(cd web && npm run api:types)
 
 # 检查是否漂移（CI 使用）
-npm run api:check
+(cd web && npm run api:check)
 ```
 
-临床与商业化分别生成契约。P1 商业化服务仅有独立的健康检查。
+临床与商业化分别生成以下文件。
 
 - `apps/clinical/web/src/services/generated/openapi.json`
 - `apps/clinical/web/src/services/generated/api-types.ts`
+
 - `apps/commercial/web/src/services/generated/openapi.json`
 - `apps/commercial/web/src/services/generated/api-types.ts`
 
