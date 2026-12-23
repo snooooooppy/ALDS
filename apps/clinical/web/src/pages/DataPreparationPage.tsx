@@ -1,3 +1,4 @@
+import { chooseImport } from '@/shared/components/decision';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DownloadOutlined,
@@ -78,7 +79,9 @@ export function DataPreparationPage() {
       const file = files[0];
       const result = await importOrders(file).catch(async (e) => {
         if (!(e instanceof ApiError) || e.code !== 'DUPLICATE_BATCH') throw e;
-        if (window.confirm(e.message + '。确定继续原批次？取消则新建批次。')) {
+        const choice = await chooseImport(e.message);
+        if (choice === 'cancel') return null;
+        if (choice === 'resume') {
           selectBatch(String(e.details[0].value));
           return null;
         }

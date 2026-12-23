@@ -394,14 +394,7 @@
 .result-table .price-gap {
   color: #b45309;
 }
-.result-table input[type='checkbox'] {
-  width: 24px;
-  height: 24px;
-  margin: 0;
-  vertical-align: middle;
-  accent-color: #087bff;
-  cursor: pointer;
-}
+
 .result-table select,
 .result-table input[type='number'],
 .offer-strip button {

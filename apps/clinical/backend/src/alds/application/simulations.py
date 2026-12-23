@@ -19,7 +19,7 @@ from alds.adapters.spreadsheets.workbooks import (
     build_result_workbook,
 )
 from alds.application import simulation_presenter as presenter
-from alds.application.contract_quotes import refresh_quotes
+from alds.application.contract_quotes import refresh_quotes, verified_price
 from alds.application.dispatch import ReportArchive, shipment, totals
 from alds.application.master_data import OrderIssue, order_gaps
 from alds.application.orders import OrderSession
@@ -117,13 +117,27 @@ class SimulationService:
                     session.originals[oid] = SavedOrder(**change["prior"])
             if report := plan["report"]:
                 # The job can predate the pricing basis used at confirmation.
-                # Always show exactly the per-ticket quotes archived at that point.
+                # Existing archived prices take precedence over the initial run.
                 archived = {
-                    o["order_id"]: o["quotes"] for o in report["cost"]["orders"] if "quotes" in o
+                    o["order_id"]: o["quotes"] for o in report["cost"]["orders"] if o.get("quotes")
                 }
                 for comparison in session.result["comparisons"]:
                     if comparison["order_id"] in archived:
                         comparison["quotes"] = archived[comparison["order_id"]]
+                if report["cost"].get("pool_difference") is None:
+                    # Legacy same-box comparisons omitted feasible offers that used
+                    # a different box. Only fill missing invited prices in memory.
+                    shipped = set(report["order_ids"])
+                    for item in session.result["comparisons"]:
+                        if item["order_id"] not in shipped or item.get("independent_quotes"):
+                            continue
+                        offers = {p["supplier_id"]: p for p in item["proposals"]}
+                        for quote in item.get("quotes", []):
+                            if quote["amount"] is not None or not quote["in_pool"]:
+                                continue
+                            price = verified_price(offers.get(quote["supplier_id"]))
+                            if price is not None:
+                                quote.update(amount=price, reason="")
                 session.committed = True
                 session.committed_at = report["committed_at"]
                 session.shipment_ids = report["order_ids"]
@@ -515,6 +529,19 @@ class SimulationService:
                     write.owner, sid, revisions if confirm else None, key
                 )
                 if existing:
+                    # A legacy report can lack the aggregate although its frozen
+                    # ticket prices survive. Never widen a partial shipment.
+                    if not confirm and existing["cost"].get("pool_difference") is None:
+                        ids = existing["order_ids"]
+                        saved = existing["cost"]
+                        restored = presenter.cost(session.result, ids)
+                        if (
+                            restored["pool_difference"] is not None
+                            and restored["current"] == saved["current"]
+                            and {o["order_id"]: o["current"] for o in restored["orders"]}
+                            == {o["order_id"]: o["current"] for o in saved["orders"]}
+                        ):
+                            return dict(existing, cost=restored)
                     return existing
             if session.shipment_ids is not None:
                 return self.archive.summary(sid)

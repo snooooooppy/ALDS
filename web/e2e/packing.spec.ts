@@ -215,7 +215,7 @@ test('preserves fields across column changes and discards unsaved changes and re
   const count = block.getByLabel('箱数', { exact: true }).first();
   const previous = await block.locator('.order-cost b').innerText();
   await expect(count).toHaveAttribute('max', '10');
-  await expect(block.locator('.order-cost small')).toHaveText('省 ¥51.80');
+  await expect(block.locator('.order-cost small')).toHaveText('省 ¥21.00');
   // The unrestricted native solver uses one BX28. Even in scalar mode an
   // adjustment may not silently turn a two-box instruction into one box.
   await count.fill('2');
@@ -226,7 +226,7 @@ test('preserves fields across column changes and discards unsaved changes and re
   const box = block.getByLabel('推荐箱型', { exact: true });
   await box.selectOption('BX56');
   await expect(block.getByText('已修改未保存')).toBeVisible();
-  await expect(block.locator('.order-cost small')).not.toHaveText('省 ¥51.80');
+  await expect(block.locator('.order-cost small')).not.toHaveText('省 ¥21.00');
   await expect(block.locator('.order-cost b')).not.toHaveText(previous);
   await expect(block.locator('.box-detail td.num:last-child b')).toHaveText(
     await block.locator('.order-cost b').innerText(),
@@ -243,7 +243,7 @@ test('preserves fields across column changes and discards unsaved changes and re
   await page.reload();
   await block.getByRole('button', { name: /展开明细/ }).click();
   await expect(box).toHaveValue('BX28');
-  await expect(block.locator('.order-cost small')).toHaveText('省 ¥51.80');
+  await expect(block.locator('.order-cost small')).toHaveText('省 ¥21.00');
   await supplier.selectOption('华冷医药物流');
   await page.getByRole('button', { name: '保存订单', exact: true }).click();
   await expect(block.getByText('已保存', { exact: true })).toBeVisible();
@@ -276,12 +276,20 @@ test('edits zones, supplier boxes and route quotes in an isolated draft and guar
   for (const [i, v] of ['5-15℃', '控温', '5', '15', '不可混装'].entries())
     await row.getByRole('textbox').nth(i).fill(v);
   await expect(row).toHaveClass(/\bchanged\b/);
-  page.once('dialog', (d) => d.dismiss());
   const geo = page.getByRole('link', { name: /箱型规格/ });
   await geo.click();
+  await page
+    .locator('.ant-modal-confirm')
+    .last()
+    .getByRole('button', { name: /取\s*消/ })
+    .click();
   await expect(page.getByLabel('温区标签 第1行')).toHaveValue('5-15℃');
-  page.once('dialog', (d) => d.accept());
   await geo.click();
+  await page
+    .locator('.ant-modal-confirm')
+    .last()
+    .getByRole('button', { name: /确\s*定/ })
+    .click();
   await expect(page.locator('.mc-table.geo')).toBeVisible();
   await page.getByText('新增一行').click();
   await expect(row.getByRole('textbox')).toHaveCount(5);
@@ -310,12 +318,9 @@ test('edits zones, supplier boxes and route quotes in an isolated draft and guar
   await expect(row.getByLabel('时效（h） 第1行')).toHaveValue('36');
   await geo.click();
   await expect(page.locator('.mc-table.geo')).toBeVisible();
-  const message = page.waitForEvent('dialog');
-  const click = row.getByRole('button').click();
-  const dialog = await message;
-  expect(dialog.message()).toContain('被供应商报价引用');
-  await dialog.accept();
-  await click;
+  await row.getByRole('button').click();
+  await expect(page.locator('.ant-modal-confirm')).toContainText('被供应商报价引用');
+  await page.getByRole('button', { name: '知道了' }).click();
 });
 
 test('corrects invalid spreadsheet cells before appending products', async ({ page }) => {
@@ -369,11 +374,19 @@ test('resolves conflicts, confirms updates, checks import history and edits filt
   await expect(drawer).toContainText('更新 1 条，跳过 1 条');
   await expect(drawer).toContainText('原值 120');
   const apply = drawer.getByRole('button', { name: /导入 1 条/ });
-  page.once('dialog', (d) => d.dismiss());
   await apply.click();
+  await page
+    .locator('.ant-modal-confirm')
+    .last()
+    .getByRole('button', { name: /取\s*消/ })
+    .click();
   await expect(drawer).toBeVisible();
-  page.once('dialog', (d) => d.accept());
   await apply.click();
+  await page
+    .locator('.ant-modal-confirm')
+    .last()
+    .getByRole('button', { name: /确\s*定/ })
+    .click();
   await save.click();
   await expect(save).toHaveText('保存全部更改');
   await page.getByRole('button', { name: '操作日志' }).click();
@@ -391,23 +404,33 @@ test('resolves conflicts, confirms updates, checks import history and edits filt
   await page.getByLabel('全选筛选结果').check();
   await page.getByLabel('批量修改字段').selectOption('width_mm');
   await page.getByLabel('批量修改值').fill('75');
-  page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: '批量修改' }).click();
+  await page
+    .locator('.ant-modal-confirm')
+    .last()
+    .getByRole('button', { name: /确\s*定/ })
+    .click();
   await expect(page.locator('tbody')).not.toContainText('待补尺寸');
   await expect(save).toContainText('2');
   await page.getByLabel('全选筛选结果').check();
-  page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: '批量删除' }).click();
+  await page
+    .locator('.ant-modal-confirm')
+    .last()
+    .getByRole('button', { name: /确\s*定/ })
+    .click();
   await page.getByRole('button', { name: '撤销删除' }).click();
   await expect(page.getByLabel('宽（mm） 第2行')).toHaveValue('75');
   await page.getByLabel('宽（mm） 第1行').fill('0');
-  const warning = page.waitForEvent('dialog');
-  const saving = save.click();
-  const dialog = await warning;
-  const message = dialog.message();
-  await dialog.dismiss();
-  await saving;
-  expect(message).toContain('有效尺寸将被零值或空值覆盖（DRAFT-101）');
+  await save.click();
+  await expect(page.locator('.ant-modal-confirm').last()).toContainText(
+    '有效尺寸将被零值或空值覆盖（DRAFT-101）',
+  );
+  await page
+    .locator('.ant-modal-confirm')
+    .last()
+    .getByRole('button', { name: /取\s*消/ })
+    .click();
   await expect(save).toBeEnabled();
   await expect(page.getByLabel('宽（mm） 第1行')).toHaveValue('0');
 });
@@ -517,6 +540,7 @@ test('allows all order columns to be edited and locks the selected shipment only
   await page.reload();
   await expect(page.locator('.decision .portal-footer')).toContainText('已勾选 49 / 50');
   await expect(page.getByLabel(/^发运 P101/)).toBeDisabled();
+  const savings = await page.locator('.cost-strip > div:last-child b').innerText();
   await page.locator('.dispatch-brand').click();
   await expect(page.locator('.dispatch-batch')).toContainText('49 票');
   await expect(page.getByText('选择文件并导入')).toBeVisible();
@@ -525,6 +549,7 @@ test('allows all order columns to be edited and locks the selected shipment only
   await page.reload();
   await expect(page.locator('.decision .portal-footer')).toContainText('已勾选 49 / 50');
   await expect(page.getByLabel(/^发运 P101/)).toBeDisabled();
+  await expect(page.locator('.cost-strip > div:last-child b')).toHaveText(savings);
   await page.locator('.back-review').click();
   await expect(page.getByText('选择文件并导入')).toBeVisible();
 });
@@ -795,7 +820,7 @@ test('shows merged groups, switches whole offers and reprices box selections', a
   await runSample(page);
   const first = page.locator('#order-block-0');
   await expect(page.locator('.result-table > thead th')).toHaveCount(8);
-  await expect(page.locator('.cost-strip > div')).toHaveCount(3);
+  await expect(page.locator('.cost-strip > div')).toHaveCount(2);
   await page.getByRole('button', { name: '展开全部' }).click();
   await expect(page.locator('#order-block-1 .box-detail')).toBeVisible();
   await page.getByRole('button', { name: '收起全部' }).click();
@@ -806,7 +831,7 @@ test('shows merged groups, switches whole offers and reprices box selections', a
   await expect(first.getByRole('button', { name: /查看箱组/ })).toHaveText('BX56 × 1');
   await expect(first.locator('.order-cost b')).toHaveText('¥241.80');
   await expect(first.getByText('同箱型报价')).toHaveCount(0);
-  await expect(first.locator('.order-cost small')).toHaveText('省 ¥17.33');
+  await expect(first.locator('.order-cost small')).toHaveText('省 ¥18.20');
   await expect(first.locator('.box-detail th')).toHaveText([
     'SAP 编码',
     '药品名称与温区',
@@ -827,7 +852,7 @@ test('shows merged groups, switches whole offers and reprices box selections', a
   await expect(first.getByLabel(/承运供应商/)).toHaveValue('生生物流');
   await expect(first.locator('.order-cost b')).toHaveText('¥300.00');
   await expect(first.locator('.offer-strip [aria-pressed=true]')).toContainText('生生物流');
-  await expect(first.locator('.order-cost small')).toHaveText('省 ¥30.80');
+  await expect(first.locator('.order-cost small')).toHaveText('超 ¥21.00');
   await expect(first.getByText('同箱型报价')).toHaveCount(0);
   await first.getByRole('button', { name: '恢复系统推荐' }).click();
   await page.getByRole('button', { name: '保留当前方案' }).click();

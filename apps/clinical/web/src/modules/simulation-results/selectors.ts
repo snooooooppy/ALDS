@@ -58,14 +58,6 @@ export function comparisons(cost?: CostSummary) {
       reference: cost?.pool_alternative,
       source: '最低备选价',
     },
-    {
-      key: 'benchmark',
-      label: '较市场基准节省',
-      count: cost?.benchmark_count,
-      value: cost?.benchmark_saving,
-      reference: cost?.benchmark_mean,
-      source: '全库有效报价均价',
-    },
   ].map((entry) => ({
     ...entry,
     text: entry.value == null && cost ? '暂无可比报价' : money(entry.value),

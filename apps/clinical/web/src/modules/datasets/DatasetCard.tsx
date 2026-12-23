@@ -1,3 +1,4 @@
+import { ask } from '@/shared/components/decision';
 import { ResizableTable, ResizeHeader } from '@alds/workbench/resizable-table';
 import { useRef, useState } from 'react';
 import {
@@ -149,7 +150,7 @@ export function DatasetCard({
     }
   };
   const remove = async (index: number) => {
-    if (!preview || !window.confirm('确认删除「' + status.label + '」第 ' + (index + 1) + ' 行？'))
+    if (!preview || !(await ask('确认删除「' + status.label + '」第 ' + (index + 1) + ' 行？')))
       return;
     setBusy(true);
     try {
@@ -165,7 +166,7 @@ export function DatasetCard({
     }
   };
   const clear = async () => {
-    if (!window.confirm(`确认清空「${status.label}」？`)) {
+    if (!(await ask(`确认清空「${status.label}」？`))) {
       return;
     }
     setBusy(true);

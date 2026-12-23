@@ -1,3 +1,4 @@
+import { ask } from '@/shared/components/decision';
 import { ResizableTable, ResizeHeader } from '@alds/workbench/resizable-table';
 import { useHeaderFilters, type ColumnReader } from '@alds/workbench/table';
 import { VirtualOrders } from '@/modules/simulation-results/VirtualOrders';
@@ -265,10 +266,14 @@ function PlanResults({
     () => orders.filter((o) => o.minimum_cost_confirmed === false).length,
     [orders],
   );
+  const [claimed, setClaimed] = useState<Set<string>>(() => new Set());
   const shipping = useMemo(() => {
     const positions = chosen && new Set(chosen);
-    return orders.filter((o) => canShip(o) && (!positions || positions.has(o.source_order)));
-  }, [orders, chosen]);
+    return orders.filter(
+      (o) =>
+        canShip(o) && !claimed.has(o.order_id) && (!positions || positions.has(o.source_order)),
+    );
+  }, [orders, chosen, claimed]);
   const overloads = useMemo(() => new Map(orders.map((o) => [o.order_id, overload(o)])), [orders]);
   const orderCosts = useMemo(
     () => new Map(simulation?.cost_summary?.orders?.map((c) => [c.order_id, c])),
@@ -295,6 +300,27 @@ function PlanResults({
     queryFn: () => shipment(simulationId!, shipping),
     retry: false,
   });
+  const excludeClaimed = useCallback(
+    (e: unknown) => {
+      if (!(e instanceof ApiError) || e.code !== 'TICKET_CONFIRMED' || simulation?.committed)
+        return false;
+      const ids = new Set(
+        e.details.flatMap((d) =>
+          d.field === 'order_id' && typeof d.value === 'string' ? [d.value] : [],
+        ),
+      );
+      if (!shipping.some((o) => ids.has(o.order_id))) return false;
+      setClaimed((previous) => new Set([...previous, ...ids]));
+      setEditedPositions(shipping.filter((o) => !ids.has(o.order_id)).map((o) => o.source_order));
+      review(false);
+      setReviewError('');
+      return true;
+    },
+    [shipping, simulation?.committed],
+  );
+  useEffect(() => {
+    excludeClaimed(summaryQuery.error);
+  }, [summaryQuery.error, excludeClaimed]);
   const summary = confirmed ?? summaryQuery.data;
   const cost = summary?.cost;
   const included = useMemo(
@@ -404,7 +430,10 @@ function PlanResults({
       inline: 'nearest',
     });
   }, [expanded, matches, scroll]);
-  const selectable = useMemo(() => matches.filter(canShip), [matches]);
+  const selectable = useMemo(
+    () => matches.filter((o) => canShip(o) && !claimed.has(o.order_id)),
+    [matches, claimed],
+  );
   const selectedMatches = useMemo(
     () => selectable.reduce((n, o) => n + Number(includedSet.has(o.order_id)), 0),
     [selectable, includedSet],
@@ -660,9 +689,9 @@ function PlanResults({
       setReviewError('');
       if (
         summary?.duplicate &&
-        !window.confirm(
+        !(await ask(
           '其他批次已确认相同的方案编号、中心编号和收货中心 SAP 编号。请核实是否为独立发运或业务修订。仍要确认吗？',
-        )
+        ))
       )
         return;
       const batch = await shipment(
@@ -678,6 +707,7 @@ function PlanResults({
       setSimulation({ ...simulation, committed: true, committed_at: batch.committed_at });
       setExporting(true);
     } catch (e) {
+      if (excludeClaimed(e)) return;
       setReviewError(e instanceof Error ? e.message : String(e));
     } finally {
       setAction(undefined);
@@ -701,7 +731,9 @@ function PlanResults({
     : edit
       ? '请先保存或撤销订单调整'
       : editedPositions
-        ? '请先保存勾选'
+        ? claimed.size
+          ? '同源批次已确认 ' + claimed.size + ' 票，已排除，请核对并保存勾选'
+          : '请先保存勾选'
         : selectionConflict
           ? '勾选未同步，请重新加载'
           : simulation.expired || (changed && !locked)
@@ -709,7 +741,7 @@ function PlanResults({
             : !included.length
               ? '请选择发运订单'
               : summaryQuery.error
-                ? String(summaryQuery.error)
+                ? summaryQuery.error.message
                 : shippingProblem;
   return (
     <WorkflowPage
@@ -1147,7 +1179,7 @@ function PlanResults({
                 const summaryText = boxSummary(proposal?.segments);
                 const hasMixedBoxes = proposal?.segments.some((s) => s.box_parts?.length);
                 const loadRate = peakUtilization(proposal?.segments);
-                const saving = orderCosts.get(id)?.benchmark_saving;
+                const saving = orderCosts.get(id)?.pool_difference;
                 const quantity = order.rows.reduce((n, row) => n + Number(row.qty), 0);
                 const zones = new Set(order.rows.map((r) => r.unit_id)).size;
                 const rejection = warnings[id];
@@ -1171,12 +1203,19 @@ function PlanResults({
                           aria-label={'发运 ' + id}
                           type="checkbox"
                           checked={includedSet.has(id)}
-                          disabled={readOnly || !canShip(order)}
-                          title={canShip(order) ? undefined : '未取得完整有效的报价，暂不能发运'}
+                          disabled={readOnly || claimed.has(id) || !canShip(order)}
+                          title={
+                            claimed.has(id)
+                              ? '同源批次已确认'
+                              : canShip(order)
+                                ? undefined
+                                : '未取得完整有效的报价，暂不能发运'
+                          }
                           onChange={(e) => select([order], e.target.checked)}
                         />
                       </td>
                       <td className="order-plan">
+                        {claimed.has(id) && <small>已在同源批次确认</small>}
                         <button
                           className="plain expand-order"
                           title={order.plan_no || id}
@@ -1261,7 +1300,7 @@ function PlanResults({
                         {order.current_amount != null && (
                           <small
                             className={Number(saving) < 0 ? 'price-gap' : undefined}
-                            title="与同线路、同温区各家可执行整票合同报价的算术均价比较"
+                            title="与本轮其他参选供应商的最低有效整票报价比较"
                           >
                             {saving == null
                               ? '暂无可比报价'

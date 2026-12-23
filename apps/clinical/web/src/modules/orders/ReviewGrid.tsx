@@ -386,7 +386,13 @@ const ReviewTable = memo(function ReviewTable({
     ],
     [layout, records, filters, lineWidth],
   );
-  const tableHeight = Math.max(180, size.height - 40 - (filtered ? 29 : 0));
+  const rail = useRef<HTMLInputElement>(null);
+  const totalWidth = layout.reduce((n, c) => n + c.width, lineWidth);
+  const overflow = Math.max(0, totalWidth - size.width);
+  const tableHeight = Math.max(
+    150,
+    Math.floor(size.height) - 40 - (filtered ? 29 : 0) - (overflow ? 25 : 0),
+  );
   return (
     <div ref={root} className="review-grid">
       <datalist id="zones">
@@ -405,7 +411,7 @@ const ReviewTable = memo(function ReviewTable({
           sortDirections={['ascend', 'descend']}
           showSorterTooltip={false}
           scroll={{
-            x: layout.reduce((n, c) => n + c.width, lineWidth),
+            x: totalWidth,
             y: tableHeight,
             scrollToFirstRowOnChange: false,
           }}
@@ -446,6 +452,7 @@ const ReviewTable = memo(function ReviewTable({
                       defaultColDef={defaults}
                       rowHeight={42}
                       headerHeight={0}
+                      suppressHorizontalScroll
                       onGridReady={() => {
                         // Ant's custom body interface synchronizes the fixed header with the scrollable grid.
                         const viewport = root.current?.querySelector<HTMLElement>(
@@ -456,6 +463,7 @@ const ReviewTable = memo(function ReviewTable({
                       }}
                       onBodyScroll={(e) => {
                         if (e.direction !== 'horizontal') return;
+                        if (rail.current) rail.current.value = String(e.left);
                         const viewport =
                           bodyRef && typeof bodyRef !== 'function' ? bodyRef.current : null;
                         onScroll({
@@ -477,6 +485,26 @@ const ReviewTable = memo(function ReviewTable({
           }}
         />
       </ColumnResize.Provider>
+      {overflow > 0 && (
+        <input
+          ref={rail}
+          type="range"
+          className="review-rail"
+          aria-label="横向滚动订单明细"
+          min={0}
+          max={overflow}
+          defaultValue={0}
+          style={
+            {
+              '--thumb': Math.max(24, (size.width * size.width) / totalWidth) + 'px',
+            } as React.CSSProperties
+          }
+          onInput={(event) => {
+            const viewport = root.current?.querySelector<HTMLElement>('.ag-grid-viewport');
+            if (viewport) viewport.scrollLeft = event.currentTarget.valueAsNumber;
+          }}
+        />
+      )}
     </div>
   );
 });

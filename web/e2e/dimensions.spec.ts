@@ -42,12 +42,13 @@ test('temporary sizes stay with the batch until a separate master confirmation',
         json: [{ row: 1, field: 'hospital_city', master: 'quotes', message: '线路待维护' }],
       }),
     );
-    const confirmation = page.waitForEvent('dialog');
-    const rerun = dialog.getByRole('button', { name: '重新测算' }).click();
-    const prompt = await confirmation;
-    expect(prompt.message()).toContain('继续测算');
-    await prompt.dismiss();
-    await rerun;
+    await dialog.getByRole('button', { name: '重新测算' }).click();
+    await expect(page.locator('.ant-modal-confirm')).toContainText('继续测算');
+    await page
+      .locator('.ant-modal-confirm')
+      .last()
+      .getByRole('button', { name: /取\s*消/ })
+      .click();
     await expect(page.getByRole('button', { name: /开始执行测算/ })).toBeEnabled();
     await page.unroute('**/api/v1/datasets/review');
     await page.goto('/simulation-results');

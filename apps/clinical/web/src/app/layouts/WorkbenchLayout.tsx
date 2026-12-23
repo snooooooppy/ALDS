@@ -1,3 +1,4 @@
+import { ask } from '@/shared/components/decision';
 import { account, request, API_PREFIX, sessionChanged } from '@/services/httpClient';
 import { WorkbenchFrame } from '@alds/workbench/layout';
 import './landing.css';
@@ -22,7 +23,7 @@ export function WorkbenchLayout() {
   const [busy, setBusy] = useState(false);
 
   const shutdown = async () => {
-    if (!window.confirm('退出后当次订单与模拟结果将被清除，确认退出？')) {
+    if (!(await ask('退出后当次订单与模拟结果将被清除，确认退出？'))) {
       return;
     }
     setBusy(true);
