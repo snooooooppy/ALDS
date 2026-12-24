@@ -9,6 +9,7 @@ from typing import Any, Literal
 from alds.domain import engine as B
 from alds.domain import master as M
 from alds.domain import packing as V
+from alds.domain.duration import DurationRules
 from alds.shared.errors import AppError
 
 Row = dict[str, str]
@@ -67,6 +68,8 @@ def prepare(
     cfg: V.VolumeRuleConfig,
     alpha: str,
     temperatures: list[str],
+    *,
+    duration_limit: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     for line in lines:
         line["zone_raw"] = M.zone_input(line["zone_raw"])
@@ -100,11 +103,14 @@ def prepare(
     rates = []
     mapping = {}
     routes: dict[tuple[str, str, str, str], dict[str, RouteIssue | None]] = defaultdict(dict)
+    restrictions = DurationRules(duration_limit)
     for q in data["quotes"]:
         sid, temp, bid = q["supplier_id"], q["temperature"], q["box_id"]
         origin, dest = M.city(q["origin_city"]), M.city(q["dest_city"])
         regions[origin], regions[dest] = origin, dest
         issue = _route_issue(boxes.get(M.business_key("geo", q)), q)
+        if issue is None and (reason := restrictions.exclusion(sid, bid, q["duration_hours"])):
+            issue = RouteIssue("quotes", reason)
         routes[sid, temp, origin, dest][bid] = issue
         if issue is None:
             mapping[sid, temp, bid] = bid

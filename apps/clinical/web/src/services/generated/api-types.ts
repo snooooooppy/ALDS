@@ -1264,7 +1264,7 @@ export interface components {
              * @enum {string}
              */
             mode: "scalar" | "preview_3d" | "shadow_3d" | "enforce_3d";
-            rules?: components["schemas"]["PackingRules"];
+            rules?: components["schemas"]["PackingRules-Input"];
             /**
              * Strategy
              * @default cost
@@ -1531,6 +1531,94 @@ export interface components {
             preserve: boolean;
             /** Revision */
             revision: number;
+        };
+        /** DurationBox */
+        DurationBox: {
+            /** Box */
+            box: string;
+            /** Supplier */
+            supplier: string;
+        };
+        /** DurationLimit */
+        DurationLimit: {
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /** Rules */
+            rules?: components["schemas"]["DurationRule"][];
+        };
+        /** DurationLimit */
+        "DurationLimit-Input": {
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /** Rules */
+            rules?: components["schemas"]["DurationRule-Input"][];
+        };
+        /** DurationLimit */
+        "DurationLimit-Output": {
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /** Rules */
+            rules?: components["schemas"]["DurationRule-Output"][];
+        };
+        /** DurationRule */
+        DurationRule: {
+            /** Boxes */
+            boxes: components["schemas"]["DurationBox"][];
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Hours */
+            hours: number | string;
+            /**
+             * Operator
+             * @enum {string}
+             */
+            operator: "gt" | "ge" | "eq" | "ne" | "lt" | "le";
+        };
+        /** DurationRule */
+        "DurationRule-Input": {
+            /** Boxes */
+            boxes: components["schemas"]["DurationBox"][];
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Hours */
+            hours: number | string;
+            /**
+             * Operator
+             * @enum {string}
+             */
+            operator: "gt" | "ge" | "eq" | "ne" | "lt" | "le";
+        };
+        /** DurationRule */
+        "DurationRule-Output": {
+            /** Boxes */
+            boxes: components["schemas"]["DurationBox"][];
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Hours */
+            hours: string;
+            /**
+             * Operator
+             * @enum {string}
+             */
+            operator: "gt" | "ge" | "eq" | "ne" | "lt" | "le";
         };
         /** ErrorDetail */
         ErrorDetail: {
@@ -2302,6 +2390,27 @@ export interface components {
         PackingRules: {
             /** Boxes */
             boxes?: components["schemas"]["BoxRule"][];
+            duration_limit?: components["schemas"]["DurationLimit"];
+            /** Products */
+            products?: {
+                [key: string]: components["schemas"]["ProductRule"];
+            };
+        };
+        /** PackingRules */
+        "PackingRules-Input": {
+            /** Boxes */
+            boxes?: components["schemas"]["BoxRule"][];
+            duration_limit?: components["schemas"]["DurationLimit-Input"];
+            /** Products */
+            products?: {
+                [key: string]: components["schemas"]["ProductRule"];
+            };
+        };
+        /** PackingRules */
+        "PackingRules-Output": {
+            /** Boxes */
+            boxes?: components["schemas"]["BoxRule"][];
+            duration_limit?: components["schemas"]["DurationLimit-Output"];
             /** Products */
             products?: {
                 [key: string]: components["schemas"]["ProductRule"];
@@ -2683,7 +2792,7 @@ export interface components {
              * @enum {string}
              */
             mode: "scalar" | "preview_3d" | "shadow_3d" | "enforce_3d";
-            rules?: components["schemas"]["PackingRules"];
+            rules?: components["schemas"]["PackingRules-Input"];
             /**
              * Strategy
              * @default cost
@@ -2711,7 +2820,7 @@ export interface components {
              * @enum {string}
              */
             mode: "scalar" | "preview_3d" | "shadow_3d" | "enforce_3d";
-            rules?: components["schemas"]["PackingRules"];
+            rules?: components["schemas"]["PackingRules-Output"];
             /**
              * Strategy
              * @default cost

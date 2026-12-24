@@ -520,7 +520,7 @@
             "type": "string"
           },
           "rules": {
-            "$ref": "#/components/schemas/PackingRules"
+            "$ref": "#/components/schemas/PackingRules-Input"
           },
           "strategy": {
             "const": "cost",
@@ -1229,6 +1229,225 @@
           "payload"
         ],
         "title": "Draft",
+        "type": "object"
+      },
+      "DurationBox": {
+        "additionalProperties": false,
+        "properties": {
+          "box": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Box",
+            "type": "string"
+          },
+          "supplier": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Supplier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "supplier",
+          "box"
+        ],
+        "title": "DurationBox",
+        "type": "object"
+      },
+      "DurationLimit": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/DurationRule"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "title": "DurationLimit",
+        "type": "object"
+      },
+      "DurationLimit-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/DurationRule-Input"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "title": "DurationLimit",
+        "type": "object"
+      },
+      "DurationLimit-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/DurationRule-Output"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "title": "DurationLimit",
+        "type": "object"
+      },
+      "DurationRule": {
+        "additionalProperties": false,
+        "properties": {
+          "boxes": {
+            "items": {
+              "$ref": "#/components/schemas/DurationBox"
+            },
+            "minItems": 1,
+            "title": "Boxes",
+            "type": "array"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "hours": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Hours"
+          },
+          "operator": {
+            "enum": [
+              "gt",
+              "ge",
+              "eq",
+              "ne",
+              "lt",
+              "le"
+            ],
+            "title": "Operator",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operator",
+          "hours",
+          "boxes"
+        ],
+        "title": "DurationRule",
+        "type": "object"
+      },
+      "DurationRule-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "boxes": {
+            "items": {
+              "$ref": "#/components/schemas/DurationBox"
+            },
+            "minItems": 1,
+            "title": "Boxes",
+            "type": "array"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "hours": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Hours"
+          },
+          "operator": {
+            "enum": [
+              "gt",
+              "ge",
+              "eq",
+              "ne",
+              "lt",
+              "le"
+            ],
+            "title": "Operator",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operator",
+          "hours",
+          "boxes"
+        ],
+        "title": "DurationRule",
+        "type": "object"
+      },
+      "DurationRule-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "boxes": {
+            "items": {
+              "$ref": "#/components/schemas/DurationBox"
+            },
+            "minItems": 1,
+            "title": "Boxes",
+            "type": "array"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "hours": {
+            "title": "Hours",
+            "type": "string"
+          },
+          "operator": {
+            "enum": [
+              "gt",
+              "ge",
+              "eq",
+              "ne",
+              "lt",
+              "le"
+            ],
+            "title": "Operator",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operator",
+          "hours",
+          "boxes"
+        ],
+        "title": "DurationRule",
         "type": "object"
       },
       "ErrorDetail": {
@@ -3035,6 +3254,57 @@
             "title": "Boxes",
             "type": "array"
           },
+          "duration_limit": {
+            "$ref": "#/components/schemas/DurationLimit"
+          },
+          "products": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ProductRule"
+            },
+            "title": "Products",
+            "type": "object"
+          }
+        },
+        "title": "PackingRules",
+        "type": "object"
+      },
+      "PackingRules-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "boxes": {
+            "items": {
+              "$ref": "#/components/schemas/BoxRule"
+            },
+            "title": "Boxes",
+            "type": "array"
+          },
+          "duration_limit": {
+            "$ref": "#/components/schemas/DurationLimit-Input"
+          },
+          "products": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ProductRule"
+            },
+            "title": "Products",
+            "type": "object"
+          }
+        },
+        "title": "PackingRules",
+        "type": "object"
+      },
+      "PackingRules-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "boxes": {
+            "items": {
+              "$ref": "#/components/schemas/BoxRule"
+            },
+            "title": "Boxes",
+            "type": "array"
+          },
+          "duration_limit": {
+            "$ref": "#/components/schemas/DurationLimit-Output"
+          },
           "products": {
             "additionalProperties": {
               "$ref": "#/components/schemas/ProductRule"
@@ -3913,7 +4183,7 @@
             "type": "string"
           },
           "rules": {
-            "$ref": "#/components/schemas/PackingRules"
+            "$ref": "#/components/schemas/PackingRules-Input"
           },
           "strategy": {
             "const": "cost",
@@ -3965,7 +4235,7 @@
             "type": "string"
           },
           "rules": {
-            "$ref": "#/components/schemas/PackingRules"
+            "$ref": "#/components/schemas/PackingRules-Output"
           },
           "strategy": {
             "const": "cost",

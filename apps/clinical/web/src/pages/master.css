@@ -496,6 +496,55 @@ body:has(.mc dialog[open]) {
 .mc-calculation {
   padding: 8px 24px 24px;
 }
+.mc-duration {
+  padding: 16px 0;
+  border-block: 1px solid #dce5ef;
+}
+.mc-duration strong {
+  margin-left: 10px;
+  vertical-align: middle;
+}
+.mc-duration-head,
+.mc-rule-index {
+  display: flex;
+  align-items: center;
+}
+.mc-duration-head .ant-btn {
+  margin-left: auto;
+}
+.mc-rule-index {
+  gap: 8px;
+  white-space: nowrap;
+}
+.mc-condition {
+  display: grid;
+  grid-template-columns: auto 124px 112px auto minmax(180px, 1fr) auto;
+  gap: 10px;
+  align-items: baseline;
+  padding: 12px 0;
+  border-top: 1px solid #e8edf3;
+  color: #405875;
+}
+.mc-duration {
+  container-type: inline-size;
+}
+@container (max-width: 740px) {
+  .mc-condition {
+    grid-template-columns: auto minmax(110px, 1fr) minmax(95px, 1fr);
+  }
+  .mc-condition > .ant-btn {
+    grid-row: 3;
+    grid-column: 3;
+    justify-self: end;
+  }
+  .mc-condition > .ant-form-item:nth-child(5) {
+    grid-column: 2/-1;
+  }
+}
+.mc-duration .ant-form-item {
+  min-width: 0;
+  margin-bottom: 0;
+}
 .mc-calculation .adv {
   margin: 22px 0 0;
 }

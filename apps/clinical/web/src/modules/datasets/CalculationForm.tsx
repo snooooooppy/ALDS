@@ -1,8 +1,9 @@
-import { Form, Select, InputNumber, type FormInstance } from 'antd';
+import { Button, Form, Select, InputNumber, Switch, type FormInstance } from 'antd';
 import { PackingRulesForm } from '@/modules/orders/PackingRulesForm';
 import type { SettingsDraft } from '@/modules/orders/packingRules';
 import { active, type Tables, type BoxOption } from './center';
 
+const blankRule = () => ({ enabled: true, operator: 'gt', hours: '', boxes: [] });
 export function CalculationForm({
   form,
   initial,
@@ -21,6 +22,15 @@ export function CalculationForm({
   changed: () => void;
 }) {
   const mode = Form.useWatch('mode', form) ?? initial.mode;
+  const enabled = Form.useWatch('durationEnabled', form) ?? initial.durationEnabled;
+  const models = new Map<string, string>();
+  for (const { supplier, box } of options) {
+    models.set(JSON.stringify([supplier, box]), supplier + ' · ' + box);
+  }
+  for (const value of initial.durationRules?.flatMap((row) => row.boxes) ?? []) {
+    if (!models.has(value))
+      models.set(value, (JSON.parse(value) as string[]).join(' · ') + '（已移除）');
+  }
   return (
     <Form
       className="mc-calculation"
@@ -55,6 +65,141 @@ export function CalculationForm({
             ]}
           />
         </Form.Item>
+      </div>
+      <div className="mc-duration">
+        <div className="mc-duration-head">
+          <Form.Item name="durationEnabled" valuePropName="checked" noStyle>
+            <Switch
+              aria-label="箱型时效限制"
+              onChange={(checked) => {
+                const rows = form.getFieldsValue().durationRules ?? [];
+                if (checked && !rows.length) form.setFieldValue('durationRules', [blankRule()]);
+                if (!checked)
+                  form.setFieldValue(
+                    'durationRules',
+                    rows.filter((row) => row.hours || row.boxes?.length),
+                  );
+                changed();
+              }}
+            />
+          </Form.Item>
+          <strong>箱型时效限制</strong>
+          <Button
+            type="link"
+            disabled={!enabled || busy}
+            onClick={() => {
+              form.setFieldValue('durationRules', [
+                ...(form.getFieldsValue().durationRules ?? []),
+                blankRule(),
+              ]);
+              changed();
+            }}
+          >
+            ＋ 添加规则
+          </Button>
+        </div>
+        <p className="hint">
+          按各供应商的报价线路时效判断，适用于所有温区。
+          {!enabled
+            ? '当前已关闭，已保存的规则不参与测算。'
+            : '命中任一规则，自动装箱和手动调箱均排除对应箱型。'}
+        </p>
+        <Form.List name="durationRules">
+          {(fields, { remove }) => (
+            <>
+              {fields.map(({ key, name }) => {
+                const title = '规则 ' + (name + 1);
+                return (
+                  <div className="mc-condition" key={key}>
+                    <div className="mc-rule-index">
+                      <Form.Item name={[name, 'enabled']} valuePropName="checked" noStyle>
+                        <Switch
+                          size="small"
+                          disabled={busy || !enabled}
+                          aria-label={'启用' + title}
+                        />
+                      </Form.Item>
+                      {title}
+                    </div>
+                    <Form.Item name={[name, 'operator']}>
+                      <Select
+                        disabled={busy}
+                        aria-label={title + '时效条件'}
+                        options={[
+                          { value: 'gt', label: '超过 >' },
+                          { value: 'ge', label: '不低于 ≥' },
+                          { value: 'eq', label: '等于 =' },
+                          { value: 'lt', label: '低于 <' },
+                          { value: 'le', label: '不超过 ≤' },
+                          { value: 'ne', label: '不等于 ≠' },
+                        ]}
+                      />
+                    </Form.Item>
+                    <Form.Item
+                      name={[name, 'hours']}
+                      rules={[
+                        {
+                          validator: (_, value) =>
+                            Number(value) > 0
+                              ? Promise.resolve()
+                              : Promise.reject(new Error('请输入正数')),
+                        },
+                      ]}
+                    >
+                      <InputNumber
+                        disabled={busy}
+                        aria-label={title + '时效小时数'}
+                        stringMode
+                        controls={false}
+                        suffix="小时"
+                        placeholder="时效"
+                        style={{ width: '100%' }}
+                      />
+                    </Form.Item>
+                    <span>排除</span>
+                    <Form.Item
+                      name={[name, 'boxes']}
+                      rules={[
+                        {
+                          type: 'array',
+                          required: true,
+                          min: 1,
+                          message: '请至少选择一个受限箱型',
+                        },
+                      ]}
+                    >
+                      <Select
+                        className="mc-box-picker"
+                        mode="multiple"
+                        aria-label={title + '受限箱型'}
+                        showSearch
+                        optionFilterProp="label"
+                        placeholder="搜索供应商或箱型，可多选"
+                        allowClear
+                        disabled={busy}
+                        options={Array.from(models, ([value, label]) => ({ value, label }))}
+                      />
+                    </Form.Item>
+                    <Button
+                      type="text"
+                      disabled={busy}
+                      aria-label={'移除' + title}
+                      onClick={() => {
+                        remove(name);
+                        if (fields.length === 1) {
+                          form.setFieldValue('durationEnabled', false);
+                          changed();
+                        }
+                      }}
+                    >
+                      移除
+                    </Button>
+                  </div>
+                );
+              })}
+            </>
+          )}
+        </Form.List>
       </div>
       <div>
         <p className="hint">

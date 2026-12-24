@@ -7,6 +7,7 @@ from typing import Any, Literal
 from alds.adapters.persistence.repositories import DatasetRepository, DatasetSnapshot
 from alds.adapters.spreadsheets.reader import TableReadError, read_table
 from alds.config.constants import MAX_DATA_ROWS, MAX_UPLOAD_BYTES
+from alds.domain import duration
 from alds.domain import master as m
 from alds.domain.temperature import split_zone_raw, zone_key_from_raw
 from alds.shared.errors import AppError
@@ -83,6 +84,13 @@ def check_rules(settings: dict[str, Any], products: list[Row], geo: list[Row]) -
     for sap in rules.get("products", {}):
         check(sap in saps, "高级测算设置引用了不存在的物料：" + sap)
     boxes = {m.business_key("geo", b) for b in geo}
+    models = {(supplier, box) for supplier, box, _ in boxes}
+    for number, rule in enumerate(duration.normalize(rules.get("duration_limit"))["rules"], 1):
+        for item in rule["boxes"]:
+            key = (item["supplier"], item["box"])
+            check(
+                key in models, f"时效规则 {number} 引用了不存在的箱型，请先移除：" + " / ".join(key)
+            )
     for row in rules.get("boxes", []):
         box_key = (row["supplier"], row["box"], row["temperature"])
         check(box_key in boxes, "高级测算设置中的箱型重复或不存在：" + " / ".join(box_key))

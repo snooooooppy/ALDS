@@ -193,9 +193,18 @@ class SimulationService:
             datasets, temperatures = self._datasets.latest_with_temperatures(list(master.FIELDS))
         origin = str(parameters.get("default_origin_city") or "苏州").strip() or "苏州"
         alpha = str(parameters.get("alpha") or SCH.DEFAULT_ALPHA)
-        ctx, cfg = build_context(datasets, rows, origin, alpha, temperatures, temporary)
+        rules = dict(parameters.get("rules", {}))
+        rules.pop("limit_12l", None)
+        ctx, cfg = build_context(
+            datasets,
+            rows,
+            origin,
+            alpha,
+            temperatures,
+            temporary,
+            duration_limit=rules.get("duration_limit"),
+        )
         mode = parameters.get("mode", "enforce_3d")
-        rules = parameters.get("rules", {})
         cfg = replace(cfg, volume_sim_mode=mode)
         ctx.update(
             cfg=cfg,
@@ -260,7 +269,7 @@ class SimulationService:
                 raise AppError(
                     "ORDER_LINES_EXCLUDED",
                     f"全部 {len(pending)} 票待维护，请在数据准备查看明细。"
-                    f"{first} · {pending[first][0]}",
+                    f"{first} · {'；'.join(pending[first][:3])}",
                     422,
                     [{"field": "order_id", "value": oid, "row": None} for oid in pending],
                 )

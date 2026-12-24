@@ -21,6 +21,8 @@ it('历史测算设置中的推荐策略和多箱开关不再进入编辑草稿'
   expect(settingsDraft(settings)).toEqual({
     mode: 'enforce_3d',
     alpha: '0.8',
+    durationEnabled: false,
+    durationRules: [],
     products: [],
     boxes: [],
   });
@@ -49,4 +51,27 @@ it('拒绝空方向、零单重及非整数预留高度', () => {
   expect(() => buildRules({ products: [], boxes: [{ ...box, height: '1.5' }] })).toThrow(
     '顶部预留',
   );
+});
+
+it('关闭后保留多选的供应商和箱型，不混淆同名箱型', () => {
+  const duration_limit = {
+    enabled: false,
+    rules: [
+      {
+        enabled: true,
+        operator: 'le',
+        hours: '18.75',
+        boxes: [
+          { supplier: '甲', box: 'VIP12' },
+          { supplier: '乙', box: 'VIP12' },
+        ],
+      },
+    ],
+  };
+  const draft = settingsDraft({
+    alpha: '0.8',
+    mode: 'scalar',
+    rules: { duration_limit },
+  } as CalculationSettings);
+  expect(buildRules(draft)?.duration_limit).toEqual(duration_limit);
 });

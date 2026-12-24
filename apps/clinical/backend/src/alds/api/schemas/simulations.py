@@ -6,10 +6,11 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import Field, PlainSerializer, WithJsonSchema
+from pydantic import Field, PlainSerializer, WithJsonSchema, model_validator
 
 from alds.api.schemas.common import ApiModel, Identifier, Money
 from alds.api.schemas.orders import DimensionInput
+from alds.domain import duration
 from alds.domain.packing3d.layers import DEFAULT_ROTATIONS, RotationCode
 
 
@@ -67,9 +68,51 @@ class BoxRule(ApiModel):
     max_offset_mm: int | None = Field(default=None, ge=0)
 
 
+class DurationBox(ApiModel):
+    supplier: Identifier
+    box: Identifier
+
+
+class DurationRule(ApiModel):
+    enabled: bool = True
+    operator: Literal["gt", "ge", "eq", "ne", "lt", "le"]
+    hours: Decimal = Field(gt=0, allow_inf_nan=False)
+    boxes: list[DurationBox] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_selection(self) -> DurationRule:
+        if len({(b.supplier, b.box) for b in self.boxes}) != len(self.boxes):
+            raise ValueError("时效限制中的供应商和箱型不能重复")
+        return self
+
+
+class DurationLimit(ApiModel):
+    enabled: bool = False
+    rules: list[DurationRule] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def upgrade_list(cls, data: object) -> object:
+        return duration.normalize(data) if isinstance(data, dict) else data
+
+    @model_validator(mode="after")
+    def check_enabled(self) -> DurationLimit:
+        if self.enabled and not self.rules:
+            raise ValueError("启用箱型时效限制时请至少添加一条规则")
+        return self
+
+
 class PackingRules(ApiModel):
+    duration_limit: DurationLimit = Field(default_factory=DurationLimit)
     products: dict[str, ProductRule] = Field(default_factory=dict)
     boxes: list[BoxRule] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def drop_legacy_switch(cls, data: object) -> object:
+        if isinstance(data, dict) and "limit_12l" in data:
+            return {k: v for k, v in data.items() if k != "limit_12l"}
+        return data
 
 
 class CalculationSettings(ApiModel):
