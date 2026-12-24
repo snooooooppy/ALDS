@@ -277,7 +277,16 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
           await form.validateFields();
         } catch {
           const details = document.querySelector<HTMLDetailsElement>('.mc-calculation details');
-          if (details) details.open = true;
+          if (
+            details &&
+            form
+              .getFieldsError()
+              .some(
+                ({ name, errors }) =>
+                  errors.length && ['products', 'boxes'].includes(String(name[0])),
+              )
+          )
+            details.open = true;
           throw new Error('请检查高级测算设置中标红的字段。');
         }
         const values = form.getFieldsValue(true) as SettingsDraft;

@@ -302,3 +302,19 @@ def test_paged_quotes_and_lazy_drafts(tmp_path: Path) -> None:
             a.post(page, json={"revision": saved["revision"]}).json()["rows"][0]["unit_price"]
             == "10"
         )
+
+
+def test_pre_duration_master_snapshot_reopens_without_rewriting_history(tmp_path: Path) -> None:
+    cfg = _settings(tmp_path)
+    app = create_app(cfg)
+    repo = app.state.workspaces.original.datasets.repository
+    before = repo.revision()
+    with closing(app.state.accounts.connect()) as db:
+        db.execute(
+            "UPDATE master_snapshot SET settings=json_remove(settings,'$.rules.duration_limit')"
+        )
+        db.commit()
+    restarted = create_app(cfg)
+    repo = restarted.state.workspaces.original.datasets.repository
+    assert repo.revision() == before
+    assert "duration_limit" not in repo.frozen(before)[2]["rules"]

@@ -365,7 +365,17 @@ class DatasetService:
         from alds.application.simulation_engine import build_context
 
         data, temperatures = self._repository.latest_with_temperatures(list(master.FIELDS))
-        ctx, _ = build_context(data, orders, origin, "0.80", temperatures, self._temporary_sizes())
+        ctx, _ = build_context(
+            data,
+            orders,
+            origin,
+            "0.80",
+            temperatures,
+            self._temporary_sizes(),
+            duration_limit=self._repository.calculation_settings()
+            .get("rules", {})
+            .get("duration_limit"),
+        )
         return check_orders(ctx)
 
     def review(
@@ -374,7 +384,17 @@ class DatasetService:
         from alds.application.simulation_engine import build_context
 
         data, temperatures = self._repository.latest_with_temperatures(list(master.FIELDS))
-        ctx, _ = build_context(data, rows, origin, "0.80", temperatures, self._temporary_sizes())
+        ctx, _ = build_context(
+            data,
+            rows,
+            origin,
+            "0.80",
+            temperatures,
+            self._temporary_sizes(),
+            duration_limit=self._repository.calculation_settings()
+            .get("rules", {})
+            .get("duration_limit"),
+        )
         issues: list[OrderIssue] = []
         order_gaps(ctx, suppliers or ctx["suppliers"], issues=issues)
         return issues

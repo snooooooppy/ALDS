@@ -17,7 +17,17 @@ type Box = {
   height: string;
   offset: string;
 };
-export type RuleDraft = { products: Product[]; boxes: Box[] };
+export type RuleDraft = {
+  durationEnabled?: boolean;
+  durationRules?: {
+    enabled: boolean;
+    operator: 'gt' | 'ge' | 'eq' | 'ne' | 'lt' | 'le';
+    hours: string;
+    boxes: string[];
+  }[];
+  products: Product[];
+  boxes: Box[];
+};
 function amount(text: string, label: string, min: number) {
   if (!text.trim()) return null;
   const n = Number(text);
@@ -61,13 +71,31 @@ export function buildRules(draft: RuleDraft): SimulationParameters['rules'] {
       max_offset_mm: amount(r.offset, name + '重心偏移', 0),
     };
   });
-  return { products, boxes };
+  const rules = (draft.durationRules ?? []).map((row) => ({
+    ...row,
+    boxes: row.boxes.map((key) => {
+      const [supplier, box] = JSON.parse(key) as [string, string];
+      return { supplier, box };
+    }),
+  }));
+  return {
+    duration_limit: { enabled: draft.durationEnabled ?? false, rules },
+    products,
+    boxes,
+  };
 }
 
 export type SettingsDraft = RuleDraft & Pick<CalculationSettings, 'mode'> & { alpha: string };
 export function settingsDraft({ alpha, mode, rules }: CalculationSettings): SettingsDraft {
   return {
     alpha: String(alpha),
+    durationEnabled: rules?.duration_limit?.enabled ?? false,
+    durationRules: (rules?.duration_limit?.rules ?? []).map((row) => ({
+      enabled: row.enabled ?? true,
+      operator: row.operator,
+      hours: String(row.hours),
+      boxes: row.boxes.map(({ supplier, box }) => JSON.stringify([supplier, box])),
+    })),
     mode,
     products: Object.entries(rules?.products ?? {}).map(([sap, r]) => ({
       sap,

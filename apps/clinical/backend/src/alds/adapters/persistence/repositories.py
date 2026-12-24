@@ -21,6 +21,7 @@ from alds.adapters.persistence.collaboration import (
     require_head,
 )
 from alds.adapters.persistence.models import DatasetVersion, MasterChange, Preference, SchemaMeta
+from alds.domain import duration
 from alds.domain.master import FIELDS, TEMPERATURES, business_key, default_zone
 from alds.shared.errors import AppError
 
@@ -80,6 +81,16 @@ def _dataset_record(
     )
 
 
+def _current_defaults(settings: dict[str, Any]) -> dict[str, Any]:
+    """Compare legacy settings without changing the frozen inputs used by old jobs."""
+    if "rules" not in settings:
+        return settings
+    rules = dict(settings["rules"])
+    rules["duration_limit"] = duration.normalize(rules.get("duration_limit"))
+    rules.pop("limit_12l", None)
+    return {**settings, "rules": rules}
+
+
 class DatasetRepository:
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
@@ -106,7 +117,7 @@ class DatasetRepository:
                     frozen != live
                     or active != labels
                     or json.loads(stored or "[]") != zones
-                    or effective != settings
+                    or effective != _current_defaults(settings)
                 ):
                     raise RuntimeError("当前主数据与活动快照不一致，请核对数据库及备份")
 
@@ -357,7 +368,7 @@ class DatasetRepository:
                     or "{}"
                 )
             last_log = session.scalar(select(func.max(MasterChange.id))) or 0
-            if settings is not None and previous != settings:
+            if settings is not None and _current_defaults(previous) != _current_defaults(settings):
                 if self.journal:
                     session.add(
                         MasterChange(

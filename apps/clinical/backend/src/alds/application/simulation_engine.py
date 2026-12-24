@@ -89,6 +89,8 @@ def build_context(
     alpha: str,
     temperatures: list[str],
     temporary_sizes: Sizes | None = None,
+    *,
+    duration_limit: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], V.VolumeRuleConfig]:
     missing = [kind for kind in master.CORE if kind not in datasets or not datasets[kind].row_count]
     if missing:
@@ -121,7 +123,14 @@ def build_context(
     ):
         data.pop("cap")
     trace = apply_sizes(data["pv"], order_rows, temporary_sizes or {})
-    ctx = master_data.prepare(data, orders_to_lines(order_rows), cfg, alpha_value, temperatures)
+    ctx = master_data.prepare(
+        data,
+        orders_to_lines(order_rows),
+        cfg,
+        alpha_value,
+        temperatures,
+        duration_limit=duration_limit,
+    )
     ctx["temporary_dimensions"] = trace
     ctx["temporary_by_sap"] = {r["sap_code"]: {k: r[k] for k in AXES} for r in trace}
     ctx["raw_orders"] = order_rows
