@@ -77,7 +77,7 @@ IP 和端口可以保留。新包支持 `https://服务器IP:8501`。由公司 C
 
 首次启动时，空账号库自动创建 `admin`，具备管理和主数据维护权限。已有账号不会被覆盖。使用 `admin` 和初始密码 `admin123` 直接登录门户，首次登录无需改密。任何可访问门户且知道默认凭据的人都能以管理员身份登录。请限制访问来源。若忘记密码，通过控制台执行 `sudo docker compose exec clinical python -m alds.ops.accounts reset admin`。
 
-业务人员点击「注册账号」，设置用户名和 12 至 256 个字符的密码。注册后返回登录，默认可使用两个板块，无管理或共享主数据维护权限。仅向获准的内网人员开放门户，能访问门户的人均可自行注册。账号和权限由临床服务持久化，商业化订单仅保留在当前会话。HTTP 测试会话最长一小时。
+业务人员点击「注册账号」，设置用户名和 12 至 256 个字符的密码。注册后返回登录，默认可使用两个板块，无管理或共享主数据维护权限。仅向获准的内网人员开放门户，能访问门户的人均可自行注册。账号和权限由临床服务持久化，商业化订单仅保留在当前会话。HTTP 测试会话最长 8 小时。
 
 仅服务器控制台可运行账号维护命令。创建普通账号可用 `sudo docker compose exec clinical python -m alds.ops.accounts create operator01`。将 `create operator01` 换成 `reset operator01`、`disable operator01`、`enable operator01` 或 `revoke operator01` 分别重置口令、停用、启用或撤销全部登录。`roles operator01 --admin --maintain` 整体设置权限，省略的权限会移除。HTTPS 登录最长 8 小时，个人设备可选 7 天。重复部署保留 .env 的登录模式。由 HTTP 试验升至 HTTPS 时使用 `sudo bash deploy.sh "$SERVER_IP" https 1`，原会话全部失效，须在控制台逐一执行 `sudo docker compose exec clinical python -m alds.ops.accounts reset operator01` 并改用新口令。禁止降级。回退旧版必须恢复启用账号前的配套备份，禁止让旧版直接接管账号库。
 

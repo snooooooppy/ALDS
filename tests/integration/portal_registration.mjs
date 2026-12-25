@@ -9,7 +9,11 @@ try {
   });
   const field = (name) => page.getByLabel(name, { exact: true });
   const click = (name) => page.getByRole('button', { name, exact: true }).click();
-  await page.goto(process.argv[2]);
+  await page.addInitScript(() => Object.defineProperty(AbortSignal, 'any', { value: undefined }));
+  await page.goto(new URL('/clinical/', process.argv[2]).href);
+  await page.getByRole('heading', { name: '登录智能物流门户' }).waitFor();
+  assert.equal(new URL(page.url()).pathname, '/');
+  assert.equal(await page.getByText(/1 小时后重新登录|暂时无法连接账号服务/).count(), 0);
   await field('用户名').fill('admin');
   await field('密码').fill('admin123');
   await click('登录');

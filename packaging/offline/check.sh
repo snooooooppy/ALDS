@@ -6,9 +6,14 @@ ip=$(sed -n 's/^ALDS_SERVER_IP=//p' .env)
 scheme=$(sed -n 's/^ALDS_PUBLIC_SCHEME=//p' .env)
 scheme=${scheme:-http}
 [[ $scheme == http || $scheme == https ]] || exit 1
-for uri in / /clinical/ /clinical/master-data /clinical/favicon.svg /clinical/api/v1/health /commercial/ /commercial/_stcore/health; do
+for uri in / /clinical/ /clinical/master-data /clinical/favicon.svg /clinical/api/v1/health /clinical/api/v1/session /commercial/ /commercial/_stcore/health; do
     expected=200
-    if [[ $uri == /commercial/ ]] && grep -Eq '^ALDS_REQUIRE_LOGIN=(1|http-test)$' .env; then expected=302; fi
+    if grep -Eq '^ALDS_REQUIRE_LOGIN=(1|http-test)$' .env; then
+        case "$uri" in
+            /clinical/api/v1/session) expected=401 ;;
+            /commercial/) expected=302 ;;
+        esac
+    fi
     if [[ $scheme == https ]]; then
         code=$(curl --noproxy '*' --cacert tls/ca.pem --max-time 12 -sS -o /dev/null \
             -w '%{http_code}' "https://$ip:8501$uri")

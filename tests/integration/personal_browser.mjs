@@ -34,6 +34,8 @@ async function signIn(i) {
   const response = p.waitForResponse((r) => r.url().endsWith('/session/login'));
   await p.locator('button[type=submit]').click();
   assert.equal((await response).status(), 204);
+  await p.locator('.clinical-entry').click();
+  await p.waitForURL(base + '**');
   return p;
 }
 try {

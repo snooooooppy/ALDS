@@ -1,4 +1,5 @@
 import sqlite3
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
@@ -212,10 +213,16 @@ def test_http_trial_transition(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         assert store.resolve(token)
         with closing(store.connect()) as db:
             assert (
-                0
+                8 * 3600 - 60
                 < db.execute("SELECT expires-unixepoch() FROM clinical_session").fetchone()[0]
-                <= 3600
+                <= 8 * 3600
             )
+        with monkeypatch.context() as clock:
+            now = time.time()
+            clock.setattr(time, "time", lambda: now + 3601)
+            assert store.resolve(token)
+            clock.setattr(time, "time", lambda: now + 8 * 3600)
+            assert store.resolve(token) is None
         client.cookies.clear()
         client.cookies.set(store.cookie, token)
         assert client.get(API + "/session").is_success

@@ -23,25 +23,31 @@ export function PortalSession() {
   const registering = mode === 'register';
   const secure = location.protocol === 'https:';
   useEffect(() => {
-    const controller = new AbortController();
-    async function check() {
+    let active: AbortController | undefined;
+    async function check(controller: AbortController) {
+      const timer = window.setTimeout(() => controller.abort(), 15000);
       const response = await fetch(endpoint, {
         cache: 'no-store',
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
-      });
+        signal: controller.signal,
+      }).finally(() => window.clearTimeout(timer));
+      if (controller !== active) return;
       if (response.status === 401) return setSession(null);
       if (!response.ok) throw new Error();
       const { token } = await response.json();
       const name = decodeURIComponent(response.headers.get('X-ALDS-Username') || '');
-      setSession({ token, name });
+      if (controller === active) setSession({ token, name });
     }
-    const verify = () =>
-      void check().catch(() => {
-        if (!controller.signal.aborted) {
+    const verify = () => {
+      active?.abort();
+      const controller = new AbortController();
+      active = controller;
+      void check(controller).catch(() => {
+        if (controller === active) {
           setSession(null);
           setError('暂时无法连接账号服务，请重试。');
         }
       });
+    };
     verify();
     const resume = (event: PageTransitionEvent) => {
       if (event.persisted) verify();
@@ -49,7 +55,8 @@ export function PortalSession() {
     window.addEventListener('pageshow', resume);
     window.addEventListener('focus', verify);
     return () => {
-      controller.abort();
+      active?.abort();
+      active = undefined;
       window.removeEventListener('pageshow', resume);
       window.removeEventListener('focus', verify);
     };
@@ -173,7 +180,7 @@ export function PortalSession() {
             <input type="checkbox" name="remember" /> 在个人设备上保持登录 7 天
           </label>
         )}
-        {!secure && <p>内网 HTTP 测试 · 仅使用专用测试口令和模拟数据，1 小时后重新登录。</p>}
+        {!secure && <p>内网 HTTP 测试 · 仅使用专用测试口令和模拟数据。</p>}
         {error && <div role="alert">{error}</div>}
         <button type="submit" disabled={busy}>
           {busy ? '处理中…' : registering ? '确认注册' : '登录'}
