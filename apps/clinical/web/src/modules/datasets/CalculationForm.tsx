@@ -1,6 +1,8 @@
 import { Button, Form, Select, InputNumber, Switch, type FormInstance } from 'antd';
 import { PackingRulesForm } from '@/modules/orders/PackingRulesForm';
-import type { SettingsDraft } from '@/modules/orders/packingRules';
+import type { ImpactSource } from './impact';
+import { ImpactPreview } from './DurationImpact';
+import { isInterval, type SettingsDraft } from '@/modules/orders/packingRules';
 import { active, type Tables, type BoxOption } from './center';
 
 const blankRule = () => ({ enabled: true, operator: 'gt', hours: '', boxes: [] });
@@ -9,6 +11,7 @@ export function CalculationForm({
   initial,
   data,
   suppliers,
+  impact,
   options,
   busy,
   changed,
@@ -17,12 +20,14 @@ export function CalculationForm({
   initial: SettingsDraft;
   data: Tables;
   suppliers: string[];
+  impact?: ImpactSource;
   options: BoxOption[];
   busy: boolean;
   changed: () => void;
 }) {
   const mode = Form.useWatch('mode', form) ?? initial.mode;
   const enabled = Form.useWatch('durationEnabled', form) ?? initial.durationEnabled;
+  const rows = Form.useWatch('durationRules', form) ?? initial.durationRules ?? [];
   const models = new Map<string, string>();
   for (const { supplier, box } of options) {
     models.set(JSON.stringify([supplier, box]), supplier + ' · ' + box);
@@ -77,7 +82,7 @@ export function CalculationForm({
                 if (!checked)
                   form.setFieldValue(
                     'durationRules',
-                    rows.filter((row) => row.hours || row.boxes?.length),
+                    rows.filter((row) => row.hours || row.upper || row.boxes?.length),
                   );
                 changed();
               }}
@@ -132,30 +137,64 @@ export function CalculationForm({
                           { value: 'lt', label: '低于 <' },
                           { value: 'le', label: '不超过 ≤' },
                           { value: 'ne', label: '不等于 ≠' },
+                          { value: 'between', label: '区间 · 含两端' },
+                          { value: 'left_open', label: '区间 · 仅含上限' },
+                          { value: 'right_open', label: '区间 · 仅含下限' },
+                          { value: 'open', label: '区间 · 不含两端' },
                         ]}
                       />
                     </Form.Item>
-                    <Form.Item
-                      name={[name, 'hours']}
-                      rules={[
-                        {
-                          validator: (_, value) =>
-                            Number(value) > 0
-                              ? Promise.resolve()
-                              : Promise.reject(new Error('请输入正数')),
-                        },
-                      ]}
-                    >
-                      <InputNumber
-                        disabled={busy}
-                        aria-label={title + '时效小时数'}
-                        stringMode
-                        controls={false}
-                        suffix="小时"
-                        placeholder="时效"
-                        style={{ width: '100%' }}
-                      />
-                    </Form.Item>
+                    <div className="mc-hours">
+                      <Form.Item
+                        name={[name, 'hours']}
+                        rules={[
+                          {
+                            validator: (_, value) =>
+                              Number(value) > 0
+                                ? Promise.resolve()
+                                : Promise.reject(new Error('请输入正数')),
+                          },
+                        ]}
+                      >
+                        <InputNumber
+                          disabled={busy}
+                          aria-label={title + '时效小时数'}
+                          stringMode
+                          controls={false}
+                          suffix="小时"
+                          placeholder={isInterval(rows[name]?.operator) ? '下限' : '时效'}
+                          style={{ width: '100%' }}
+                        />
+                      </Form.Item>
+                      {isInterval(rows[name]?.operator) && (
+                        <>
+                          <span>至</span>
+                          <Form.Item
+                            name={[name, 'upper']}
+                            dependencies={[['durationRules', name, 'hours']]}
+                            rules={[
+                              {
+                                validator: (_, v) =>
+                                  Number(v) >
+                                  Number(form.getFieldValue(['durationRules', name, 'hours']))
+                                    ? Promise.resolve()
+                                    : Promise.reject(new Error('须大于下限')),
+                              },
+                            ]}
+                          >
+                            <InputNumber
+                              stringMode
+                              disabled={busy}
+                              controls={false}
+                              aria-label={title + '上限小时数'}
+                              placeholder="上限"
+                              suffix="小时"
+                              style={{ width: '100%' }}
+                            />
+                          </Form.Item>
+                        </>
+                      )}
+                    </div>
                     <span>排除</span>
                     <Form.Item
                       name={[name, 'boxes']}
@@ -200,6 +239,7 @@ export function CalculationForm({
             </>
           )}
         </Form.List>
+        {enabled && impact && <ImpactPreview rows={rows} source={impact} />}
       </div>
       <div>
         <p className="hint">

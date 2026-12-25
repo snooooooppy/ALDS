@@ -241,6 +241,67 @@
         "title": "Body_preview_center_api_v1_master__tab__preview_post",
         "type": "object"
       },
+      "Body_preview_duration_api_v1_master_duration_impact_post": {
+        "properties": {
+          "geo": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geo"
+          },
+          "limit": {
+            "$ref": "#/components/schemas/DurationLimit-Input"
+          },
+          "quote_changes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuoteChanges"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quotes": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quotes"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "limit"
+        ],
+        "title": "Body_preview_duration_api_v1_master_duration_impact_post",
+        "type": "object"
+      },
       "Body_review_draft_api_v1_datasets_review_post": {
         "properties": {
           "origin": {
@@ -1346,10 +1407,30 @@
               "eq",
               "ne",
               "lt",
-              "le"
+              "le",
+              "between",
+              "open",
+              "left_open",
+              "right_open"
             ],
             "title": "Operator",
             "type": "string"
+          },
+          "upper_hours": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Upper Hours"
           }
         },
         "required": [
@@ -1395,10 +1476,29 @@
               "eq",
               "ne",
               "lt",
-              "le"
+              "le",
+              "between",
+              "open",
+              "left_open",
+              "right_open"
             ],
             "title": "Operator",
             "type": "string"
+          },
+          "upper_hours": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upper Hours"
           }
         },
         "required": [
@@ -1436,10 +1536,25 @@
               "eq",
               "ne",
               "lt",
-              "le"
+              "le",
+              "between",
+              "open",
+              "left_open",
+              "right_open"
             ],
             "title": "Operator",
             "type": "string"
+          },
+          "upper_hours": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upper Hours"
           }
         },
         "required": [
@@ -5986,6 +6101,49 @@
           }
         },
         "summary": "Save Center",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/api/v1/master/duration-impact": {
+      "post": {
+        "operationId": "preview_duration_api_v1_master_duration_impact_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_preview_duration_api_v1_master_duration_impact_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Preview Duration Api V1 Master Duration Impact Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Duration",
         "tags": [
           "datasets"
         ]

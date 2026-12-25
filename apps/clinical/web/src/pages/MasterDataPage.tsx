@@ -4,6 +4,7 @@ import { MasterRecovery } from '@/modules/datasets/MasterRecovery';
 import { account, request } from '@/services/httpClient';
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { Form } from 'antd';
+import { checkImpact, impactText } from '@/modules/datasets/impact';
 import { CalculationForm } from '@/modules/datasets/CalculationForm';
 import { buildRules, settingsDraft, type SettingsDraft } from '@/modules/orders/packingRules';
 import { Link, useLocation, useBlocker } from 'react-router-dom';
@@ -159,7 +160,21 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
     () => issues(tab, data[tab], data, { saved: baseline }),
     [tab, data, baseline],
   );
-  const changes = quoteChanges(known, data.quotes, dirty);
+  const changes = useMemo(
+    () => quoteChanges(known, data.quotes, dirty),
+    [known, data.quotes, dirty],
+  );
+  const impact = useMemo(
+    () => ({
+      workspace: base.workspace,
+      revision: base.revision,
+      geo: data.geo !== base.data.geo ? data.geo : undefined,
+      quotes: !paged && data.quotes !== base.data.quotes ? data.quotes : undefined,
+      quote_changes:
+        paged && (changes.added.length || Object.keys(changes.edits).length) ? changes : undefined,
+    }),
+    [base, data.geo, data.quotes, paged, changes],
+  );
   const quotes = useQuotePage(
     quoting
       ? {
@@ -300,6 +315,23 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
       if (tableCount) {
         const warning = dimensionLossWarning(base.data.pv, data.pv);
         if (warning && !(await ask(warning + '确定覆盖并保存吗？'))) return;
+      }
+      const limit = (settings ?? base.settings).rules?.duration_limit;
+      if (
+        limit?.enabled &&
+        (settingsDirty || impact.geo || impact.quotes || impact.quote_changes)
+      ) {
+        const summary = await checkImpact(impact, limit);
+        if (
+          (summary.blocked || summary.warnings.length) &&
+          !(await ask(
+            impactText(summary) +
+              '。' +
+              [...summary.warnings, ...summary.examples].slice(0, 3).join('。') +
+              '。确定仍要保存吗？',
+          ))
+        )
+          return;
       }
       const result = await snapshot(
         base,
@@ -482,6 +514,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
         </nav>
         <div hidden={!calculation}>
           <CalculationForm
+            impact={calculation ? impact : undefined}
             form={form}
             initial={initial}
             data={data}

@@ -75,12 +75,22 @@ class DurationBox(ApiModel):
 
 class DurationRule(ApiModel):
     enabled: bool = True
-    operator: Literal["gt", "ge", "eq", "ne", "lt", "le"]
+    operator: Literal[
+        "gt", "ge", "eq", "ne", "lt", "le", "between", "open", "left_open", "right_open"
+    ]
     hours: Decimal = Field(gt=0, allow_inf_nan=False)
+    upper_hours: Decimal | None = Field(
+        default=None, gt=0, allow_inf_nan=False, exclude_if=lambda v: v is None
+    )
     boxes: list[DurationBox] = Field(min_length=1)
 
     @model_validator(mode="after")
     def validate_selection(self) -> DurationRule:
+        if self.operator in duration.INTERVALS:
+            if self.upper_hours is None or self.upper_hours <= self.hours:
+                raise ValueError("时效区间的上限必须大于下限")
+        elif self.upper_hours is not None:
+            raise ValueError("仅区间条件可设置时效上限")
         if len({(b.supplier, b.box) for b in self.boxes}) != len(self.boxes):
             raise ValueError("时效限制中的供应商和箱型不能重复")
         return self

@@ -210,6 +210,23 @@ test('preserves fields across column changes and discards unsaved changes and re
   await page.locator('.ant-select-item-option:visible').filter({ hasText: 'BX28' }).first().click();
   await page.keyboard.press('Escape');
   await expect(picker).toContainText('BX28');
+  const impact = page.locator('.mc-impact');
+  await expect(impact).toContainText('条有效报价');
+  const condition = page.locator('.mc-condition .ant-select').first();
+  await condition.click();
+  await page
+    .locator('.ant-select-item-option:visible')
+    .filter({ hasText: '区间 · 含两端' })
+    .click();
+  const upper = page.getByRole('spinbutton', { name: /上限小时数/ });
+  await upper.fill('18.75');
+  await saveSettings.click();
+  await expect(page.getByText('须大于下限')).toBeVisible();
+  await upper.fill('48');
+  await expect(impact).toContainText('条有效报价');
+  await condition.click();
+  await page.locator('.ant-select-item-option:visible').filter({ hasText: '不超过' }).click();
+  await expect(upper).toHaveCount(0);
   await limit.click();
   await page.locator('#mode').click();
   await page.locator('.ant-select-item-option').filter({ hasText: '标量模式' }).click();
