@@ -405,3 +405,61 @@ def test_rules_union_and_explanation(client: TestClient) -> None:
     assert _calculate(client).json()["orders"][0]["proposals"][0]["segments"][0]["box_id"] == "B"
     _conditions(client, first, second, enabled=False).raise_for_status()
     assert _calculate(client).is_success
+
+
+@pytest.mark.parametrize(
+    ("op", "remaining"),
+    [("between", "D"), ("open", "ACD"), ("left_open", "AD"), ("right_open", "CD")],
+)
+def test_interval_preview_and_packing(client: TestClient, op: str, remaining: str) -> None:
+    _run(
+        client,
+        [_box(b) for b in "ABCD"],
+        [_quote(b, t) for b, t in zip("ABCD", ["24", "24.25", "48", "49"], strict=True)],
+    ).raise_for_status()
+    rule = dict(_condition(op, "24", "A", "B", "C", "D"), upper_hours="48")
+    revision = client.get("/api/v1/master").json()["revision"]
+    body = dict(revision=revision, limit=dict(enabled=True, rules=[rule, rule]))
+    preview = client.post("/api/v1/master/duration-impact", json=body).raise_for_status().json()
+    assert (preview["excluded"], preview["routes"], preview["blocked"]) == (
+        4 - len(remaining),
+        1,
+        0,
+    )
+    assert preview["warnings"] and "重复" in preview["warnings"][0]
+    assert client.get("/api/v1/master").json()["revision"] == revision
+    _conditions(client, rule).raise_for_status()
+    segment = (
+        _calculate(client).raise_for_status().json()["orders"][0]["proposals"][0]["segments"][0]
+    )
+    assert {item["box_id"] for item in segment["box_options"]} == set(remaining)
+
+
+def test_interval_conflicts_and_drafts(client: TestClient) -> None:
+    _run(client, [_box("A")], [_quote("A", "24")]).raise_for_status()
+    revision = client.get("/api/v1/master").json()["revision"]
+    path = "/api/v1/master/duration-impact"
+    rules = [_condition("gt", "24", "A"), _condition("lt", "24", "A")]
+    body = dict(revision=revision, limit=dict(enabled=True, rules=rules))
+    result = client.post(path, json=body).raise_for_status().json()
+    assert result["blocked"] == 0 and not result["warnings"]
+    edits = {"quotes0": _quote("A", "48")}
+    result = (
+        client.post(path, json=dict(body, quote_changes=dict(edits=edits)))
+        .raise_for_status()
+        .json()
+    )
+    assert result["blocked"] == 1 and not result["warnings"]
+    rules[0]["operator"] = "ge"
+    result = client.post(path, json=body).raise_for_status().json()
+    assert result["blocked"] == 1 and "全部时效" in result["warnings"][0]
+    assert client.post(path, json=dict(body, revision="stale")).status_code == 409
+    rules[1]["enabled"] = False
+    assert not client.post(path, json=body).json()["warnings"]
+    for upper in [None, "24", "12"]:
+        assert (
+            _conditions(
+                client, dict(_condition("between", "24", "A"), upper_hours=upper)
+            ).status_code
+            == 422
+        )

@@ -518,7 +518,7 @@ body:has(.mc dialog[open]) {
 }
 .mc-condition {
   display: grid;
-  grid-template-columns: auto 124px 112px auto minmax(180px, 1fr) auto;
+  grid-template-columns: auto 156px auto auto minmax(185px, 1fr) auto;
   gap: 10px;
   align-items: baseline;
   padding: 12px 0;
@@ -528,17 +528,61 @@ body:has(.mc dialog[open]) {
 .mc-duration {
   container-type: inline-size;
 }
-@container (max-width: 740px) {
+.mc-hours {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.mc-hours .ant-form-item {
+  width: 108px;
+}
+.mc-impact {
+  font-size: 13px;
+  line-height: 1.7;
+  background: #f5f8fc;
+  color: #344f6f;
+  padding: 10px 14px;
+  border-radius: 6px;
+}
+.mc-impact b {
+  font-variant-numeric: tabular-nums;
+  color: #134d90;
+}
+.mc-impact details,
+.mc-impact .risk {
+  color: #894303;
+}
+.mc-impact summary {
+  cursor: pointer;
+}
+@container (max-width: 880px) {
   .mc-condition {
-    grid-template-columns: auto minmax(110px, 1fr) minmax(95px, 1fr);
+    grid-template-columns: auto minmax(156px, 1fr) auto;
   }
   .mc-condition > .ant-btn {
-    grid-row: 3;
+    grid-row: 2;
     grid-column: 3;
     justify-self: end;
   }
   .mc-condition > .ant-form-item:nth-child(5) {
-    grid-column: 2/-1;
+    grid-column: 2;
+  }
+}
+@container (max-width:540px) {
+  .mc-condition {
+    grid-template-columns: 1fr auto;
+  }
+  .mc-condition > .ant-btn {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .mc-condition > .ant-form-item,
+  .mc-condition > .ant-form-item:nth-child(5),
+  .mc-hours {
+    grid-column: 1/-1;
+  }
+  .mc-hours .ant-form-item {
+    flex: 1;
   }
 }
 .mc-duration .ant-form-item {

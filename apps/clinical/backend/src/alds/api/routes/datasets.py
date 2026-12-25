@@ -21,12 +21,13 @@ from alds.api.schemas.datasets import (
     DatasetStatusResponse,
     ImportResult,
 )
-from alds.api.schemas.simulations import CalculationSettings
+from alds.api.schemas.simulations import CalculationSettings, DurationLimit
 from alds.application import master_center as center
 from alds.application import quote_pages
 from alds.application.datasets import DatasetService
-from alds.application.master_data import OrderIssue
+from alds.application.master_data import OrderIssue, duration_impact
 from alds.application.orders import OrderSession
+from alds.domain.master import normalized_row
 from alds.shared.errors import AppError
 
 router = APIRouter()
@@ -290,6 +291,26 @@ def quote_page(
             request.app.state.quote_view = (revision, data, metadata)
             return result
     return quote_pages.page(data, body)
+
+
+@router.post("/master/duration-impact")
+def preview_duration(
+    revision: str = Body(...),
+    limit: DurationLimit = Body(...),
+    geo: list[center.Row] | None = Body(None),
+    quotes: list[center.Row] | None = Body(None),
+    quote_changes: quote_pages.QuoteChanges | None = Body(None),
+    service: DatasetService = Depends(get_maintenance_service),
+) -> dict[str, object]:
+    current, data, _, _ = center.load(service.repository)
+    if revision != current:
+        raise AppError("STALE_DATA", "主数据已变化，请刷新后重新核对", 409)
+    if quote_changes is not None:
+        center.check(quotes is None, "请单独提交报价变更")
+        quotes = quote_changes.apply(data["quotes"])
+    models = data["geo"] if geo is None else [normalized_row("geo", r) for r in geo]
+    rows = data["quotes"] if quotes is None else [normalized_row("quotes", r) for r in quotes]
+    return duration_impact(models, rows, limit.model_dump(mode="json"))
 
 
 @router.get("/master/logs")

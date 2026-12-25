@@ -348,3 +348,33 @@ def order_gaps(
 def check_orders(ctx: dict[str, Any]) -> list[str]:
     gaps = order_gaps(ctx, ctx["suppliers"])
     return [f"{oid} · {message}" for oid, messages in gaps.items() for message in messages]
+
+
+def duration_impact(geo: list[Row], quotes: list[Row], limit: dict[str, Any]) -> dict[str, Any]:
+    boxes = {M.business_key("geo", b): b for b in geo}
+    rules = DurationRules(limit)
+    impacted: set[tuple[str, ...]] = set()
+    remaining: set[tuple[str, ...]] = set()
+    excluded = 0
+    for q in quotes:
+        if _route_issue(boxes.get(M.business_key("geo", q)), q):
+            continue
+        route = (
+            q["supplier_id"],
+            M.city(q["origin_city"]),
+            M.city(q["dest_city"]),
+            q["temperature"],
+        )
+        if rules.exclusion(q["supplier_id"], q["box_id"], q["duration_hours"]):
+            excluded += 1
+            impacted.add(route)
+        else:
+            remaining.add(route)
+    blocked = sorted(impacted - remaining)
+    return dict(
+        excluded=excluded,
+        routes=len(impacted),
+        blocked=len(blocked),
+        examples=[f"{sid} · {origin} → {dest} · {zone}" for sid, origin, dest, zone in blocked[:3]],
+        warnings=rules.warnings(),
+    )

@@ -463,6 +463,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/master/duration-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Duration */
+        post: operations["preview_duration_api_v1_master_duration_impact_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/master/logs": {
         parameters: {
             query?: never;
@@ -1167,6 +1184,21 @@ export interface components {
              */
             file: string;
         };
+        /** Body_preview_duration_api_v1_master_duration_impact_post */
+        Body_preview_duration_api_v1_master_duration_impact_post: {
+            /** Geo */
+            geo?: {
+                [key: string]: string;
+            }[] | null;
+            limit: components["schemas"]["DurationLimit-Input"];
+            quote_changes?: components["schemas"]["QuoteChanges"] | null;
+            /** Quotes */
+            quotes?: {
+                [key: string]: string;
+            }[] | null;
+            /** Revision */
+            revision: string;
+        };
         /** Body_review_draft_api_v1_datasets_review_post */
         Body_review_draft_api_v1_datasets_review_post: {
             /** Origin */
@@ -1584,7 +1616,12 @@ export interface components {
              * Operator
              * @enum {string}
              */
-            operator: "gt" | "ge" | "eq" | "ne" | "lt" | "le";
+            operator: "gt" | "ge" | "eq" | "ne" | "lt" | "le" | "between" | "open" | "left_open" | "right_open";
+            /**
+             * Upper Hours
+             * @default null
+             */
+            upper_hours: number | string | null;
         };
         /** DurationRule */
         "DurationRule-Input": {
@@ -1601,7 +1638,9 @@ export interface components {
              * Operator
              * @enum {string}
              */
-            operator: "gt" | "ge" | "eq" | "ne" | "lt" | "le";
+            operator: "gt" | "ge" | "eq" | "ne" | "lt" | "le" | "between" | "open" | "left_open" | "right_open";
+            /** Upper Hours */
+            upper_hours?: number | string | null;
         };
         /** DurationRule */
         "DurationRule-Output": {
@@ -1618,7 +1657,9 @@ export interface components {
              * Operator
              * @enum {string}
              */
-            operator: "gt" | "ge" | "eq" | "ne" | "lt" | "le";
+            operator: "gt" | "ge" | "eq" | "ne" | "lt" | "le" | "between" | "open" | "left_open" | "right_open";
+            /** Upper Hours */
+            upper_hours?: string | null;
         };
         /** ErrorDetail */
         ErrorDetail: {
@@ -3919,6 +3960,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Body_save_center_api_v1_master_put"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_duration_api_v1_master_duration_impact_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Body_preview_duration_api_v1_master_duration_impact_post"];
             };
         };
         responses: {

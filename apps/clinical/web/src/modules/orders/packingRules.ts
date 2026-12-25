@@ -1,4 +1,4 @@
-import type { CalculationSettings, SimulationParameters } from '@/services/api';
+import type { CalculationSettings } from '@/services/api';
 export const defaultRotations = ['XYZ', 'YXZ', 'XZY', 'ZXY'] as const;
 export const rotations = [...defaultRotations, 'YZX', 'ZYX'] as const;
 type Orientation = (typeof rotations)[number];
@@ -21,7 +21,9 @@ export type RuleDraft = {
   durationEnabled?: boolean;
   durationRules?: {
     enabled: boolean;
-    operator: 'gt' | 'ge' | 'eq' | 'ne' | 'lt' | 'le';
+    operator:
+      'gt' | 'ge' | 'eq' | 'ne' | 'lt' | 'le' | 'between' | 'open' | 'left_open' | 'right_open';
+    upper?: string;
     hours: string;
     boxes: string[];
   }[];
@@ -34,7 +36,7 @@ function amount(text: string, label: string, min: number) {
   if (!Number.isSafeInteger(n) || n < min) throw new Error(label + '须为不小于 ' + min + ' 的整数');
   return n;
 }
-export function buildRules(draft: RuleDraft): SimulationParameters['rules'] {
+export function buildRules(draft: RuleDraft): CalculationSettings['rules'] {
   const seen = new Set<string>();
   const products = Object.fromEntries(
     draft.products.map((r, i) => {
@@ -71,15 +73,8 @@ export function buildRules(draft: RuleDraft): SimulationParameters['rules'] {
       max_offset_mm: amount(r.offset, name + '重心偏移', 0),
     };
   });
-  const rules = (draft.durationRules ?? []).map((row) => ({
-    ...row,
-    boxes: row.boxes.map((key) => {
-      const [supplier, box] = JSON.parse(key) as [string, string];
-      return { supplier, box };
-    }),
-  }));
   return {
-    duration_limit: { enabled: draft.durationEnabled ?? false, rules },
+    duration_limit: durationLimit(draft),
     products,
     boxes,
   };
@@ -94,6 +89,7 @@ export function settingsDraft({ alpha, mode, rules }: CalculationSettings): Sett
       enabled: row.enabled ?? true,
       operator: row.operator,
       hours: String(row.hours),
+      ...(row.upper_hours == null ? {} : { upper: String(row.upper_hours) }),
       boxes: row.boxes.map(({ supplier, box }) => JSON.stringify([supplier, box])),
     })),
     mode,
@@ -113,4 +109,21 @@ export function settingsDraft({ alpha, mode, rules }: CalculationSettings): Sett
       offset: String(r.max_offset_mm ?? ''),
     })),
   };
+}
+
+export const isInterval = (op: string) =>
+  ['between', 'open', 'left_open', 'right_open'].includes(op);
+export function durationLimit(draft: Pick<RuleDraft, 'durationEnabled' | 'durationRules'>) {
+  const rules = (draft.durationRules ?? []).map((row) => ({
+    enabled: row.enabled,
+    operator: row.operator,
+    hours: row.hours,
+    ...(isInterval(row.operator) ? { upper_hours: row.upper } : {}),
+    boxes: row.boxes.map((key) => {
+      const [supplier, box] = JSON.parse(key) as [string, string];
+      return { supplier, box };
+    }),
+  }));
+
+  return { enabled: draft.durationEnabled ?? false, rules };
 }
