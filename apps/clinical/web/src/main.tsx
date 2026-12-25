@@ -18,13 +18,17 @@ if (!container) {
 const root = createRoot(container);
 async function start() {
   const loggedIn = import.meta.env.VITE_ALDS_SERVER !== '1' || (await openSession());
-  const Entry = loggedIn ? (await import('@/app/App')).App : (await import('@/app/Login')).Login;
+  if (!loggedIn) {
+    window.location.replace('/');
+    return;
+  }
+  const { App } = await import('@/app/App');
   root.render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
         <ConfigProvider locale={zhCN} theme={workbenchTheme}>
           <ToastProvider>
-            <Entry />
+            <App />
           </ToastProvider>
         </ConfigProvider>
       </QueryClientProvider>

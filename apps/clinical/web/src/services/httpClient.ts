@@ -180,8 +180,8 @@ async function execute<T>(
         sessionStorage.removeItem(batchKey());
         window.location.replace(import.meta.env.BASE_URL);
       }
-      if (account.id && (response.status === 401 || payload?.code === 'SESSION_CHANGED'))
-        window.location.reload();
+      if (account.id && response.status === 401) window.location.replace('/');
+      else if (account.id && payload?.code === 'SESSION_CHANGED') window.location.reload();
       if (
         !account.id &&
         payload &&

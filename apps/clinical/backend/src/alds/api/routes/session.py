@@ -43,7 +43,7 @@ def login(request: Request, body: Login) -> Response:
         raise AppError("LOGIN_DISABLED", "未启用登录", 403)
     if body.remember and not accounts.secure:
         raise AppError("REMEMBER_DISABLED", "HTTP 测试模式禁止保持登录", 400)
-    lifetime = (7 * 86400 if body.remember else 8 * 3600) if accounts.secure else 3600
+    lifetime = 7 * 86400 if body.remember else 8 * 3600
     token = accounts.login(body.username, body.password.get_secret_value(), lifetime)
     accounts.logout(request.cookies.get(accounts.cookie, ""))
     response = Response(status_code=204)
