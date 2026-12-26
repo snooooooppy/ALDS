@@ -8,7 +8,8 @@
   min-height: 100dvh;
   font: 13px/1.55 var(--clinical-font);
 }
-.landing:has(.preparation, .portal-page) {
+.landing-preparation,
+.landing:has(.portal-page) {
   background: linear-gradient(#e9f4ff 0, var(--bg) 350px);
 }
 .landing :focus-visible {

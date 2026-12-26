@@ -44,7 +44,8 @@ export function WorkbenchLayout() {
   useNavigationGuard();
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const stage = steps.find((s) => s.to === pathname)?.index || 0;
+  const route = pathname.replace(/\/+$/, '');
+  const stage = steps.find((s) => s.to === route)?.index || 0;
   const { data: tasks } = useTasks(!sample);
   const [finished, setFinished] = useState('');
   useEffect(() => {
@@ -78,7 +79,7 @@ export function WorkbenchLayout() {
 
   return (
     <WorkbenchFrame
-      className="landing"
+      className={stage === 1 ? 'landing landing-preparation' : 'landing'}
       title="ALDS 临床冷链箱型智能推荐工作台"
       brand={
         <NavLink to="/data-preparation" className="dispatch-brand">
