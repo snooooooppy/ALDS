@@ -1,8 +1,8 @@
 import { ClockCircleOutlined, CheckOutlined } from '@ant-design/icons';
-import { PackingLog } from './PackingLog';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Modal } from 'antd';
 import { PackingBlueprint } from './PackingBlueprint';
+import { usePackingLog } from './usePackingLog';
 import './calculation-progress.css';
 
 export function CalculationProgress({
@@ -41,6 +41,7 @@ export function CalculationProgress({
   const seconds = Math.max(0, Math.floor((now - (created ? created * 1000 : started)) / 1000));
   const paused = /重新连接|取消|状态待核实|执行中断/.test(phase);
   const packing = stage === 2 && !!phase && !paused;
+  const log = usePackingLog(packing, plans);
   const queued = stage === 1 && phase.includes('排队中');
   const steps = ['校验订单', queued ? '等待测算' : '提交任务', '装箱与比价', '打开结果'];
   const title = phase.includes('汇总')
@@ -89,18 +90,31 @@ export function CalculationProgress({
       )}
       <div className="calculation-live">
         <div className="calculation-details">
-          {included != null && (
+          {(included != null || log?.plan) && (
             <p className="calculation-range">
-              <b>本次纳入 {included} 票</b>，暂缓 {deferred ?? ticketCount - included} 票
+              {included != null && (
+                <span>
+                  <b>本次纳入 {included} 票</b>，暂缓 {deferred ?? ticketCount - included} 票
+                </span>
+              )}
+              {log?.plan && (
+                <span className="calculation-plan" title={log.plan}>
+                  {log.plan}
+                </span>
+              )}
             </p>
           )}
-          <div role="status" className="calculation-status">
-            {queued ? (
-              '轮到本任务后，系统将逐票计算装箱方案并比较整票运费。'
-            ) : packing && phase !== title ? (
-              phase
-            ) : (
-              <span className="calculation-label">{phase}</span>
+          <div className="calculation-status">
+            <span
+              role="status"
+              className={queued || (packing && phase !== title) ? undefined : 'calculation-label'}
+            >
+              {queued ? '轮到本任务后，系统将逐票计算装箱方案并比较整票运费。' : phase}
+            </span>
+            {log && (
+              <span className="packing-log" aria-live="off">
+                {log.message}
+              </span>
             )}
           </div>
           <dl className="calculation-stats">
@@ -120,7 +134,6 @@ export function CalculationProgress({
         </div>
         <PackingBlueprint active={packing} />
       </div>
-      {plans.length > 0 && <PackingLog active={packing} plans={plans} />}
       {controls && <div className="calculation-controls">{controls}</div>}
     </Modal>
   );

@@ -550,16 +550,18 @@ test('测算时显示阶段，最高单箱装载率排序在修改保存后保�
   );
   await expect(dialog.getByRole('status')).toContainText('正在计算装箱方案');
   await expect(dialog.locator('dd').first()).toHaveText('50 票');
-  const log = dialog.getByRole('region', { name: '装箱算法' });
-  await expect(log.getByRole('listitem')).toHaveCount(1);
-  await expect(log.getByRole('button')).toHaveCount(0);
-  await expect(log).not.toContainText(/\[\d+\/\d+\]/);
+  const message = dialog.locator('.calculation-status [role="status"] + .packing-log');
+  await expect(message).toBeVisible();
+  await expect(dialog).not.toContainText(/算法示意|算法示例|模拟序号/);
+  await expect(message).not.toContainText(/\[\d+\/\d+\]/);
   await expect(dialog).toContainText('本次纳入 50 票，暂缓 0 票');
-  const frozen = await log.locator('ol').innerText();
-  await expect(dialog.locator('time')).toHaveText(/已用 [3-9] 秒/);
-
-  await expect.poll(() => log.locator('ol').innerText()).not.toBe(frozen);
-  await expect(log.getByRole('listitem').last()).toContainText(/P1\d\d/);
+  const firstMessage = await message.innerText();
+  await expect(message).not.toHaveText(firstMessage, { timeout: 4500 });
+  await expect(dialog.locator('time')).toHaveText(/已用 [1-9]\d* 秒/);
+  await expect(message).toHaveCount(1);
+  await expect(message.getByRole('button')).toHaveCount(0);
+  await expect(dialog.locator('.calculation-plan')).toHaveText(/P1\d\d/);
+  await expect(dialog.locator('.calculation-plan')).toBeInViewport();
   await expect(dialog.getByRole('status')).toContainText('正在计算装箱方案');
   await expect(dialog.getByRole('heading', { name: '智能装箱计算中' })).toBeVisible();
   await expect(dialog.locator('.packing-parcel')).toHaveCount(7);
@@ -584,8 +586,7 @@ test('测算时显示阶段，最高单箱装载率排序在修改保存后保�
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(dialog.locator('.packing-parcel').first()).toHaveCSS('animation-name', 'none');
   await page.setViewportSize({ width: 375, height: 812 });
-  await expect(log.getByText('算法示意')).toBeInViewport();
-  const message = log.locator('li span').last();
+  await expect(dialog.getByRole('status')).toBeInViewport();
   await expect(message).toBeInViewport();
   expect(await message.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.setViewportSize({ width: 1366, height: 768 });
