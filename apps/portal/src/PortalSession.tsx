@@ -6,7 +6,7 @@ const channel =
   typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('alds-clinical-session');
 if (channel) channel.onmessage = () => window.location.reload();
 
-type Session = { name: string; token: string };
+type Session = { name: string; token: string; maintain: boolean };
 
 function refresh() {
   channel?.postMessage('changed');
@@ -35,7 +35,22 @@ export function PortalSession() {
       if (!response.ok) throw new Error();
       const { token } = await response.json();
       const name = decodeURIComponent(response.headers.get('X-ALDS-Username') || '');
-      if (controller === active) setSession({ token, name });
+      if (controller === active) {
+        const saved = sessionStorage.getItem('alds:resume');
+        if (saved) {
+          sessionStorage.removeItem('alds:resume');
+          const { id, url } = JSON.parse(saved);
+          if (
+            id === response.headers.get('X-ALDS-User-ID') &&
+            typeof url === 'string' &&
+            url.startsWith('/clinical/')
+          ) {
+            window.location.replace(url);
+            return;
+          }
+        }
+        setSession({ token, name, maintain: response.headers.get('X-ALDS-Maintain') !== '0' });
+      }
     }
     const verify = () => {
       active?.abort();
@@ -113,6 +128,7 @@ export function PortalSession() {
   if (session)
     return (
       <PortalPage
+        maintain={session.maintain}
         account={
           session.name && (
             <button

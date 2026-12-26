@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { reviewOrders, type OrderIssue, type ReviewLine } from '@/services/api';
-import { invalidFields, type Key, type Draft } from './review';
+import { type Draft } from './review';
+import { describeReview } from './reviewIssues';
 
-export type Issue = { index: number; key: Key; message: string; master: OrderIssue['master'] };
 export function useOrderReview(
   rows: Draft[],
   lines: ReviewLine[],
@@ -10,6 +10,7 @@ export function useOrderReview(
   suppliers: string[],
   ready: boolean,
   paused = false,
+  source?: { source_rows?: number[]; warnings?: string[] },
 ) {
   const [attempt, retry] = useState(0);
   const request = useMemo(
@@ -61,32 +62,10 @@ export function useOrderReview(
       controller.abort();
     };
   }, [ready, paused, current, request]);
-  const problems = useMemo(() => {
-    const issues: Issue[] = [];
-    const cells = new Map<string, string>();
-    function append(issue: Issue) {
-      const id = issue.index + ':' + issue.key;
-      const prev = cells.get(id);
-      cells.set(id, prev ? prev + '；' + issue.message : issue.message);
-      issues.push(issue);
-    }
-    rows.forEach((row, index) => {
-      for (const key of invalidFields(row)) {
-        append({
-          index,
-          key,
-          master: null,
-          message: key === 'qty' ? '数量必须为正整数' : '不能为空且最多 128 个字符',
-        });
-      }
-    });
-    for (const { row, field, message, master } of current?.issues ?? []) {
-      const index = row - 1;
-      if (rows[index] && !invalidFields(rows[index]).includes(field))
-        append({ index, key: field, message, master });
-    }
-    return { issues, cells };
-  }, [rows, current]);
+  const problems = useMemo(
+    () => describeReview(rows, current?.issues ?? [], source),
+    [rows, current, source],
+  );
   return {
     ...problems,
     hasReviewIssues: !!current?.issues.length,

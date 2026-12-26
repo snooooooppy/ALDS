@@ -16,6 +16,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{batch}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Task */
+        get: operations["task_api_v1_batches__batch__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/batches/{batch}/editor/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Editor */
+        post: operations["editor_api_v1_batches__batch__editor__action__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches/{batch}/revisions/{revision}": {
         parameters: {
             query?: never;
@@ -27,6 +61,23 @@ export interface paths {
         get: operations["version_api_v1_batches__batch__revisions__revision__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/batches/{batch}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change Task */
+        post: operations["change_task_api_v1_batches__batch___action__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -704,23 +755,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/plans": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Plans */
-        get: operations["list_plans_api_v1_plans_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/preferences": {
         parameters: {
             query?: never;
@@ -750,23 +784,6 @@ export interface paths {
         get: operations["recent_reports_api_v1_reports_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/reports/{sid}/batches/{kind}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Related Batch */
-        post: operations["related_batch_api_v1_reports__sid__batches__kind__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1170,11 +1187,8 @@ export interface components {
         };
         /** Body_import_orders_api_v1_orders_import_post */
         Body_import_orders_api_v1_orders_import_post: {
-            /**
-             * File
-             * Format: binary
-             */
-            file: string;
+            /** File */
+            file: string[];
         };
         /** Body_preview_center_api_v1_master__tab__preview_post */
         Body_preview_center_api_v1_master__tab__preview_post: {
@@ -1303,6 +1317,20 @@ export interface components {
              * @constant
              */
             strategy: "cost";
+        };
+        /** CarrierSummary */
+        CarrierSummary: {
+            /**
+             * Amount
+             * @example 123.45
+             */
+            amount: string;
+            /** Boxes */
+            boxes: number;
+            /** Count */
+            count: number;
+            /** Supplier */
+            supplier: string;
         };
         /** Change */
         Change: {
@@ -1697,7 +1725,7 @@ export interface components {
          * ExportKind
          * @enum {string}
          */
-        ExportKind: "simulation" | "appointment";
+        ExportKind: "simulation" | "appointment" | "remaining" | "zip";
         /** ExportRequest */
         ExportRequest: {
             kind: components["schemas"]["ExportKind"];
@@ -1739,6 +1767,8 @@ export interface components {
             confirmed: boolean;
             /** Created */
             created: number;
+            /** Deferred Count */
+            deferred_count?: number | null;
             /**
              * Draft Count
              * @default 0
@@ -1750,6 +1780,8 @@ export interface components {
             finished: number | null;
             /** Id */
             id: string;
+            /** Included Count */
+            included_count?: number | null;
             /** Master */
             master: string;
             /** Message */
@@ -1768,6 +1800,8 @@ export interface components {
             started: number | null;
             /** Status */
             status: string;
+            /** Supplier Count */
+            supplier_count?: number | null;
         };
         /** LayerSummary */
         LayerSummary: {
@@ -1859,6 +1893,157 @@ export interface components {
             /** Quotes */
             quotes: components["schemas"]["ContractQuote"][];
         };
+        /**
+         * OrderDraftRow
+         * @description 可核对、修改的原始单元格。业务必填项允许暂时为空。
+         */
+        OrderDraftRow: {
+            /**
+             * Arrival Time
+             * @default
+             */
+            arrival_time: string;
+            /**
+             * Attachment
+             * @default
+             */
+            attachment: string;
+            /**
+             * Backup Contact
+             * @default
+             */
+            backup_contact: string;
+            /**
+             * Backup Receiver
+             * @default
+             */
+            backup_receiver: string;
+            /** Center Id */
+            center_id: string;
+            /** Center Sap */
+            center_sap: string;
+            /**
+             * Creator
+             * @default
+             */
+            creator: string;
+            /**
+             * Creator Dept
+             * @default
+             */
+            creator_dept: string;
+            /**
+             * Creator Dept Tree
+             * @default
+             */
+            creator_dept_tree: string;
+            /**
+             * Creator Email
+             * @default
+             */
+            creator_email: string;
+            /**
+             * Creator Manager
+             * @default
+             */
+            creator_manager: string;
+            /**
+             * Creator Title
+             * @default
+             */
+            creator_title: string;
+            /** Drug Name */
+            drug_name: string;
+            /** Drug Sap */
+            drug_sap: string;
+            /**
+             * Expiry Requirement
+             * @default
+             */
+            expiry_requirement: string;
+            /**
+             * Hospital Address
+             * @default
+             */
+            hospital_address: string;
+            /** Hospital City */
+            hospital_city: string;
+            /** Hospital Name */
+            hospital_name: string;
+            /**
+             * Irt Order
+             * @default
+             */
+            irt_order: string;
+            /**
+             * Logistics Review
+             * @default
+             */
+            logistics_review: string;
+            /**
+             * Package Batch
+             * @default
+             */
+            package_batch: string;
+            /**
+             * Parent Record
+             * @default
+             */
+            parent_record: string;
+            /** Plan Id */
+            plan_id: string;
+            /** Qty */
+            qty: string | number;
+            /**
+             * Receiver
+             * @default
+             */
+            receiver: string;
+            /**
+             * Receiver Phone
+             * @default
+             */
+            receiver_phone: string;
+            /**
+             * Serial Requirement
+             * @default
+             */
+            serial_requirement: string;
+            /**
+             * Special Requirement
+             * @default
+             */
+            special_requirement: string;
+            /**
+             * Submit Time
+             * @default
+             */
+            submit_time: string;
+            /**
+             * Submitter
+             * @default
+             */
+            submitter: string;
+            /**
+             * Unique Value
+             * @default
+             */
+            unique_value: string;
+            /** Unit */
+            unit: string;
+            /**
+             * Update Time
+             * @default
+             */
+            update_time: string;
+            /**
+             * Updater
+             * @default
+             */
+            updater: string;
+            /** Zone Raw */
+            zone_raw: string;
+        };
         /** OrderImportRequest */
         OrderImportRequest: {
             /** Rows */
@@ -1874,7 +2059,14 @@ export interface components {
             /** Imported */
             imported: number;
             /** Orders */
-            orders: components["schemas"]["OrderRow"][];
+            orders: components["schemas"]["OrderDraftRow"][];
+            /**
+             * Sheet
+             * @default
+             */
+            sheet: string;
+            /** Source Rows */
+            source_rows?: number[];
             /** Warnings */
             warnings?: string[];
         };
@@ -1921,6 +2113,16 @@ export interface components {
              */
             filename: string;
             /**
+             * Number
+             * @default
+             */
+            number: string;
+            /**
+             * Origin
+             * @default 苏州
+             */
+            origin: string;
+            /**
              * Product Version
              * @default 0
              */
@@ -1931,7 +2133,16 @@ export interface components {
              */
             revision: number;
             /** Rows */
-            rows: components["schemas"]["OrderRow"][];
+            rows: components["schemas"]["OrderDraftRow"][];
+            /**
+             * Sheet
+             * @default
+             */
+            sheet: string;
+            /** Source Rows */
+            source_rows?: number[];
+            /** Suppliers */
+            suppliers?: string[];
             /** Warnings */
             warnings?: string[];
         };
@@ -2023,7 +2234,7 @@ export interface components {
         };
         /**
          * OrderRow
-         * @description 35 列订单行。数量必须为正整数，禁止静默截断。
+         * @description 提交测算时的 35 列订单。数量必须为正整数，禁止静默截断。
          */
         OrderRow: {
             /**
@@ -2175,12 +2386,22 @@ export interface components {
         /** OrderRowsUpdate */
         OrderRowsUpdate: {
             /**
+             * Origin
+             * @default null
+             */
+            origin: string | null;
+            /**
              * Revision
              * @default null
              */
             revision: number | null;
             /** Rows */
-            rows: components["schemas"]["OrderRow"][];
+            rows: components["schemas"]["OrderDraftRow"][];
+            /**
+             * Suppliers
+             * @default null
+             */
+            suppliers: string[] | null;
         };
         /** OrderStatus */
         OrderStatus: {
@@ -2457,19 +2678,6 @@ export interface components {
                 [key: string]: components["schemas"]["ProductRule"];
             };
         };
-        /** PlanEntry */
-        PlanEntry: {
-            /** Id */
-            id: string;
-            /** Number */
-            number: string;
-            /** Report Id */
-            report_id: string | null;
-            /** Revision */
-            revision: number;
-            /** Suppliers */
-            suppliers: string[];
-        };
         /** PlanSelection */
         PlanSelection: {
             /** Positions */
@@ -2546,10 +2754,20 @@ export interface components {
                 [key: string]: string;
             }[] | null;
             /**
+             * Keep Positions
+             * @default false
+             */
+            keep_positions: boolean;
+            /**
              * Page
              * @default 0
              */
             page: number;
+            /**
+             * Page Size
+             * @default 20
+             */
+            page_size: number;
             /** Revision */
             revision: string;
             /**
@@ -2734,11 +2952,8 @@ export interface components {
         };
         /** ShipmentSelection */
         ShipmentSelection: {
-            /**
-             * Acknowledge Duplicate
-             * @default false
-             */
-            acknowledge_duplicate: boolean;
+            /** Draft Id */
+            draft_id?: string | null;
             /** Revisions */
             revisions: {
                 [key: string]: number;
@@ -2751,23 +2966,32 @@ export interface components {
         };
         /** ShipmentSummary */
         ShipmentSummary: {
+            /**
+             * Batch Number
+             * @default
+             */
+            batch_number: string;
             /** Boxes */
             boxes: components["schemas"]["Reservation"][];
+            /** Carriers */
+            carriers?: components["schemas"]["CarrierSummary"][];
             /** Committed At */
             committed_at: string | null;
             cost: components["schemas"]["CostSummary"];
             /** Destination */
             destination: string;
             /**
-             * Duplicate
-             * @default false
-             */
-            duplicate: boolean;
-            /**
              * Expired
              * @default false
              */
             expired: boolean;
+            /**
+             * Filename
+             * @default
+             */
+            filename: string;
+            /** Files */
+            files?: string[];
             /** Order Ids */
             order_ids: string[];
             /** Origin */
@@ -2878,6 +3102,11 @@ export interface components {
         /** SimulationResponse */
         SimulationResponse: {
             /**
+             * Batch Number
+             * @default
+             */
+            batch_number: string;
+            /**
              * Committed
              * @default false
              */
@@ -2890,11 +3119,20 @@ export interface components {
             cost_summary: components["schemas"]["CostSummary"];
             /** Created At */
             created_at: string;
+            /** Default Positions */
+            default_positions?: number[];
             /**
              * Expired
              * @default false
              */
             expired: boolean;
+            /**
+             * Filename
+             * @default
+             */
+            filename: string;
+            /** Files */
+            files?: string[];
             /** Orders */
             orders: components["schemas"]["OrderResult"][];
             parameters: components["schemas"]["SimulationParameters"];
@@ -2917,6 +3155,11 @@ export interface components {
              * @default 0
              */
             selection_version: number;
+            /**
+             * Shipment Ids
+             * @default null
+             */
+            shipment_ids: string[] | null;
             /** Simulation Id */
             simulation_id: string;
         };
@@ -2973,6 +3216,53 @@ export interface components {
              * @default true
              */
             under_constraint: boolean;
+        };
+        /** Task */
+        Task: {
+            /** Actions */
+            actions: string[];
+            /** Amount */
+            amount: string | null;
+            /** Can Edit */
+            can_edit: boolean;
+            /** Confirmed At */
+            confirmed_at: string | null;
+            /** Created */
+            created: string;
+            /** Deferred Count */
+            deferred_count?: number | null;
+            /** Expires At */
+            expires_at?: number | null;
+            /** Filename */
+            filename: string;
+            /** Files */
+            files: string[];
+            /** Id */
+            id: string;
+            /** Included Count */
+            included_count?: number | null;
+            /** Job Id */
+            job_id: string | null;
+            /** Message */
+            message: string | null;
+            /** Number */
+            number: string;
+            /** Origin */
+            origin: string;
+            /** Purge At */
+            purge_at: number | null;
+            /** Reminder */
+            reminder: boolean;
+            /** Revision */
+            revision: number;
+            /** Sheet */
+            sheet: string;
+            /** Shipped */
+            shipped: number | null;
+            /** Status */
+            status: string;
+            /** Suppliers */
+            suppliers: string[];
         };
         /** ValidationBlocker */
         ValidationBlocker: {
@@ -3032,9 +3322,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["Task"][];
+                };
+            };
+        };
+    };
+    task_api_v1_batches__batch__get: {
+        parameters: {
+            query?: {
+                result?: string | null;
+            };
+            header?: never;
+            path: {
+                batch: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    editor_api_v1_batches__batch__editor__action__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch: string;
+                action: "claim" | "renew" | "release" | "takeover";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": boolean;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3059,6 +3412,40 @@ export interface operations {
                 content: {
                     "application/json": {
                         [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_task_api_v1_batches__batch___action__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch: string;
+                action: "abandon" | "restore" | "purge";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
                     };
                 };
             };
@@ -4246,7 +4633,9 @@ export interface operations {
     import_orders_api_v1_orders_import_post: {
         parameters: {
             query?: {
-                check_duplicate?: boolean;
+                sheet?: string | null;
+                origin?: string;
+                supplier?: string[] | null;
             };
             header?: never;
             path?: never;
@@ -4496,26 +4885,6 @@ export interface operations {
             };
         };
     };
-    list_plans_api_v1_plans_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PlanEntry"][];
-                };
-            };
-        };
-    };
     get_preferences_api_v1_preferences_get: {
         parameters: {
             query?: never;
@@ -4587,40 +4956,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ShipmentSummary"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    related_batch_api_v1_reports__sid__batches__kind__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                sid: string;
-                kind: "remaining" | "revision";
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: string;
-                    };
                 };
             };
             /** @description Validation Error */
@@ -4992,6 +5327,7 @@ export interface operations {
             query: {
                 revision: number;
                 deep?: boolean;
+                draft_id?: string | null;
             };
             header?: never;
             path: {
@@ -5065,6 +5401,7 @@ export interface operations {
             query: {
                 revision: number;
                 confirm_reset?: boolean;
+                draft_id?: string | null;
             };
             header?: never;
             path: {

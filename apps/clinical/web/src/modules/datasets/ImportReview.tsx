@@ -60,7 +60,7 @@ export function ImportReview({
       instructions={
         errors.size
           ? '请修正红框中的内容。文件内有冲突时，请修改或移除冲突行。'
-          : '点击保存后生效，未列出的记录保留。待补记录不能参与测算。'
+          : '应用后仅更新编辑表格，保存全部更改后生效。'
       }
       filters={[
         {
@@ -95,7 +95,7 @@ export function ImportReview({
             disabled={!!errors.size || !(added + updated)}
             onClick={apply}
           >
-            导入 {added + updated} 条记录
+            应用到编辑表格（{added + updated} 条）
           </button>
         </>
       }

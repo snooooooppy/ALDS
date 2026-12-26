@@ -34,8 +34,20 @@ it('从历史打开已确认的跨批结果时，先解析所属批次，保留�
     return Response.json(
       url.endsWith('/calculation-jobs/result')
         ? job
-        : url.includes('calculation-jobs?')
-          ? [job]
+        : url.endsWith('/batches')
+          ? [
+              {
+                ...job,
+                id: 'archived',
+                job_id: job.id,
+                status: 'confirmed',
+                filename: 'test.csv',
+                origin: '上海',
+                actions: [],
+                files: ['appointment', 'simulation'],
+                created: '2026-01-01T00:00:00Z',
+              },
+            ]
           : {},
     );
   });

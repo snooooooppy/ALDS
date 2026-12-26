@@ -1,13 +1,23 @@
 """A shipment narrows the tickets, while retaining all carriers' benchmark tariffs."""
 
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
+from decimal import Decimal
+from io import BytesIO
 from threading import RLock
 from typing import Any
+from zipfile import ZipFile, ZipInfo
 
-from alds.adapters.spreadsheets.workbooks import build_appointment_workbook, build_result_workbook
+from alds.adapters.spreadsheets.workbooks import (
+    build_appointment_workbook,
+    build_remaining_workbook,
+    build_result_workbook,
+    mark_sample,
+)
 from alds.application import simulation_presenter as presenter
+from alds.application.simulation_engine import order_id
 from alds.application.simulation_session import SimulationSession
 from alds.application.simulation_validation import validate_session
 from alds.shared.errors import AppError
@@ -37,6 +47,10 @@ def shipment(session: SimulationSession, revisions: dict[str, int]) -> Simulatio
     ids = [oid for oid in session.order_ids if oid in selected]
     # Keep batch-level pending_orders for the internal report. They have no shipment rows.
     result = _ticket_subset(session.result, selected)
+    result["remaining_rows"] = [
+        r for r in session.context["source_rows"] if order_id(r) not in selected
+    ]
+    result["all_comparisons"] = session.result["comparisons"]
     return replace(
         session,
         order_ids=ids,
@@ -49,15 +63,32 @@ def shipment(session: SimulationSession, revisions: dict[str, int]) -> Simulatio
 def totals(batch: SimulationSession) -> dict[str, Any]:
     cost = presenter.cost(batch.result, batch.order_ids)
     boxes: Counter[tuple[str, str]] = Counter()
+    carriers: dict[str, dict[str, Any]] = defaultdict(
+        lambda: dict(count=0, boxes=0, amount=Decimal("0.00"))
+    )
+    execution = {order["order_id"]: order["current"] for order in cost["orders"]}
     for comparison in batch.result["comparisons"]:
         for proposal in comparison["proposals"]:
             if proposal["supplier_id"] == comparison.get("selected_supplier"):
+                amount = execution[comparison["order_id"]]
+                if amount is None:
+                    raise AppError("INCOMPLETE_ORDER", "选票中存在不可发运订单", 409)
+                carrier = carriers[proposal["supplier_id"]]
+                carrier["count"] += 1
+                carrier["amount"] += Decimal(amount)
                 for line in proposal["lines"]:
                     for box in line["boxes"]:
                         boxes[proposal["supplier_id"], box["box_id"]] += int(box["n"])
+                        carrier["boxes"] += int(box["n"])
+    if cost["covered"] != len(batch.order_ids):
+        raise AppError("INCOMPLETE_ORDER", "选票中存在不可发运订单", 409)
     cities = dict.fromkeys(r["hospital_city"] for r in batch.raw_orders)
     return dict(
         simulation_id=batch.simulation_id,
+        batch_number=batch.batch_number,
+        filename=batch.filename,
+        carriers=[dict(supplier=s, **carriers[s]) for s in sorted(carriers)],
+        remaining=len({order_id(r) for r in batch.result["remaining_rows"]}),
         origin=batch.parameters.default_origin_city,
         destination="、".join(list(cities)[:2])
         + (f"等 {len(cities)} 城" if len(cities) > 2 else ""),
@@ -66,6 +97,39 @@ def totals(batch: SimulationSession) -> dict[str, Any]:
         boxes=[dict(supplier=s, box=b, count=n) for (s, b), n in sorted(boxes.items())],
         committed_at=batch.committed_at,
     )
+
+
+_NAMES = {
+    "simulation": "模拟与比价结果.xlsx",
+    "appointment": "供应商发运预约单.xlsx",
+    "remaining": "剩余订单.xlsx",
+    "zip": "发运报表.zip",
+}
+
+
+def attachment(
+    summary: dict[str, Any],
+    kind: str,
+    read: Callable[[str], bytes],
+    *,
+    sample: bool,
+) -> tuple[str, bytes]:
+    identity = (
+        summary.get("batch_number") or summary.get("report_id") or summary["simulation_id"][:8]
+    )
+    prefix = ("示例-" if sample else "") + identity.removeprefix("ORD-") + "-"
+    files = summary["files"]
+    if not files or (kind != "zip" and kind not in files):
+        raise AppError("REPORT_MISSING", "报表不存在或已过期", 404)
+    name = prefix + _NAMES[kind]
+    if kind != "zip":
+        return name, read(kind)
+    output = BytesIO()
+    with ZipFile(output, "w") as archive:
+        for item in files:
+            # A fixed entry timestamp keeps repeat downloads byte-for-byte identical.
+            archive.writestr(ZipInfo(prefix + _NAMES[item]), read(item))
+    return name, output.getvalue()
 
 
 class ReportArchive:
@@ -116,6 +180,11 @@ class ReportArchive:
             ),
             "appointment": build_appointment_workbook(orders),
         }
+        if batch.result["remaining_rows"]:
+            files["remaining"] = build_remaining_workbook(batch.result["remaining_rows"])
+        if batch.sample:
+            files = {kind: mark_sample(data) for kind, data in files.items()}
+        summary["files"] = list(files)
         return files
 
     def confirm(

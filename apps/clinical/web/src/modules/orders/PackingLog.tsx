@@ -24,9 +24,6 @@ export function PackingLog({ plans, active }: { plans: string[]; active: boolean
     <section className="packing-log" aria-label="装箱算法">
       <ol aria-live="off">
         <li key={entry.sequence}>
-          <b>
-            [{index + 1}/{plans.length}]
-          </b>
           <span title={plans[index]}>{plans[index]}</span>
           <span title={entry.message}>{entry.message}</span>
         </li>

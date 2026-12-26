@@ -103,12 +103,12 @@ def test_restart_frozen_input_and_original_result(tmp_path: Path):
             API + "/master", json={"revision": master["revision"], "data": master["data"]}
         ).raise_for_status()
         bind_version(a)
-        current = submit(a, "two")
+        assert a.post(URL, json=BODY, headers={"Idempotency-Key": "two"}).status_code == 409
         job = q.claim("independent")
         assert job["id"] == jid
         rows = a.get(API + "/orders").json()["rows"]
         rows[0]["qty"] = 51
-        a.put(API + "/orders", json={"revision": 1, "rows": rows}).raise_for_status()
+        assert a.put(API + "/orders", json={"revision": 1, "rows": rows}).status_code == 409
         a.post(API + "/session/logout").raise_for_status()
     # API restart does not reset a healthy lease. The worker uses another connection.
     app = create_app(cfg)
@@ -118,30 +118,21 @@ def test_restart_frozen_input_and_original_result(tmp_path: Path):
     with TestClient(app, base_url=BASE) as a:
         login(a, "alice")
         a.headers["X-ALDS-Batch"] = batch
-        assert len(a.get(URL).json()) == 2
-        assert a.get(URL + "/" + jid).json()["stale"]
+        assert len(a.get(URL).json()) == 1
+        assert not a.get(URL + "/" + jid).json()["stale"]
         path = API + "/simulations/" + jid
         result = a.get(path).raise_for_status().json()
-        assert result["expired"]
+        assert not result["expired"]
         assert result["orders"][0]["rows"][0]["qty"] == "10"
-        assert a.post(path + "/commit").json()["code"] == "SIMULATION_EXPIRED"
-        assert (
-            a.post(
-                path + "/shipment?confirm=true",
-                json={"revisions": {result["orders"][0]["order_id"]: 0}},
-            ).status_code
-            == 409
-        )
-        second = q.claim("next")
-        assert second["id"] == current["id"]
-        assert second["master"] != job["master"]
-        assert q.finish(second, "succeeded", result=solve(q, second))
-        second_view = a.get(API + "/simulations/" + second["id"]).json()
-        assert second_view["expired"]
-        assert second_view["orders"][0]["rows"][0]["qty"] == "10"
-        assert a.get(path).json() == result
         bind_version(a)
-        assert submit(a, "three")["revision"] == 2
+        assert a.post(URL, json=BODY, headers={"Idempotency-Key": "three"}).status_code == 409
+        assert a.put(API + "/orders", json={"revision": 1, "rows": rows}).status_code == 409
+        assert a.get(path).json() == result
+        assert q.claim("next") is None
+        upload(a, "P101")
+        current = submit(a, "new-upload")
+        assert current["batch"] != batch
+        assert current["master"] != job["master"]
 
 
 def test_lost_lease_timeout_cancellation_and_restore(tmp_path: Path):
@@ -222,8 +213,8 @@ def test_price_change_during_solve_and_submission_limits(tmp_path: Path, monkeyp
             assert a.get(URL + "/" + jid).json()["message"] is None
         path = API + "/simulations/"
         old = a.get(path + jid).raise_for_status().json()
-        assert old["expired"]
-        bind_version(a)
+        assert not old["expired"]
+        upload(a, "P101")
         newer = submit(a, "new")
         job = q.claim("compute")
         assert q.finish(job, "succeeded", result=solve(q, job))
@@ -231,10 +222,11 @@ def test_price_change_during_solve_and_submission_limits(tmp_path: Path, monkeyp
         assert not fresh["expired"]
         assert old["cost_summary"]["current"] != fresh["cost_summary"]["current"]
         for i in range(6):
+            upload(a, "P101")
             r = a.post(
                 URL,
                 headers={"Idempotency-Key": str(i)},
-                json={"parameters": {"suppliers": ["S1"], "default_origin_city": "仓" + str(i)}},
+                json={"parameters": {"suppliers": ["S1"], "default_origin_city": "苏州"}},
             )
             assert r.status_code == (202 if i < 5 else 429)
 

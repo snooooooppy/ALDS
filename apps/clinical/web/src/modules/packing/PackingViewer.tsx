@@ -1,5 +1,5 @@
 import { ResizableTable, ResizeHeader } from '@alds/workbench/resizable-table';
-import { useMemo, useEffect, useRef, useState } from 'react';
+import { useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useHeaderFilters } from '@alds/workbench/table';
@@ -52,14 +52,17 @@ export default function PackingViewer({
   const [choice, choose] = useState('');
   const [box, setBox] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = dialog.current!;
+    const opener = document.activeElement;
     node.showModal();
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = overflow;
       node.close();
+      if (opener instanceof HTMLElement && opener.isConnected)
+        opener.focus({ preventScroll: true });
     };
   }, []);
   useEffect(() => {
@@ -144,18 +147,25 @@ export default function PackingViewer({
       className={'pv' + (full ? ' pv-full' : '')}
       ref={dialog}
       onClick={(e) => {
+        if (e.target !== e.currentTarget) return;
+        const bounds = e.currentTarget.getBoundingClientRect();
         if (
-          e.target === e.currentTarget &&
-          e.clientX < e.currentTarget.getBoundingClientRect().left
+          e.clientX < bounds.left ||
+          e.clientX > bounds.right ||
+          e.clientY < bounds.top ||
+          e.clientY > bounds.bottom
         )
           close();
       }}
-      onCancel={close}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
       aria-label="3D 装箱预览"
     >
       <header>
         <div>
-          <strong>3D 装箱仿真核验</strong>{' '}
+          <strong>3D 装箱仿真核验{order.draft_id && ' · 调整预览'}</strong>{' '}
           <b>
             {order.plan_no || order.order_id}
             {center && ' · ' + center}
@@ -188,7 +198,7 @@ export default function PackingViewer({
           <div className="pv-controls">
             <b>供应商方案</b>
             <button
-              title="按已保存的箱型、箱数重新搜索摆法，不修改订单和报价"
+              title="按当前箱型、箱数重新搜索摆法，不修改订单和报价"
               disabled={!list.length && !issue}
               onClick={() => retry((x) => x + 1)}
             >

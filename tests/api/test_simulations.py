@@ -209,6 +209,9 @@ def test_create_simulation_and_adjust_one_order(client: TestClient) -> None:
     assert preview.status_code == 200, preview.text
     assert preview.json()["revision"] == 1
     for proposal in preview.json()["order"]["proposals"]:
+        if proposal["supplier_id"] != target["selected_supplier_id"]:
+            assert proposal in target["proposals"]
+            continue
         adjusted = proposal["segments"][0]
         assert "optimality" not in adjusted
         assert adjusted["termination"] is None
@@ -304,8 +307,8 @@ def test_manual_price_and_remodification(client: TestClient) -> None:
         },
     )
     assert second.status_code == 200, second.text
-    assert second.json()["order"]["status"]["text"] == "人工指定·已计入"
-    assert second.json()["order"]["current_amount"] == "300.00"
+    assert second.json()["order"]["status"]["text"] == "完整"
+    assert second.json()["order"]["current_amount"] == "180.00"
     assert second.json()["revision"] == 2
 
     validation = client.get(f"/api/v1/simulations/{simulation['simulation_id']}/validation").json()
@@ -377,7 +380,7 @@ def test_commit_and_export_workbooks(client: TestClient) -> None:
     assert len(detail_rows) > 1
 
 
-def test_saving_after_commit_requires_recommit(client: TestClient) -> None:
+def test_commit_locks_entire_result(client: TestClient) -> None:
     _seed_all(client)
     simulation = _create(client)
     sid = simulation["simulation_id"]
@@ -392,10 +395,10 @@ def test_saving_after_commit_requires_recommit(client: TestClient) -> None:
             "expected_revision": 0,
         },
     )
-    assert saved.status_code == 200, saved.text
+    assert saved.status_code == 409 and saved.json()["code"] == "LOCKED"
     refreshed = client.get(f"/api/v1/simulations/{sid}").json()
-    assert refreshed["committed"] is False
-    assert client.get(f"/api/v1/simulations/{sid}/exports/simulation").status_code == 409
+    assert refreshed["committed"]
+    assert client.get(f"/api/v1/simulations/{sid}/exports/simulation").is_success
 
 
 def test_formula_injection_guard() -> None:
@@ -659,22 +662,24 @@ def test_drafts_preserve_supplier_price_and_aggregate_across_reload(client: Test
             "segments": [{"unit_id": unit, "box_id": "B1", "box_count": 1, "unit_price": "123.45"}],
         },
     ]
-    for item in items:
-        endpoint = base + "/orders/" + _path_order_id(str(item.pop("order_id")))
-        applied = client.post(endpoint + "/preview", json=item).raise_for_status().json()
+    endpoint = base + "/orders/" + _path_order_id(str(items[0].pop("order_id")))
+    applied = client.post(endpoint + "/preview", json=items[0]).raise_for_status().json()
+    other = base + "/orders/" + _path_order_id(str(items[1].pop("order_id")))
+    assert client.post(other + "/preview", json=items[1]).json()["code"] == "UNSAVED_ORDER"
     validation = client.get(base + "/validation").json()
     assert "UNSAVED_ORDER" in {b["code"] for b in validation["blockers"]}
     refreshed = client.get(base).json()
     assert refreshed["cost_summary"] == applied["cost_summary"]
-    assert refreshed["cost_summary"]["current"] == "323.45"
+    assert refreshed["cost_summary"]["current"] == "290.00"
     assert refreshed["orders"][0]["selected_supplier_id"] == "S1"
-    assert refreshed["orders"][1]["current_amount"] == "123.45"
+    assert refreshed["orders"][1] == second
     assert client.post(base + "/commit").status_code == 409
     saves = [
         {"order_id": o["order_id"], "draft_id": o["draft_id"], "expected_revision": o["revision"]}
         for o in refreshed["orders"]
+        if o["draft_id"]
     ]
-    assert all(o["draft_id"] for o in saves)
+    assert len(saves) == 1
     path = base + "/orders/" + _path_order_id(first["order_id"])
     for token in [None, "stale"]:
         stale = {"expected_revision": 0, "draft_id": token, "supplier_id": "S2"}
@@ -687,18 +692,21 @@ def test_drafts_preserve_supplier_price_and_aggregate_across_reload(client: Test
     for save in saves:
         endpoint = base + "/orders/" + _path_order_id(save.pop("order_id"))
         client.patch(endpoint, json=save).raise_for_status()
+    assert client.get(base).json()["cost_summary"] == refreshed["cost_summary"]
+    draft = client.post(other + "/preview", json=items[1]).raise_for_status().json()["order"]
+    client.patch(
+        other, json={"expected_revision": 0, "draft_id": draft["draft_id"]}
+    ).raise_for_status()
     final = client.get(base).json()
-    assert final["cost_summary"] == refreshed["cost_summary"]
+    assert final["cost_summary"]["current"] == "323.45"
     assert final["orders"][0]["selected_supplier_id"] == "S1"
     assert final["orders"][1]["current_amount"] == "123.45"
     assert all(not o["draft_id"] and o["revision"] == 1 for o in final["orders"])
     assert client.post(base + "/commit").status_code == 200
 
 
-def test_failed_import_does_not_replace_orders_or_expire_simulation(client: TestClient) -> None:
+def test_editable_content_errors_block_simulation(client: TestClient) -> None:
     _seed_all(client)
-    sim = _create(client)
-    original = client.get("/api/v1/orders").json()
     for column in ("药物名称", "医院名称", "最小包装单位"):
         row = _order_row("BAD", "01", "1")
         row[column] = ""
@@ -706,9 +714,10 @@ def test_failed_import_does_not_replace_orders_or_expire_simulation(client: Test
             "/api/v1/orders/import",
             files={"file": ("bad.csv", _order_csv([_order_row("ok", "02", "1"), row]), "text/csv")},
         )
-        assert response.status_code == 422
-        assert client.get("/api/v1/orders").json() == original
-        assert not client.get(f"/api/v1/simulations/{sim['simulation_id']}").json()["expired"]
+        assert response.status_code == 200
+        assert len(client.get("/api/v1/orders").json()["rows"]) == 2
+        blocked = client.post("/api/v1/simulations", json={"parameters": {"suppliers": ["S1"]}})
+        assert blocked.status_code == 422 and blocked.json()["code"] == "ORDER_INVALID"
 
 
 def test_custom_scope_keeps_all_quotes_and_checks_competitor_capacity(client: TestClient) -> None:
@@ -809,7 +818,7 @@ def test_no_silent_row_loss_or_destination_merge(client: TestClient) -> None:
         assert response.json()["code"] == expected
 
 
-def test_discard_restores_only_target_quote_and_preserves_other_draft(client: TestClient) -> None:
+def test_discard_restores_target_quote_and_blocks_second_draft(client: TestClient) -> None:
     _seed_all(client)
     _limit_sap1(client, "B1", 4, "S1", "S2")
     sim = _create(client)
@@ -853,10 +862,11 @@ def test_discard_restores_only_target_quote_and_preserves_other_draft(client: Te
     assert (
         restored.json()["cost_summary"]["benchmark_mean"] == sim["cost_summary"]["benchmark_mean"]
     )
-    assert restored.json()["cost_summary"]["current"] == "300.00"
-    assert client.get(base).json()["orders"][1] == pending["order"]
+    assert restored.json()["cost_summary"]["current"] == "290.00"
+    assert pending["code"] == "UNSAVED_ORDER"
+    assert client.get(base).json()["orders"][1] == second
     assert client.post(path + "/discard", json=body).status_code == 409
-    assert client.post(base + "/commit").status_code == 409
+    assert client.post(base + "/commit").status_code == 200
 
 
 def test_mixed_sap_limit_aggregates_repeated_lines(client: TestClient) -> None:

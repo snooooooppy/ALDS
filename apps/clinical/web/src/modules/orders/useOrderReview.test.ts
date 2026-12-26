@@ -1,3 +1,4 @@
+import { describeReview, ticketChanges } from './reviewIssues';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { reviewOrders, type OrderIssue } from '@/services/api';
@@ -144,4 +145,55 @@ it('演算示意按整票排除待维护行，保留同方案的其他中心', (
   ]);
   expect(eligiblePlans(lines, [{ row: 2 }, { row: 2 }])).toEqual(['P1', 'P2']);
   expect(eligiblePlans(lines, [{ row: 1 }, { row: 3 }])).toEqual(['P2']);
+});
+
+it('按整票计数并保留所有冲突行，必改错误优先，提醒不扣票', () => {
+  const rows = Array.from({ length: 82 }, (_, i) => ({ ...row, plan_id: 'P' + (i % 40) }));
+  const issues: OrderIssue[] = [
+    { row: 1, field: 'hospital_address', message: '收货地址冲突', master: null },
+    { row: 41, field: 'hospital_address', message: '收货地址冲突', master: null },
+    { row: 2, field: 'drug_sap', message: '尺寸缺失', master: 'pv' },
+    { row: 3, field: 'arrival_time', message: '到货时间冲突', master: null },
+    { row: 43, field: 'arrival_time', message: '到货时间冲突', master: null },
+  ];
+  const reviewed = describeReview(rows, issues);
+  expect(reviewed.deferred).toHaveLength(3);
+  expect(reviewed.eligible).toHaveLength(37);
+  expect(reviewed.affected).toHaveLength(3);
+  expect(reviewed.issues).toHaveLength(5);
+  expect(reviewed.affected[0].problems.size).toBe(1);
+  expect(reviewed.byRow[80]).toBe(reviewed.byRow[0]);
+  rows[40] = { ...rows[40], hospital_city: '厦门' };
+  rows[41] = { ...rows[41], qty: '0' };
+  const changed = describeReview(rows, issues, { warnings: ['第 5 行备用联系方式待复核'] });
+  expect(changed.invalid).toHaveLength(2);
+  expect(changed.deferred).toHaveLength(1);
+  expect(changed.eligible).toHaveLength(37);
+  expect(changed.byRow[3].status).toBe('warning');
+});
+
+it('提交前逐票对比，票数相同但换票也需要复核', () => {
+  const rows = [
+    { ...row, plan_id: 'A' },
+    { ...row, plan_id: 'B' },
+  ];
+  const issue: OrderIssue = { row: 1, field: 'drug_sap', message: '缺少产品', master: 'pv' };
+  const before = describeReview(rows, [issue]);
+  const after = describeReview(rows, [{ ...issue, row: 2 }]);
+  expect(ticketChanges(before.eligible, after.eligible)).toEqual({
+    removed: ['B|C|01'],
+    added: ['A|C|01'],
+  });
+});
+
+it('公式结果缺失标出源行和表名，数量只计一个必改问题，补齐即可解除', () => {
+  const source = {
+    source_rows: [109],
+    warnings: ['工作表「出库」第 109 行「数量（不拆盒发货）」公式结果不可读取，请核实'],
+  };
+  const draft = describeReview([{ ...row, qty: '' }], [], source);
+  expect(draft.issues).toHaveLength(1);
+  expect(draft.issues[0].severity).toBe('invalid');
+  expect(draft.cells.get('0:qty')).toContain('出库');
+  expect(describeReview([{ ...row, qty: '12' }], [], source).issues).toHaveLength(0);
 });

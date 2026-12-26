@@ -187,7 +187,12 @@ def test_full_execution_flow(seeded_client: TestClient) -> None:
         row[2] for row in list(appointment_book.worksheets[2].values)[1:]
     )
 
-    # 保存后撤销提交，导出重新被拦截
+    # 已确认后不可在线修改，重复下载保持同一套原件。
     second_save = client.patch(path, json={**body, "expected_revision": 1, "draft_id": None})
-    assert second_save.status_code == 200, second_save.text
-    assert client.get(f"/api/v1/simulations/{simulation_id}/exports/simulation").status_code == 409
+    assert second_save.status_code == 409 and second_save.json()["code"] == "LOCKED"
+    assert (
+        client.get(f"/api/v1/simulations/{simulation_id}/exports/simulation").content
+        == result_export.content
+    )
+    assert "示例数据" in result_book.worksheets[0]["A1"].comment.text
+    assert "示例数据" in appointment_book.worksheets[0]["A1"].comment.text

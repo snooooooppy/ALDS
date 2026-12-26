@@ -3,16 +3,21 @@ import type { OrderRow, ReviewLine } from '@/services/api';
 export type Draft = Omit<OrderRow, 'qty'> & { qty: string };
 export type Key = keyof Draft;
 export const core: Key[] = [
-  'submitter',
   'plan_id',
   'center_id',
+  'submitter',
   'hospital_name',
   'drug_sap',
   'drug_name',
   'zone_raw',
   'qty',
 ];
-const required: Key[] = [...core.slice(1), 'center_sap', 'unit', 'hospital_city'];
+const required: Key[] = [
+  ...core.filter((key) => key !== 'submitter'),
+  'center_sap',
+  'unit',
+  'hospital_city',
+];
 export const defaultHidden = ORDER_COLUMNS.filter((c) => !core.includes(c.key)).map((c) => c.key);
 export const labels: Partial<Record<Key, string>> = {
   submitter: '申请人',
@@ -21,7 +26,12 @@ export const labels: Partial<Record<Key, string>> = {
   zone_raw: '温区',
 };
 export function invalid(key: Key, value: string) {
-  if (key === 'qty') return !/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value));
+  if (key === 'qty')
+    return (
+      !/^\d+(?:\.0+)?$/.test(value.trim()) ||
+      !Number.isSafeInteger(Number(value)) ||
+      Number(value) <= 0
+    );
   return required.includes(key) && (!value.trim() || value.trim().length > 128);
 }
 
@@ -64,6 +74,17 @@ export function projectDraft(rows: Draft[], previous?: Projection): Projection {
     lines[i] = next;
   });
   return { rows, lines };
+}
+
+const changedFields = new WeakMap<Draft, { original: OrderRow; keys: Key[] }>();
+export function changedKeys(row: Draft, original: OrderRow) {
+  const cached = changedFields.get(row);
+  if (cached?.original === original) return cached.keys;
+  const keys = ORDER_COLUMNS.filter(
+    ({ key }) => (row[key] ?? '') !== String(original[key] ?? ''),
+  ).map(({ key }) => key);
+  changedFields.set(row, { original, keys });
+  return keys;
 }
 
 const invalidByRow = new WeakMap<Draft, Key[]>();

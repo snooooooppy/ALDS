@@ -53,14 +53,16 @@ def validate(path: Path) -> None:
             or db.execute("PRAGMA foreign_key_check").fetchone()
         ):
             raise ValueError("备份完整性校验失败")
-        if db.execute(
-            """SELECT 1 FROM shipment_report r WHERE expired IS NULL
-            AND (SELECT count(*) FROM report_file f WHERE f.sid=r.sid)!=2"""
-        ).fetchone():
-            raise ValueError("备份缺少报表原件")
+        for sid, raw in db.execute("SELECT sid,summary FROM shipment_report WHERE expired IS NULL"):
+            expected = set(json.loads(raw).get("files", ["simulation", "appointment"]))
+            actual = {
+                kind for (kind,) in db.execute("SELECT kind FROM report_file WHERE sid=?", (sid,))
+            }
+            if not {"simulation", "appointment"} <= expected or actual != expected:
+                raise ValueError("备份缺少报表原件")
         for kind, checksum, data in db.execute("SELECT kind,checksum,content FROM report_file"):
             if (
-                kind not in ("simulation", "appointment")
+                kind not in ("simulation", "appointment", "remaining")
                 or hashlib.sha256(data).hexdigest() != checksum
             ):
                 raise ValueError("报表原件校验失败")

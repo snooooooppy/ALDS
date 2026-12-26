@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints
 
 Identifier = Annotated[
     str,
@@ -22,25 +22,15 @@ class OrderSummary(ApiModel):
     revision: int = Field(ge=0)
 
 
-class OrderRow(ApiModel):
-    """35 列订单行。数量必须为正整数，禁止静默截断。"""
+class OrderFields(ApiModel):
+    """订单中可选的文本字段，草稿和正式订单共用。"""
 
     submitter: str = ""
-    plan_id: Identifier
-    center_id: Identifier
     logistics_review: str = ""
-    center_sap: Identifier
-    drug_name: Identifier
-    drug_sap: Identifier
-    zone_raw: Identifier
-    unit: Identifier
-    qty: int = Field(gt=0)
     package_batch: str = ""
     irt_order: str = ""
     arrival_time: str = ""
     special_requirement: str = ""
-    hospital_city: Identifier
-    hospital_name: Identifier
     hospital_address: str = ""
     receiver: str = ""
     receiver_phone: str = ""
@@ -60,3 +50,33 @@ class OrderRow(ApiModel):
     updater: str = ""
     unique_value: str = ""
     parent_record: str = ""
+
+
+class OrderDraftRow(OrderFields):
+    """可核对、修改的原始单元格。业务必填项允许暂时为空。"""
+
+    plan_id: str
+    center_id: str
+    center_sap: str
+    drug_name: str
+    drug_sap: str
+    zone_raw: str
+    unit: str
+    hospital_city: str
+    hospital_name: str
+    qty: str | StrictInt
+
+
+class OrderRow(OrderFields):
+    """提交测算时的 35 列订单。数量必须为正整数，禁止静默截断。"""
+
+    plan_id: Identifier
+    center_id: Identifier
+    center_sap: Identifier
+    drug_name: Identifier
+    drug_sap: Identifier
+    zone_raw: Identifier
+    unit: Identifier
+    hospital_city: Identifier
+    hospital_name: Identifier
+    qty: int = Field(gt=0, le=9007199254740991)

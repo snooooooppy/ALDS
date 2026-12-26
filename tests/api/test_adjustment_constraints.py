@@ -1,4 +1,4 @@
-"""Saved manual constraints apply to the whole ticket, including unselected offers."""
+"""Manual constraints stay on the selected offer. Carrier replacement uses frozen quotes."""
 
 from unittest.mock import patch
 
@@ -72,11 +72,14 @@ def test_saved_zone_constraints_match_one_combined_edit(
         assert saved["cost_summary"]["benchmark_count"] == 1
         if "B" in suppliers:
             rival = saved["orders"][0]["proposals"][1]
-            assert not rival["under_constraint"] and rival["total_amount"] is None
-            switch = {"supplier_id": "B", "expected_revision": len(edits)}
-            assert client.patch(path, json=switch).status_code == 422
+            assert rival["under_constraint"] and rival["total_amount"] == "220.00"
         shipment = client.post(base + "/shipment", json={"revisions": {oid: len(edits)}})
         assert shipment.raise_for_status().json()["cost"]["benchmark_saving"] == "-90.00"
+        if "B" in suppliers:
+            switch = {"supplier_id": "B", "expected_revision": len(edits)}
+            switched = client.patch(path, json=switch).raise_for_status().json()
+            assert switched["order"]["current_amount"] == "220.00"
+            assert switched["cost_summary"]["pool_alternative"] == "200.00"
 
 
 def test_constraints_follow_draft_undo_and_replace_only_the_edited_zone(client: TestClient) -> None:
@@ -101,21 +104,20 @@ def test_constraints_follow_draft_undo_and_replace_only_the_edited_zone(client: 
     assert reset["order"]["current_amount"] == "300.00"
 
 
-def test_price_override_does_not_remove_another_zones_constraint(client: TestClient) -> None:
+def test_carrier_change_discards_other_carriers_box_constraints(client: TestClient) -> None:
     _seed(client)
     base, path, order = _simulate(client, ["A", "B"])
     oid = order["order_id"]
     cold = {"expected_revision": 0, "segments": [_box(oid, _COLD)]}
     client.patch(path, json=cold).raise_for_status()
-    # B does not offer L in the cold zone. A new price for its ambient zone
-    # cannot silently revert the cold zone to S.
+    # B uses its original cold-zone S carton and the explicit new ambient-zone rate.
     request = {
         "expected_revision": 1,
         "supplier_id": "B",
         "segments": [{**_box(oid, _AMBIENT), "unit_price": "10"}],
     }
-    assert client.patch(path, json=request).status_code == 422
-    assert client.get(base).json()["cost_summary"]["current"] == "300.00"
+    assert client.patch(path, json=request).is_success
+    assert client.get(base).json()["cost_summary"]["current"] == "120.00"
 
 
 def test_conflicting_requirements_for_one_zone_cannot_silently_replace_each_other(

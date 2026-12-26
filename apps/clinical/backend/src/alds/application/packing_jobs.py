@@ -35,7 +35,9 @@ class PackingJobs:
         self.lock = Lock()
         self.closed = False
 
-    def submit(self, session: Any, oid: str, revision: int, deep: bool) -> str:
+    def submit(
+        self, session: Any, oid: str, revision: int, deep: bool, draft_id: str | None = None
+    ) -> str:
         with session.lock, self.lock:
             if self.closed:
                 raise AppError("WORKSPACE_CHANGED", "工作区已切换，请刷新后重试", 409)
@@ -47,7 +49,7 @@ class PackingJobs:
             if session.parameters.mode == "scalar":
                 raise AppError("SCALAR", "请启用三维预览", 422)
             if (
-                oid in session.pending
+                session.pending.get(oid) != draft_id
                 or session.expired
                 or session.revisions.get(oid, 0) != revision
             ):
@@ -65,6 +67,7 @@ class PackingJobs:
                 session=session,
                 oid=oid,
                 revision=revision,
+                draft_id=draft_id,
                 plans=[],
                 progress=0,
                 deep=deep,
@@ -153,7 +156,7 @@ class PackingJobs:
                 raise AppError("NOT_FOUND", "预览已释放，请重新计算", 404)
             s = job["session"]
             if (
-                job["oid"] in s.pending
+                s.pending.get(job["oid"]) != job["draft_id"]
                 or s.expired
                 or s.revisions.get(job["oid"], 0) != job["revision"]
             ):

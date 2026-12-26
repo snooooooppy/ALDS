@@ -47,15 +47,17 @@ export async function waitForCalculation(
     if (!attempts)
       setPhase(
         job.status === 'queued'
-          ? '排队中 · 第 ' + (job.position ?? 1) + ' 位'
+          ? job.position
+            ? '排队中 · 第 ' + job.position + ' 位'
+            : '排队中'
           : job.status === 'running'
-            ? job.message || '正在装箱与比价 · ' + ticketCount + ' 票'
+            ? job.message || '正在装箱与比价' + (ticketCount ? ' · ' + ticketCount + ' 票' : '')
             : '正在取消测算…',
       );
     await new Promise((resolve) => window.setTimeout(resolve, 1200));
     if (signal.aborted) return;
     try {
-      job = await request<Job>(jobsUrl + '/' + job.id, { signal });
+      job = await getCalculation(job.id, signal);
       attempts = 0;
     } catch (error) {
       if (signal.aborted) return;
@@ -71,4 +73,17 @@ export async function waitForCalculation(
   }
 
   return signal.aborted ? undefined : job;
+}
+
+export function getCalculation(id: string, signal?: AbortSignal) {
+  return request<Job>(jobsUrl + '/' + encodeURIComponent(id), { signal });
+}
+
+export async function batchCalculation(batch: string, signal?: AbortSignal) {
+  const jobs = await request<Job[]>(jobsUrl + '?batch=' + encodeURIComponent(batch), { signal });
+  return jobs.find((job) => job.batch === batch);
+}
+
+export function changeCalculation(id: string, action: 'resume' | 'cancel') {
+  return request<Job>(jobsUrl + '/' + encodeURIComponent(id) + '/' + action, { method: 'POST' });
 }

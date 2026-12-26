@@ -4,17 +4,32 @@ import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 import { SimulationResultsPage } from '@/pages/SimulationResultsPage';
-import { previewAdjustment, shipment, type OrderResult } from '@/services/api';
+import {
+  previewAdjustment,
+  shipment,
+  getSimulation,
+  type SimulationResponse,
+  type OrderResult,
+} from '@/services/api';
 import { ToastProvider } from '@/shared/components/ToastProvider';
 import { useWorkbenchStore } from '@/stores/workbenchStore';
 import { PendingOrders } from './PendingOrders';
+import { request } from '@/services/httpClient';
+import { ApiError } from '@/services/apiError';
+
+vi.mock('@/services/httpClient', async (original) => ({
+  ...(await original<typeof import('@/services/httpClient')>()),
+  request: vi.fn(),
+}));
 
 vi.mock('@/services/api', async (original) => ({
   ...(await original<typeof import('@/services/api')>()),
+  getSimulation: vi.fn(),
   previewAdjustment: vi.fn(async () => {
     throw new Error('未找到符合指定箱数的布局');
   }),
-  shipment: vi.fn(async () => ({
+  shipment: vi.fn(async (id: string, orders: OrderResult[]) => ({
+    simulation_id: id,
     boxes: [],
     cost: {
       current: '200',
@@ -26,7 +41,7 @@ vi.mock('@/services/api', async (original) => ({
       pool_alternative: '90.00',
       pool_difference: '-10.00',
     },
-    order_ids: ['A', 'B'],
+    order_ids: orders.map((o) => o.order_id),
   })),
 }));
 vi.mock('@/modules/packing/PackingViewer', () => ({ default: () => null }));
@@ -143,8 +158,8 @@ it('筛选排序不改变发运范围，顶部两项按顺序显示有符号金�
     const summary = screen.getByLabelText('已勾选订单费用');
     await vi.waitFor(() =>
       expect(Array.from(summary.children, (item) => item.textContent)).toEqual([
-        '当前方案费用：¥200.00',
-        '本轮竞价节省：-¥10.00',
+        '当前方案费用¥200.00已选 2 票，共 0 箱',
+        '本轮竞价节省-¥10.00高于备选价 · 1 票可比 · 1 票不可比',
       ]),
     );
     fireEvent.click(screen.getByLabelText('展开明细 A'));
@@ -271,13 +286,20 @@ it('箱数上限按温区件数，10 箱只提交当前温区且不改动混合�
   }
 });
 
-function showRun(id: string, orders: object[], suppliers = ['S1']) {
+function showRun(
+  id: string,
+  orders: object[],
+  suppliers = ['S1'],
+  extra: Partial<SimulationResponse> = {},
+) {
   const client = new QueryClient();
   useWorkbenchStore.getState().setSimulation(id, suppliers, '苏州');
   client.setQueryData(['new-simulation', id], {
     simulation_id: id,
     orders,
     parameters: { default_origin_city: '苏州', suppliers, strategy: 'cost' },
+    selection_version: 0,
+    ...extra,
   });
   const { unmount } = render(
     <MemoryRouter>
@@ -331,39 +353,95 @@ it('重算箱数只在操作票显示进度，失败后恢复可编辑状态和�
   }
 });
 
-it('同一批保留空选和部分勾选，排除不可发票，重新测算按新批次初始化', () => {
+it('逐票比较默认与已保存范围，换票仍需保存，撤销及重开保留空选', async () => {
   const orders = [order('A', 1, false), order('B', 2, false)];
   const unavailable = { ...orders[1], selected_supplier_id: null, status: { complete: false } };
+  vi.mocked(request)
+    .mockClear()
+    .mockResolvedValueOnce({ version: 1 })
+    .mockResolvedValueOnce({ version: 2 });
   let close = showRun('first', orders);
   try {
-    fireEvent.click(screen.getByLabelText('发运 A'));
-    close();
-    close = showRun('first', orders);
-    expect(screen.getByLabelText('发运 A')).toBeChecked();
-    fireEvent.click(screen.getByLabelText('发运 A'));
-    fireEvent.click(screen.getByText('保存勾选'));
-    close();
-    close = showRun('first', orders);
+    const toggle = (id: string) => fireEvent.click(screen.getByLabelText('发运 ' + id));
+    toggle('A');
+    expect(screen.getByText('发运范围未保存')).toBeVisible();
+    toggle('A');
+    expect(screen.getByText('默认范围')).toBeVisible();
+    expect(screen.queryByText('保存发运范围')).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+    toggle('A');
+    fireEvent.click(screen.getByText('保存发运范围'));
+    await screen.findByText('已保存发运范围，共 1 票');
+    expect(request).toHaveBeenCalledWith('/api/v1/simulations/first/selection', {
+      method: 'PUT',
+      body: { positions: [2], version: 0 },
+    });
+    toggle('A');
+    toggle('B');
+    expect(screen.getByText(/新增 1 票，移除 1 票/)).toBeVisible();
+    fireEvent.click(screen.getByText('撤销勾选修改'));
     expect(screen.getByLabelText('发运 A')).not.toBeChecked();
     expect(screen.getByLabelText('发运 B')).toBeChecked();
+    toggle('B');
+    expect(screen.getByText('未选择发运订单')).toBeVisible();
+    expect(screen.getByText('确认发运').closest('button')).toBeDisabled();
+    fireEvent.click(screen.getByText('保存发运范围'));
+    await screen.findByText('已保存发运范围，共 0 票');
+    expect(request).toHaveBeenLastCalledWith('/api/v1/simulations/first/selection', {
+      method: 'PUT',
+      body: { positions: [], version: 1 },
+    });
     close();
-    close = showRun('first', [orders[0], unavailable]);
+    close = showRun('first', orders, ['S1'], { positions: [], selection_version: 2 });
+    expect(screen.getByLabelText('发运 A')).not.toBeChecked();
+    expect(screen.getByLabelText('发运 B')).not.toBeChecked();
+    close();
+    close = showRun('second', [orders[0], unavailable]);
+    expect(screen.getByLabelText('发运 A')).toBeChecked();
+    expect(screen.getByLabelText('发运 B')).not.toBeChecked();
     expect(screen.getByLabelText('发运 B')).toBeDisabled();
-    expect(screen.getByLabelText('发运 B')).not.toBeChecked();
-    const all = screen.getByLabelText('全选当前筛选结果');
-    fireEvent.click(all);
-    expect(all).toBeChecked();
-    expect(screen.getByLabelText('发运 B')).not.toBeChecked();
-    fireEvent.click(all);
-    fireEvent.click(screen.getByText('保存勾选'));
     close();
-    close = showRun('first', orders);
-    expect(screen.getByLabelText('发运 A')).not.toBeChecked();
+    close = showRun('released', orders, ['S1'], { default_positions: [1] });
+    expect(screen.getByLabelText('发运 B')).toBeEnabled();
     expect(screen.getByLabelText('发运 B')).not.toBeChecked();
+  } finally {
     close();
-    close = showRun('second', orders);
-    expect(screen.getByLabelText('发运 A')).toBeChecked();
-    expect(screen.getByLabelText('发运 B')).toBeChecked();
+    useWorkbenchStore.getState().reset();
+  }
+});
+
+it('保存响应延迟时保留后续勾选，网络中断先查原任务，服务端失败可重试', async () => {
+  let release!: (value: { version: number }) => void;
+  vi.mocked(request)
+    .mockClear()
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    )
+    .mockRejectedValueOnce(new ApiError({ code: 'REJECTED', message: '暂时无法保存', status: 422 }))
+    .mockRejectedValueOnce(new ApiError({ code: 'TIMEOUT', message: '超时' }));
+  vi.mocked(getSimulation).mockResolvedValueOnce({
+    simulation_id: 'slow',
+    selection_version: 2,
+    positions: [],
+  } as unknown as SimulationResponse);
+  const close = showRun('slow', [order('A', 1, false), order('B', 2, false)]);
+  try {
+    fireEvent.click(screen.getByLabelText('发运 A'));
+    fireEvent.click(screen.getByText('保存发运范围'));
+    fireEvent.click(screen.getByLabelText('发运 B'));
+    release({ version: 1 });
+    await screen.findByText('已保存发运范围，共 1 票');
+    expect(screen.getByText(/上次保存 1 票/)).toBeVisible();
+    expect(screen.getByLabelText('发运 B')).not.toBeChecked();
+    fireEvent.click(screen.getByText('保存发运范围'));
+    await screen.findByText('暂时无法保存');
+    expect(screen.getByText(/上次保存 1 票/)).toBeVisible();
+    fireEvent.click(screen.getByText('保存发运范围'));
+    await screen.findByText('已保存发运范围，共 0 票');
+    expect(getSimulation).toHaveBeenCalledWith('slow');
+    expect(screen.queryByText('保存发运范围')).toBeNull();
   } finally {
     close();
     useWorkbenchStore.getState().reset();

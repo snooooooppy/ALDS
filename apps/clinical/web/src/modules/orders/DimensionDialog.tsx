@@ -1,5 +1,4 @@
 import { ask } from '@/shared/components/decision';
-import { account } from '@/services/httpClient';
 import { Button, Modal, Select } from 'antd';
 import { useState } from 'react';
 import { saveDimensions, type DimensionItem, type OrderListResponse } from '@/services/api';
@@ -23,24 +22,28 @@ function form(item: DimensionItem) {
 
 type Props = {
   source: OrderListResponse;
-  hasSimulation: boolean;
+  initialSap?: string;
+  maintain: boolean;
   workspace: string;
   zones: string[];
   onClose: () => void;
-  onSaved: (orders: OrderListResponse, message: string, run: boolean) => void;
+  onSaved: (orders: OrderListResponse, message: string, next?: string) => void;
 };
-type Action = 'temporary' | 'clear' | 'publish' | 'simulate';
+type Action = 'temporary' | 'clear' | 'publish' | 'next';
 
 export function DimensionDialog({
   source,
   workspace,
   zones,
-  hasSimulation,
+  initialSap,
+  maintain,
   onClose,
   onSaved,
 }: Props) {
   const items = source.dimension_items ?? [];
-  const [sap, setSap] = useState((items.find((i) => !i.temporary) ?? items[0])?.sap_code);
+  const [sap, setSap] = useState(
+    initialSap || (items.find((i) => !i.temporary) ?? items[0])?.sap_code,
+  );
   const selected = items.find((i) => i.sap_code === sap) ?? items[0];
   const [dims, setDims] = useState(() => form(selected));
   const [name, setName] = useState(selected.name);
@@ -60,7 +63,7 @@ export function DimensionDialog({
     setTemperature(item.temperature);
   }
   async function submit(choice: Action) {
-    const action = choice === 'simulate' ? 'temporary' : choice;
+    const action = choice === 'next' ? 'temporary' : choice;
     if (
       action === 'temporary' &&
       fields.some(
@@ -97,8 +100,16 @@ export function DimensionDialog({
           ? '尺寸已写入产品主数据'
           : action === 'clear'
             ? '已撤销临时尺寸'
-            : '已应用到本批次的 ' + selected.ticket_count + ' 票订单，未写入主数据';
-      onSaved(saved, message, choice === 'simulate');
+            : '已应用到本任务的 ' + selected.ticket_count + ' 票订单，未写入主数据';
+      const list = saved.dimension_items ?? [];
+      const start = list.findIndex((item) => item.sap_code === selected.sap_code) + 1;
+      const next =
+        choice === 'next'
+          ? [...list.slice(start), ...list.slice(0, start)].find(
+              (item) => !item.temporary && !item.conflict,
+            )
+          : undefined;
+      onSaved(saved, message, next?.sap_code);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setPending(undefined);
@@ -120,7 +131,7 @@ export function DimensionDialog({
       open
       width={590}
       footer={null}
-      maskClosable={false}
+      mask={{ closable: false }}
       closable={!busy}
       onCancel={async () => {
         if (!busy && (!changed || (await ask('放弃未保存的尺寸？')))) onClose();
@@ -151,7 +162,7 @@ export function DimensionDialog({
           <span>最小包装单位 {selected.unit}</span>
         </div>
         {selected.conflict ? (
-          <p role="alert">该编码存在多种包装单位，请先在订单明细中统一单位。</p>
+          <p role="alert">包装单位缺失或不一致，请先在订单明细中统一单位。</p>
         ) : (
           <>
             <div className="size-inputs">
@@ -207,15 +218,10 @@ export function DimensionDialog({
               </div>
             ) : (
               <p className="size-note">
-                仅用于本批次相同物料的整票测算。重新导入订单或退出应用后清除。需要长期保留时，请先保存临时尺寸，再单独确认写入主数据。
+                仅对本任务的相同物料和包装单位生效。{maintain && '保存后可单独确认写入产品主数据。'}
               </p>
             )}
           </>
-        )}
-        {hasSimulation && !selected.conflict && (
-          <div className="notice notice--warn">
-            修改尺寸或写入主数据后，当前方案会失效。重新测算将重置本批次的人工调整和发运勾选。
-          </div>
         )}
         {error && <p role="alert">{error}</p>}
       </section>
@@ -244,20 +250,21 @@ export function DimensionDialog({
                 <Button type="link" danger {...actionProps('clear')}>
                   撤销补录
                 </Button>
-                <Button
-                  disabled={!account.maintain || busy || changed}
-                  onClick={() => setPublishing(true)}
-                >
-                  写入产品主数据
-                </Button>
+                {maintain && (
+                  <Button disabled={busy || changed} onClick={() => setPublishing(true)}>
+                    写入产品主数据
+                  </Button>
+                )}
               </>
             )}
             {(!selected.temporary || changed) && (
               <Button {...actionProps('temporary')}>保存临时尺寸</Button>
             )}
-            <Button type="primary" {...actionProps('simulate')}>
-              {selected.temporary && !changed ? '重新测算' : '保存并测算'}
-            </Button>
+            {items.some((item) => item !== selected && !item.temporary && !item.conflict) && (
+              <Button type="primary" {...actionProps('next')}>
+                保存并补录下一项
+              </Button>
+            )}
           </>
         )}
       </div>

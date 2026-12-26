@@ -22,7 +22,6 @@ import {
   ReloadOutlined,
   SearchOutlined,
   LockOutlined,
-  PayCircleOutlined,
   TruckOutlined,
   ExclamationCircleOutlined,
 } from '@ant-design/icons';
@@ -30,7 +29,7 @@ import { PendingOrders } from '@/modules/simulation-results/PendingOrders';
 
 import { WorkflowPage } from './WorkflowPage';
 import './results.css';
-import { CostStrip } from '@/modules/simulation-results/QuoteComparison';
+import { CostStrip, type AnalysisScope } from '@/modules/simulation-results/QuoteComparison';
 import { OrderDetail } from '@/modules/simulation-results/OrderDetail';
 import {
   available,
@@ -51,7 +50,7 @@ import {
   utilizationText,
 } from '@/modules/simulation-results/selectors';
 import { useEffect, useMemo, useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { jobsUrl, type Job } from '@/services/calculations';
 import PackingViewer from '@/modules/packing/PackingViewer';
 import { PreviewBoundary } from '@/modules/packing/PreviewBoundary';
@@ -70,17 +69,13 @@ import {
   type SimulationResponse,
 } from '@/services/api';
 import { useWorkbenchStore } from '@/stores/workbenchStore';
-import {
-  EmptyState,
-  ErrorState,
-  LoadingState,
-  PackingLoader,
-} from '@/shared/components/AsyncState';
+import { ErrorState, LoadingState, PackingLoader } from '@/shared/components/AsyncState';
 import { ExportDialog } from './ValidationExportPage';
 import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
 import { warehouse } from '@/config/warehouse';
-import type { components } from '@/services/generated/api-types';
-import { account, selection, API_PREFIX, request, bindReportBatch } from '@/services/httpClient';
+import { initialRange, useShipmentRange } from '@/modules/simulation-results/useShipmentRange';
+import { useLeaveGuard } from '@/shared/hooks/useLeaveGuard';
+import { account, selection, request, bindReportBatch } from '@/services/httpClient';
 import { shipment, restoreRecommendation } from '@/services/api';
 import { ApiError } from '@/services/apiError';
 import { useToast } from '@/shared/hooks/useToast';
@@ -102,42 +97,29 @@ export function SimulationResultsPage() {
   const report = params.get('report');
   const current = useWorkbenchStore((s) => s.simulationId);
   const id = report || current;
-  const sample = useWorkbenchStore((s) => s.sample);
-  const { data: plans = [] } = useQuery({
-    queryKey: ['saved-plans', account.id, selection.batch],
-    queryFn: () => request<components['schemas']['PlanEntry'][]>(API_PREFIX + '/plans'),
-    enabled: !report && !!account.id && !!selection.batch && !sample,
-    refetchInterval: 5000,
-  });
-  useEffect(() => {
-    if (!id && plans.length && !sample) useWorkbenchStore.setState({ simulationId: plans[0].id });
-  }, [id, plans, sample]);
-  return (
-    <PlanResults
-      key={report ? 'report:' + report : id}
-      plans={report ? [] : plans}
-      report={report}
-    />
-  );
+  if (!id) return <Navigate replace to="/data-preparation" />;
+  return <PlanResults key={report ? 'report:' + report : id} report={report} simulationId={id} />;
 }
-function PlanResults({
-  plans,
-  report,
-}: {
-  plans: components['schemas']['PlanEntry'][];
-  report: string | null;
-}) {
+
+function PlanResults({ report, simulationId }: { report: string | null; simulationId: string }) {
   const navigate = useNavigate();
   const [routeParams] = useSearchParams();
-  const paramsReturn = routeParams.get('from') === 'history' ? '/history' : '/data-preparation';
+  const backToHistory = routeParams.get('from') === 'history';
+  const returnTo = routeParams.get('returnTo');
+  const paramsReturn = backToHistory
+    ? returnTo?.startsWith('/history?')
+      ? returnTo
+      : '/history'
+    : '/data-preparation';
   const store = useWorkbenchStore();
   const { showToast } = useToast();
   const client = useQueryClient();
-  const simulationId = report || store.simulationId;
   const [fresh] = useState(() =>
     report ? undefined : client.getQueryData<SimulationResponse>(['new-simulation', simulationId]),
   );
-  const [simulation, setSimulation] = useState<SimulationResponse | null>(fresh ?? null);
+  const [simulation, setSimulation] = useState<SimulationResponse | null>(() =>
+    fresh ? initialRange(fresh) : null,
+  );
 
   const [view, setView] = useState<OrderResult | null>(null);
   const [resetTarget, setResetTarget] = useState<OrderResult | null>(null);
@@ -146,24 +128,15 @@ function PlanResults({
   );
   const [error, setError] = useState('');
   const [reviewError, setReviewError] = useState('');
-  const [action, setAction] = useState<'restore' | 'commit' | { id: string; label: string }>();
-  const [savingSelection, setSavingSelection] = useState(false);
-  const [selectionConflict, setSelectionConflict] = useState(false);
-  const busy = !!action || savingSelection;
-
-  const [editedPositions, setEditedPositions] = useState<number[]>();
-  const [edit, setEdit] = useState<{
-    before: SimulationResponse;
-    body: AdjustmentBody;
-    order: OrderResult;
-  }>();
-  const chosen =
-    editedPositions ??
-    (simulation?.plan_number
-      ? (simulation.positions ?? undefined)
-      : !simulation?.committed && store.shipmentDraft?.simulationId === simulationId
-        ? store.shipmentDraft.positions
-        : undefined);
+  const [action, setAction] = useState<
+    'restore' | 'commit' | 'review' | { id: string; label: string }
+  >();
+  const [uncertain, setUncertain] = useState(false);
+  const [draftBase, setDraftBase] = useState<string | null>();
+  const [showDelta, setShowDelta] = useState(false);
+  const range = useShipmentRange(simulation, setSimulation);
+  const { shipping, select } = range;
+  const busy = !!action || range.saving;
   const [warnings, setWarnings] = useState<Record<string, ApiError | undefined>>({});
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
@@ -178,7 +151,7 @@ function PlanResults({
   const [sortView, setSortView] = useState<{ pinned?: string[] }>({});
   const { pinned } = sortView;
   const [alertsFirst, setAlertsFirst] = useState(false);
-  const [analysis, showAnalysis] = useState(false);
+  const [analysis, showAnalysis] = useState<AnalysisScope>();
   const [expanded, expand] = useState(() => new Set<string>());
   const revealOrder = useRef<string | null>(null);
   function toggle(id: string) {
@@ -190,11 +163,34 @@ function PlanResults({
       return next;
     });
   }
-  const [reviewing, review] = useState(false);
+  const [reviewed, review] = useState<Shipment>();
   const [confirmed, setConfirmed] = useState<Shipment>();
   // The table mounts before the parent scroll node. Attach it explicitly even
   // when no shipment is selected and there is no summary query to rerender it.
   const [scroll, setScroll] = useState<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (!scroll || typeof ResizeObserver === 'undefined') return;
+    const cells = scroll.querySelectorAll<HTMLElement>('.result-table > thead > tr > th');
+    if (cells.length < 2) return;
+    const sync = () => {
+      const first = cells[0].getBoundingClientRect().width;
+      const second = cells[1].getBoundingClientRect().width;
+      scroll.style.setProperty('--ship-width', first + 'px');
+      scroll.style.setProperty('--receiver-start', first + second + 'px');
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(cells[0]);
+    observer.observe(cells[1]);
+    return () => observer.disconnect();
+  }, [scroll]);
+  const beforeSearch = useRef<ScrollToOptions | null>(null);
+  useLayoutEffect(() => {
+    if (!search && beforeSearch.current && scroll) {
+      scroll.scrollTo(beforeSearch.current);
+      beforeSearch.current = null;
+    }
+  }, [scroll, search]);
   function resetScroll() {
     setSortView({});
     scroll?.scrollTo({ top: 0 });
@@ -240,11 +236,10 @@ function PlanResults({
             loaded.parameters.suppliers,
             loaded.parameters.default_origin_city,
           );
-      setSimulation(loaded);
+      setSimulation(initialRange(loaded));
       setSortView({});
-      setSelectionConflict(false);
-      setEditedPositions(undefined);
-      setEdit(undefined);
+      setUncertain(false);
+      setDraftBase(undefined);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     }
@@ -266,14 +261,7 @@ function PlanResults({
     () => orders.filter((o) => o.minimum_cost_confirmed === false).length,
     [orders],
   );
-  const [claimed, setClaimed] = useState<Set<string>>(() => new Set());
-  const shipping = useMemo(() => {
-    const positions = chosen && new Set(chosen);
-    return orders.filter(
-      (o) =>
-        canShip(o) && !claimed.has(o.order_id) && (!positions || positions.has(o.source_order)),
-    );
-  }, [orders, chosen, claimed]);
+  const edit = useMemo(() => orders.find((order) => order.draft_id), [orders]);
   const overloads = useMemo(() => new Map(orders.map((o) => [o.order_id, overload(o)])), [orders]);
   const orderCosts = useMemo(
     () => new Map(simulation?.cost_summary?.orders?.map((c) => [c.order_id, c])),
@@ -283,6 +271,7 @@ function PlanResults({
   const shipmentKey = useMemo(() => {
     const queryKey = [
       'shipment',
+      account.id,
       simulationId,
       simulation?.committed,
       shipping.map((o) => [o.order_id, o.revision, o.draft_id]),
@@ -297,35 +286,41 @@ function PlanResults({
       !confirmed &&
       !!simulationId &&
       (!!simulation?.committed || (!!shipping.length && !simulation?.expired)),
-    queryFn: () => shipment(simulationId!, shipping),
+    networkMode: 'always',
+    queryFn: async () => {
+      const batch = await shipment(simulationId, shipping);
+      if (batch.simulation_id !== simulationId)
+        throw new Error('汇总与当前任务不一致，请重新读取。');
+      if (!batch.committed_at) {
+        const ids = new Set(batch.order_ids);
+        if (ids.size !== shipping.length || shipping.some((order) => !ids.has(order.order_id)))
+          throw new Error('发运清单已变化，请重新核对。');
+      }
+      return batch;
+    },
     retry: false,
   });
-  const excludeClaimed = useCallback(
-    (e: unknown) => {
-      if (!(e instanceof ApiError) || e.code !== 'TICKET_CONFIRMED' || simulation?.committed)
-        return false;
-      const ids = new Set(
-        e.details.flatMap((d) =>
-          d.field === 'order_id' && typeof d.value === 'string' ? [d.value] : [],
-        ),
-      );
-      if (!shipping.some((o) => ids.has(o.order_id))) return false;
-      setClaimed((previous) => new Set([...previous, ...ids]));
-      setEditedPositions(shipping.filter((o) => !ids.has(o.order_id)).map((o) => o.source_order));
-      review(false);
-      setReviewError('');
-      return true;
-    },
-    [shipping, simulation?.committed],
-  );
+  const summary = confirmed ?? (summaryQuery.isError ? undefined : summaryQuery.data);
   useEffect(() => {
-    excludeClaimed(summaryQuery.error);
-  }, [summaryQuery.error, excludeClaimed]);
-  const summary = confirmed ?? summaryQuery.data;
+    // A second tab can finish a confirmation while this page is reading the total.
+    if (simulation && !simulation.committed && summary?.committed_at) {
+      setConfirmed(summary);
+      setSimulation({
+        ...simulation,
+        committed: true,
+        committed_at: summary.committed_at,
+        shipment_ids: summary.order_ids,
+        files: summary.files,
+      });
+    }
+  }, [summary, simulation]);
   const cost = summary?.cost;
   const included = useMemo(
-    () => (simulation?.committed ? (summary?.order_ids ?? []) : shipping.map((o) => o.order_id)),
-    [simulation?.committed, summary?.order_ids, shipping],
+    () =>
+      simulation?.committed
+        ? (summary?.order_ids ?? simulation.shipment_ids ?? [])
+        : shipping.map((o) => o.order_id),
+    [simulation, summary?.order_ids, shipping],
   );
   const includedSet = useMemo(() => new Set(included), [included]);
   const alerts = useMemo(() => {
@@ -348,14 +343,15 @@ function PlanResults({
     [orders, alertsFirst, alerts],
   );
   const needle = search.trim().toLowerCase();
-  const excludeSelected = filter === 'excluded' ? includedSet : null;
+  const filterSelection = filter === 'excluded' || filter === 'selected' ? includedSet : null;
   const filtered = useMemo(
     () =>
       ordered.filter((o) => {
         if (filter === 'alerts' && !alerts.has(o.order_id)) return false;
-        if (filter === 'draft' && !o.draft_id && edit?.order.order_id !== o.order_id) return false;
+        if (filter === 'draft' && !o.draft_id) return false;
         if (filter === 'modified' && !modified(o)) return false;
-        if (excludeSelected?.has(o.order_id)) return false;
+        if (filterSelection && filterSelection.has(o.order_id) !== (filter === 'selected'))
+          return false;
         if (!packingMatches(o, packing)) return false;
         return (
           !needle ||
@@ -374,7 +370,7 @@ function PlanResults({
           )
         );
       }),
-    [ordered, filter, alerts, excludeSelected, packing, needle, edit?.order.order_id],
+    [ordered, filter, alerts, filterSelection, packing, needle],
   );
 
   const statusText = useCallback(
@@ -385,6 +381,7 @@ function PlanResults({
         : !!overloads.get(order.order_id);
       if (capacityError) return '超载预警';
       if (rejection || needsReview(order)) return '装箱待复核';
+      if (order.minimum_cost_confirmed === false && canShip(order)) return '可能降价';
       return alerts.has(order.order_id) ? order.status.text : '正常可发';
     },
     [warnings, overloads, alerts],
@@ -414,11 +411,11 @@ function PlanResults({
   // still update while edits would otherwise move a row out of view.
   const matches = useMemo(() => {
     if (pinned) {
-      const byId = new Map(orders.map((o) => [o.order_id, o]));
+      const byId = new Map((edit ? orders : table.rows).map((o) => [o.order_id, o]));
       return pinned.flatMap((id) => byId.get(id) ?? []);
     }
     return table.rows;
-  }, [pinned, orders, table.rows]);
+  }, [pinned, orders, table.rows, edit]);
   // Reveal just the opened group, never newly mounted rows during virtual scrolling.
   useLayoutEffect(() => {
     const id = revealOrder.current;
@@ -430,10 +427,7 @@ function PlanResults({
       inline: 'nearest',
     });
   }, [expanded, matches, scroll]);
-  const selectable = useMemo(
-    () => matches.filter((o) => canShip(o) && !claimed.has(o.order_id)),
-    [matches, claimed],
-  );
+  const selectable = useMemo(() => matches.filter(canShip), [matches]);
   const selectedMatches = useMemo(
     () => selectable.reduce((n, o) => n + Number(includedSet.has(o.order_id)), 0),
     [selectable, includedSet],
@@ -445,77 +439,117 @@ function PlanResults({
   const [dismissedRun, setDismissedRun] = useState<string | null>(null);
   const pendingHidden = pendingCount > 0 && dismissedRun === simulationId;
   const dismissPending = useCallback(() => setDismissedRun(simulationId), [simulationId]);
+  const adjustedRow = useRef<string | null>(null);
+  useEffect(() => {
+    const id = adjustedRow.current;
+    if (!id) return;
+    adjustedRow.current = null;
+    if (!matches.some((order) => order.order_id === id)) {
+      showToast('该票不再符合当前筛选，已从列表移出。', 'success');
+    }
+  }, [matches, showToast]);
   const shippingProblem = useMemo(() => {
-    if (shipping.some((o) => warnings[o.order_id])) return '调整未生效，请重算或保留原值';
+    if (shipping.some((o) => warnings[o.order_id])) return '调整未生效，请修正或保留原值';
     if (shipping.some((o) => o.draft_id)) return '请先保存或撤销订单调整';
     if (shipping.some((o) => !o.status.complete && !o.status.manual_released))
       return '所选订单存在未解决的异常';
     return '';
   }, [shipping, warnings]);
-  function select(items: OrderResult[], checked: boolean) {
-    if (!simulationId || simulation?.committed) return;
-    const next = new Set(shipping.map((o) => o.source_order));
-    for (const { source_order } of items) {
-      if (checked) next.add(source_order);
-      else next.delete(source_order);
+  const lastAdjustment = useRef(0);
+  const locked = !!simulation?.committed;
+  const dialogOpen = !!(
+    view ||
+    analysis ||
+    reviewed ||
+    adjusting ||
+    resetTarget ||
+    showDelta ||
+    exporting
+  );
+  const readOnly = !!(
+    action ||
+    range.conflict ||
+    range.unverified ||
+    simulation?.expired ||
+    locked ||
+    uncertain
+  );
+  useLeaveGuard(
+    !locked && (!!edit || range.dirty),
+    async () => {
+      if (busy || readOnly || adjusting) return false;
+      if (edit && !(await saveOrder(edit))) return false;
+      return range.save();
+    },
+    async () => {
+      if (busy) return false;
+      if (edit && !(await discardOrder(edit))) return false;
+      range.reset();
+      return true;
+    },
+    busy || !!adjusting || (dialogOpen && (!!edit || range.dirty)),
+  );
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (
+        event.isComposing ||
+        event.defaultPrevented ||
+        (!event.ctrlKey && !event.metaKey) ||
+        event.shiftKey ||
+        dialogOpen ||
+        (event.target instanceof Element && event.target.closest('dialog, [role=dialog]'))
+      )
+        return;
+      const key = event.key.toLowerCase();
+      if (key === 's' && edit) {
+        event.preventDefault();
+        if (!busy && !readOnly) void saveOrder(edit);
+        return;
+      }
+      if (
+        key !== 'z' ||
+        busy ||
+        readOnly ||
+        (event.target instanceof HTMLElement &&
+          event.target.matches('input:not([type=checkbox]), textarea, [contenteditable=true]'))
+      )
+        return;
+      if (range.undoAfter(edit ? lastAdjustment.current : 0)) event.preventDefault();
+      else if (edit) {
+        event.preventDefault();
+        void discardOrder(edit);
+      }
     }
-    setEditedPositions([...next]);
-  }
-  function saveSelection() {
-    if (!editedPositions || !simulationId || !simulation) return;
-    const positions = editedPositions;
-    if (!simulation.plan_number) {
-      store.setShipmentDraft(simulationId, positions);
-      setEditedPositions(undefined);
-      return;
-    }
-
-    setSavingSelection(true);
-    void request<{ version: number }>(API_PREFIX + '/simulations/' + simulationId + '/selection', {
-      method: 'PUT',
-      body: { positions, version: simulation.selection_version },
-    })
-      .then(({ version }) => {
-        setEditedPositions(undefined);
-        setSimulation((current) =>
-          current ? { ...current, positions, selection_version: version } : current,
-        );
-      })
-      .catch((err: unknown) => {
-        setSelectionConflict(true);
-        showToast(err instanceof Error ? err.message : '勾选未同步，请重新加载', 'error');
-      })
-      .finally(() => setSavingSelection(false));
-  }
-
-  if (!simulationId || error || !simulation) {
+    window.addEventListener('keydown', shortcut, true);
+    return () => window.removeEventListener('keydown', shortcut, true);
+  });
+  if (error || !simulation) {
     return (
       <WorkflowPage step="results">
-        {!simulationId ? (
-          <div className="dispatch-panel workflow-empty">
-            <EmptyState title="尚未运行模拟。" description="请先在订单核对页运行测算。" />
-            <button
-              type="button"
-              className="workflow-button primary"
-              onClick={() => navigate('/simulation-settings')}
-            >
-              去核对订单
-            </button>
-          </div>
-        ) : error ? (
+        {error ? (
           <ErrorState message={error} onRetry={() => void load()} />
         ) : (
-          <LoadingState label="正在读取模拟结果…" />
+          <LoadingState label="正在读取测算结果…" />
         )}
       </WorkflowPage>
     );
   }
 
   const updateFromAdjustment = (result: AdjustmentResult) => {
-    if (!pinned && (alertsFirst || table.sorted)) {
+    if (cancelled.current) return;
+    const previous = orders.find((o) => o.order_id === result.order.order_id);
+    if (!previous || (edit && previous.order_id !== edit.order_id)) return;
+    lastAdjustment.current = performance.now();
+    if (!result.order.draft_id) {
+      setDraftBase(undefined);
+      if (hasFilters && matches.includes(previous)) adjustedRow.current = previous.order_id;
+    } else if (!previous.draft_id) setDraftBase(previous.current_amount);
+    if (!pinned && (alertsFirst || table.sorted || (result.order.draft_id && hasFilters))) {
       const ids = matches.map((o) => o.order_id);
       setSortView((current) => (current === sortView ? { pinned: ids } : current));
     }
+    if (!result.order.draft_id && pinned && hasFilters && !table.sorted && !alertsFirst)
+      setSortView({});
     setWarnings((current) => ({ ...current, [result.order.order_id]: undefined }));
     setSimulation((current) =>
       current
@@ -525,7 +559,6 @@ function PlanResults({
               order.order_id === result.order.order_id ? result.order : order,
             ),
             cost_summary: result.cost_summary,
-            committed: false,
           }
         : current,
     );
@@ -539,15 +572,12 @@ function PlanResults({
     setAction({ id: order.order_id, label: '正在重算' });
     try {
       const body: AdjustmentBody = {
-        segments: segment
-          ? [...(edit?.body.segments ?? []).filter((s) => s.unit_id !== segment.unit_id), segment]
-          : [],
-        supplier_id: supplierId ?? edit?.body.supplier_id,
+        segments: segment ? [segment] : [],
+        supplier_id: supplierId,
         expected_revision: order.revision,
         draft_id: order.draft_id,
       };
       const result = await previewAdjustment(simulationId, order.order_id, body);
-      setEdit({ before: edit?.before ?? simulation, body, order: result.order });
       updateFromAdjustment(result);
     } catch (caught) {
       if (
@@ -565,7 +595,9 @@ function PlanResults({
         setWarnings((current) => ({ ...current, [order.order_id]: caught }));
       }
 
-      showToast(caught instanceof Error ? caught.message : String(caught), 'error');
+      if (!cancelled.current)
+        showToast(caught instanceof Error ? caught.message : String(caught), 'error');
+      return false;
     } finally {
       setAction(undefined);
     }
@@ -587,23 +619,12 @@ function PlanResults({
       box_id: boxId,
       box_count: count,
       unit_price: null,
-      reset_price: false,
+      reset_price: boxId !== segment.box_id,
     });
   };
 
-  const discardOrder = async (order: OrderResult) => {
-    if (edit) {
-      // Shipment selection is saved independently of the order preview.
-      setSimulation((current) =>
-        current
-          ? { ...current, orders: edit.before.orders, cost_summary: edit.before.cost_summary }
-          : current,
-      );
-      setEdit(undefined);
-      setWarnings((current) => ({ ...current, [order.order_id]: undefined }));
-      return;
-    }
-    if (!order.draft_id) return;
+  async function discardOrder(order: OrderResult) {
+    if (!order.draft_id || readOnly) return false;
     setAction({ id: order.order_id, label: '正在撤销' });
     try {
       updateFromAdjustment(
@@ -613,49 +634,55 @@ function PlanResults({
         }),
       );
       showToast('已恢复本票上次保存的方案', 'success');
+      return true;
     } catch (caught) {
-      showToast(caught instanceof Error ? caught.message : String(caught), 'error');
+      if (!cancelled.current)
+        showToast(caught instanceof Error ? caught.message : String(caught), 'error');
+      return false;
     } finally {
       setAction(undefined);
     }
-  };
+  }
 
-  const saveOrder = async (order: OrderResult) => {
+  async function saveOrder(order: OrderResult) {
+    if (!order.draft_id || readOnly) return false;
     setAction({ id: order.order_id, label: '正在保存' });
     try {
-      const result = await saveAdjustment(
-        simulationId,
-        order.order_id,
-        edit?.body ?? {
-          segments: [],
-          expected_revision: order.revision,
-          draft_id: order.draft_id,
-        },
-      );
-      setEdit(undefined);
+      const result = await saveAdjustment(simulationId, order.order_id, {
+        segments: [],
+        expected_revision: order.revision,
+        draft_id: order.draft_id,
+      });
       updateFromAdjustment(result);
-      showToast(`订单 ${order.plan_no || order.order_id} 已保存`, 'success');
+      showToast(`已保存本票调整 · ${order.plan_no || order.order_id}`, 'success');
+      return true;
     } catch (caught) {
-      showToast(caught instanceof Error ? caught.message : String(caught), 'error');
+      if (!cancelled.current)
+        showToast(caught instanceof Error ? caught.message : String(caught), 'error');
+      return false;
     } finally {
       setAction(undefined);
     }
-  };
+  }
 
   const switchSupplier = async (order: OrderResult, supplierId: string) => {
     if (!supplierId || supplierId === order.selected_supplier_id) {
       return;
     }
+    const adjusted = proposalOf(order)?.segments.some(
+      (s) =>
+        s.manual_price ||
+        s.manual_changes?.box_id !== undefined ||
+        s.manual_changes?.box_count !== undefined,
+    );
+    if (
+      adjusted &&
+      !(await ask('切换承运商将替换本票人工箱型、箱数和单价，按新承运商合同价计费。继续切换吗？'))
+    )
+      return;
     await previewOrder(order, undefined, supplierId);
   };
 
-  const locked = simulation.committed;
-  const changed =
-    store.origin !== simulation.parameters.default_origin_city ||
-    (store.suppliers.length > 0 &&
-      (store.suppliers.length !== simulation.parameters.suppliers.length ||
-        store.suppliers.some((id) => !simulation.parameters.suppliers.includes(id))));
-  const readOnly = busy || selectionConflict || simulation.expired || locked || changed;
   const invalidLimit = !validLoadLimit(packing.above);
   const hasFilters = !!(
     table.filtered ||
@@ -666,10 +693,13 @@ function PlanResults({
     packing.above
   );
   const isLoading = summaryQuery.isFetching && !confirmed;
-
-  const boxes = summary?.boxes.reduce((n, b) => n + b.count, 0) ?? 0;
+  const unavailable = !!summaryQuery.error && !confirmed;
+  const empty = !locked && !included.length;
+  const boxes = empty ? 0 : summary?.boxes.reduce((n, b) => n + b.count, 0);
   const allOpen = matches.length > 0 && matches.every((o) => expanded.has(o.order_id));
-  const current = included.length ? money(cost?.current) : money('0');
+  const current = empty ? money('0') : isLoading ? '—' : money(cost?.current);
+  const preview = !!edit && includedSet.has(edit.order_id);
+  const filename = simulation.filename || (store.sample ? '示例发运订单.xlsx' : '');
   const toggleAll = () => {
     const next = new Set(expanded);
     for (const o of matches) {
@@ -679,36 +709,69 @@ function PlanResults({
     expand(next);
     scroll?.scrollTo({ top: 0 });
   };
-  const confirm = async () => {
-    if (locked) {
-      setExporting(true);
-      return;
+  const acceptConfirmation = (batch: Shipment) => {
+    if (cancelled.current) return;
+    setConfirmed(batch);
+    review(undefined);
+    setSimulation({
+      ...simulation,
+      committed: true,
+      committed_at: batch.committed_at,
+      shipment_ids: batch.order_ids,
+      files: batch.files,
+    });
+    setExporting(true);
+  };
+  const openReview = async () => {
+    if (busy || edit || readOnly || empty) return;
+    setAction('review');
+    setReviewError('');
+    try {
+      if (range.dirty && !(await range.save())) return;
+      const updated = await summaryQuery.refetch({ throwOnError: true });
+      const batch = updated.data;
+      if (!batch || cancelled.current) return;
+      if (batch.committed_at) return acceptConfirmation(batch);
+      review(batch);
+    } catch (caught) {
+      if (!cancelled.current)
+        showToast(caught instanceof Error ? caught.message : String(caught), 'error');
+    } finally {
+      setAction(undefined);
     }
+  };
+  const confirm = async () => {
+    if (!reviewed || busy || readOnly || edit || range.dirty || !shipping.length) return;
     setAction('commit');
     try {
       setReviewError('');
-      if (
-        summary?.duplicate &&
-        !(await ask(
-          '其他批次已确认相同的方案编号、中心编号和收货中心 SAP 编号。请核实是否为独立发运或业务修订。仍要确认吗？',
-        ))
-      )
-        return;
-      const batch = await shipment(
-        simulationId,
-        shipping,
-        true,
-        simulation.selection_version,
-        !!summary?.duplicate,
-      );
-      setConfirmed(batch);
-      review(false);
-      store.setShipmentDraft(simulationId);
-      setSimulation({ ...simulation, committed: true, committed_at: batch.committed_at });
-      setExporting(true);
+      const batch = await shipment(simulationId, shipping, true, simulation.selection_version);
+      acceptConfirmation(batch);
     } catch (e) {
-      if (excludeClaimed(e)) return;
-      setReviewError(e instanceof Error ? e.message : String(e));
+      if (cancelled.current) return;
+      const reason = e instanceof Error ? e.message : String(e);
+      try {
+        const original = await getSimulation(simulationId);
+        if (cancelled.current) return;
+        if (original.committed) {
+          setSimulation(original);
+          review(undefined);
+          setExporting(true);
+          return;
+        }
+        if (
+          original.selection_version !== simulation.selection_version ||
+          (e instanceof ApiError && e.status === 409)
+        ) {
+          review(undefined);
+          setUncertain(true);
+          return;
+        }
+        setReviewError(reason);
+      } catch {
+        review(undefined);
+        setUncertain(true);
+      }
     } finally {
       setAction(undefined);
     }
@@ -728,20 +791,18 @@ function PlanResults({
   };
   const problem = locked
     ? ''
-    : edit
-      ? '请先保存或撤销订单调整'
-      : editedPositions
-        ? claimed.size
-          ? '同源批次已确认 ' + claimed.size + ' 票，已排除，请核对并保存勾选'
-          : '请先保存勾选'
-        : selectionConflict
-          ? '勾选未同步，请重新加载'
-          : simulation.expired || (changed && !locked)
-            ? '数据已更新，请返回核对页重新测算'
-            : !included.length
-              ? '请选择发运订单'
-              : summaryQuery.error
-                ? summaryQuery.error.message
+    : uncertain
+      ? '发运状态待核实，请重新连接'
+      : range.conflict
+        ? range.error
+        : range.unverified
+          ? '请先核实上次保存结果'
+          : simulation.expired
+            ? '该任务已过期'
+            : edit
+              ? '请先保存或撤销本票调整'
+              : empty
+                ? '请选择发运订单'
                 : shippingProblem;
   return (
     <WorkflowPage
@@ -756,34 +817,17 @@ function PlanResults({
             <TruckOutlined aria-hidden />
             {simulation.parameters.suppliers.length} 家承运商
           </span>
+          <span>任务 {simulation.batch_number || simulationId.slice(0, 8)}</span>
+          {filename && (
+            <details className="result-file">
+              <summary title={filename}>{filename}</summary>
+              {filename}
+            </details>
+          )}
           <span>
-            <PayCircleOutlined aria-hidden />
-            成本优先
+            原单 {orders.length + pendingCount} 票 · 纳入 {orders.length} 票 · 暂缓 {pendingCount}{' '}
+            票 · 可发运 {range.selectable.length} 票
           </span>
-          {simulation.plan_number &&
-            (plans.length > 1 ? (
-              <select
-                aria-label="切换本批方案"
-                className="batch-select"
-                value={simulationId}
-                disabled={busy}
-                onChange={(event) =>
-                  useWorkbenchStore.setState({
-                    simulationId: event.target.value,
-                    shipmentDraft: undefined,
-                  })
-                }
-              >
-                {plans.map((p) => (
-                  <option value={p.id} key={p.id}>
-                    {p.number} · 第 {p.revision} 版 · {p.suppliers.join('、')}
-                    {p.report_id ? ' · 已确认' : ''}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span>{simulation.plan_number}</span>
-            ))}
           {locked && (
             <span className="workflow-locked">
               <LockOutlined aria-hidden />
@@ -792,58 +836,128 @@ function PlanResults({
           )}
         </>
       }
-      summary={<CostStrip cost={cost} total={current} loading={isLoading} />}
+      summary={
+        <CostStrip
+          cost={cost}
+          total={current}
+          loading={isLoading}
+          selected={included.length}
+          boxes={boxes}
+          preview={preview}
+          failure={unavailable}
+          analyze={showAnalysis}
+          retry={() => void summaryQuery.refetch()}
+        />
+      }
       footer={
         <>
           <button
             className="workflow-button back-review"
-            onClick={() => (report ? navigate(paramsReturn) : navigate('/order-verification'))}
+            disabled={busy}
+            onClick={() => navigate(paramsReturn)}
           >
             <ArrowLeftOutlined aria-hidden />
-            返回
+            {backToHistory ? '返回历史记录' : '返回工作台'}
           </button>
-          {editedPositions && (
-            <button className="workflow-button" disabled={readOnly} onClick={saveSelection}>
-              保存勾选
-            </button>
-          )}
           <div className="workflow-counts">
             <span>
-              已勾选{' '}
+              {locked ? '已确认' : '已勾选'}{' '}
               <b>
-                {included.length} / {orders.length}
+                {locked && !summary && !simulation.shipment_ids ? '—' : included.length} /{' '}
+                {orders.length}
               </b>{' '}
-              票 · {summary ? boxes : '—'} 箱
+              票 · {isLoading ? '—' : (boxes ?? '—')} 箱
             </span>
-            <span className="freight-total">
-              预计总运费 <b className="num">{current}</b>
-            </span>
+            {!locked && !range.dirty && <small>{range.saved ? '已保存' : '默认范围'}</small>}
+            {!range.dirty && (
+              <span className="freight-total">
+                {preview ? '预览费用' : '执行费用'} <b className="num">{current}</b>
+              </span>
+            )}
+            {range.dirty && (
+              <button className="plain selection-delta" onClick={() => setShowDelta(true)}>
+                发运范围未保存
+                <small>
+                  {range.saved ? '上次保存' : '默认'} {range.baselineCount} 票 · 新增{' '}
+                  {range.delta.added.length} 票，移除 {range.delta.removed.length} 票
+                </small>
+              </button>
+            )}
           </div>
-          {problem && <span role="alert">{problem}</span>}
-          {selectionConflict && (
-            <button className="workflow-button" onClick={() => void load()}>
-              重新加载
+          {range.dirty && (
+            <>
+              <button
+                className="workflow-button"
+                disabled={busy || range.conflict || range.unverified}
+                onClick={range.reset}
+              >
+                撤销勾选修改
+              </button>
+              <button
+                className="workflow-button"
+                disabled={busy || (readOnly && !range.unverified)}
+                onClick={() => void range.save()}
+              >
+                {range.saving ? '正在保存' : range.unverified ? '核实发运范围' : '保存发运范围'}
+              </button>
+            </>
+          )}
+          {(problem || range.error) && <span role="alert">{range.error || problem}</span>}
+          {(range.conflict || uncertain) && (
+            <button
+              className="workflow-button"
+              onClick={async () => {
+                if (range.dirty && !(await ask('重新加载将放弃本页未保存的勾选修改。继续吗？')))
+                  return;
+                range.reset();
+                await load();
+              }}
+            >
+              {uncertain ? '重新连接' : '重新加载'}
             </button>
           )}
           <button
             className="workflow-button analysis-button"
             disabled={!summary || isLoading}
-            onClick={() => showAnalysis(true)}
+            onClick={() => showAnalysis('all')}
           >
             <BarChartOutlined aria-hidden />
             费用分析
           </button>
           <button
             className="workflow-button primary"
-            disabled={busy || !!problem || !summary || isLoading}
-            onClick={() => (locked ? setExporting(true) : review(true))}
+            disabled={busy || (!locked && (!!problem || !summary || isLoading))}
+            onClick={() => (locked ? setExporting(true) : void openReview())}
           >
             {locked ? <DownloadOutlined aria-hidden /> : <FileExcelOutlined aria-hidden />}
-            {locked ? '下载已确认报表' : '确认方案并导出报表'}
+            {locked ? '下载报表' : action === 'review' ? '正在核对' : '确认发运'}
           </button>
         </>
       }
     >
+      <Modal
+        open={showDelta}
+        title="发运范围修改"
+        footer={null}
+        onCancel={() => setShowDelta(false)}
+      >
+        <p>
+          已选 {included.length} 票，{range.saved ? '上次保存' : '默认范围'} {range.baselineCount}{' '}
+          票
+        </p>
+        {[range.delta.added, range.delta.removed].map((group, index) => (
+          <div key={index} className="selection-list">
+            <b>
+              {index ? '移除' : '新增'} {group.length} 票
+            </b>
+            {group.map((order) => (
+              <div key={order.order_id}>
+                {order.order_id} · {order.hospital_name}
+              </div>
+            ))}
+          </div>
+        ))}
+      </Modal>
       <PendingOrders
         pending={simulation.pending_orders}
         count={pendingCount}
@@ -895,6 +1009,8 @@ function PlanResults({
                     aria-label="搜索测算结果"
                     value={search}
                     onChange={(e) => {
+                      if (!search && e.target.value && scroll)
+                        beforeSearch.current = { top: scroll.scrollTop, left: scroll.scrollLeft };
                       setSearch(e.target.value);
                       resetScroll();
                     }}
@@ -944,7 +1060,8 @@ function PlanResults({
                               <option value="alerts">预警 ({alerts.size})</option>
                               <option value="modified">人工调整</option>
                               <option value="draft">待保存</option>
-                              <option value="excluded">未选发运</option>
+                              <option value="selected">仅看已勾选</option>
+                              <option value="excluded">仅看未勾选</option>
                             </select>
                             <DownOutlined aria-hidden />
                           </span>
@@ -1038,6 +1155,29 @@ function PlanResults({
                 </Dropdown>
               </div>
               <div className="result-views" role="group" aria-label="列表视图">
+                {!locked && (
+                  <Dropdown
+                    trigger={['click']}
+                    menu={{
+                      items: [
+                        {
+                          key: 'all',
+                          label: '全选全部可发运订单',
+                          onClick: () => select(range.selectable, true),
+                        },
+                        {
+                          key: 'none',
+                          label: '清空全部勾选',
+                          onClick: () => select(range.selectable, false),
+                        },
+                      ],
+                    }}
+                  >
+                    <button type="button" disabled={readOnly} className="result-command">
+                      发运范围 <DownOutlined aria-hidden />
+                    </button>
+                  </Dropdown>
+                )}
                 {pinned && (
                   <button
                     className="result-command refresh-order"
@@ -1088,61 +1228,64 @@ function PlanResults({
                 <button
                   type="button"
                   className="workflow-button"
-                  disabled={busy || !edit}
-                  onClick={() => edit && void discardOrder(edit.order)}
+                  disabled={readOnly || range.saving}
+                  onClick={() => void discardOrder(edit)}
                 >
                   <UndoOutlined aria-hidden />
-                  撤销本票修改
+                  撤销本票调整
                 </button>
                 <button
                   type="button"
                   className="workflow-button primary"
-                  disabled={readOnly || !edit}
-                  onClick={() => edit && void saveOrder(edit.order)}
+                  disabled={readOnly || range.saving}
+                  onClick={() => void saveOrder(edit)}
                 >
                   <SaveOutlined aria-hidden />
-                  保存订单
+                  保存本票调整 · {edit.plan_no || edit.order_id}
                 </button>
               </div>
             )}
           </div>
         </div>
         <Modal
-          open={analysis}
-          title={'费用分析 · 已选 ' + included.length + ' 票'}
+          open={!!analysis}
+          title={(preview ? '调整预览 · ' : '') + '费用分析 · 已选 ' + included.length + ' 票'}
           width={820}
           footer={null}
           destroyOnHidden
-          onCancel={() => showAnalysis(false)}
+          onCancel={() => showAnalysis(undefined)}
         >
           {analysis && summary && (
             <Suspense fallback={<LoadingState label="正在加载费用图表…" />}>
-              <CostAnalysis batch={summary} orders={orders} />
+              <CostAnalysis batch={summary} orders={orders} initialScope={analysis} />
             </Suspense>
           )}
         </Modal>
         <div className="portal-scroll decision-scroll" ref={setScroll}>
           <ResizableTable
             initialWidths={[94, '12%', '22%', '12%', '15%', '11%', '9%', '11%']}
+            storageKey={'alds:clinical:results.' + (account.id || 'local')}
             className="result-table"
           >
             <thead>
               <tr>
                 <ResizeHeader>
                   <div className="ship-header">
-                    <input
-                      type="checkbox"
-                      aria-label="全选当前筛选结果"
-                      disabled={readOnly || !selectable.length}
-                      checked={selectable.length > 0 && selectedMatches === selectable.length}
-                      ref={(node) => {
-                        if (node)
-                          node.indeterminate =
-                            selectedMatches > 0 && selectedMatches < selectable.length;
-                      }}
-                      onChange={(e) => select(selectable, e.target.checked)}
-                    />
-                    {table.header('ship', null, '发运')}
+                    {!locked && (
+                      <input
+                        type="checkbox"
+                        aria-label="全选当前筛选结果"
+                        disabled={readOnly || !selectable.length}
+                        checked={selectable.length > 0 && selectedMatches === selectable.length}
+                        ref={(node) => {
+                          if (node)
+                            node.indeterminate =
+                              selectedMatches > 0 && selectedMatches < selectable.length;
+                        }}
+                        onChange={(e) => select(selectable, e.target.checked)}
+                      />
+                    )}
+                    {table.header('ship', locked ? '发运' : null, '发运')}
                   </div>
                 </ResizeHeader>
                 <ResizeHeader>{table.header('plan', '方案 / 明细')}</ResizeHeader>
@@ -1171,10 +1314,11 @@ function PlanResults({
             </thead>
             <VirtualOrders scroll={scroll} orders={matches}>
               {(order) => {
-                const rowDisabled = readOnly || (!!edit && edit.order.order_id !== order.order_id);
+                const rowDisabled =
+                  readOnly || range.saving || (!!edit && edit.order_id !== order.order_id);
                 const id = order.order_id,
                   proposal = proposalOf(order),
-                  pending = !!order.draft_id || edit?.order.order_id === id,
+                  pending = !!order.draft_id,
                   open = expanded.has(id);
                 const summaryText = boxSummary(proposal?.segments);
                 const hasMixedBoxes = proposal?.segments.some((s) => s.box_parts?.length);
@@ -1199,23 +1343,24 @@ function PlanResults({
                   <>
                     <tr className={open ? 'order-row expanded' : 'order-row'}>
                       <td>
-                        <input
-                          aria-label={'发运 ' + id}
-                          type="checkbox"
-                          checked={includedSet.has(id)}
-                          disabled={readOnly || claimed.has(id) || !canShip(order)}
-                          title={
-                            claimed.has(id)
-                              ? '同源批次已确认'
-                              : canShip(order)
-                                ? undefined
-                                : '未取得完整有效的报价，暂不能发运'
-                          }
-                          onChange={(e) => select([order], e.target.checked)}
-                        />
+                        {locked ? (
+                          includedSet.has(id) ? (
+                            '已发运'
+                          ) : (
+                            '未发运'
+                          )
+                        ) : (
+                          <input
+                            aria-label={'发运 ' + id}
+                            type="checkbox"
+                            checked={includedSet.has(id)}
+                            disabled={readOnly || !canShip(order)}
+                            title={canShip(order) ? undefined : '未取得完整有效的报价，暂不能发运'}
+                            onChange={(e) => select([order], e.target.checked)}
+                          />
+                        )}
                       </td>
                       <td className="order-plan">
-                        {claimed.has(id) && <small>已在同源批次确认</small>}
                         <button
                           className="plain expand-order"
                           title={order.plan_no || id}
@@ -1245,30 +1390,34 @@ function PlanResults({
                         </small>
                       </td>
                       <td {...changeMarker(order, 'supplier_id')}>
-                        <div className="carrier-select">
-                          <select
-                            aria-label={'承运供应商 ' + id}
-                            disabled={rowDisabled}
-                            value={order.selected_supplier_id ?? ''}
-                            onChange={(e) => void switchSupplier(order, e.target.value)}
-                          >
-                            {!order.selected_supplier_id && (
-                              <option value="" disabled>
-                                待指定
-                              </option>
-                            )}
-                            {offers.map((p) => (
-                              <option
-                                key={p.supplier_id}
-                                value={p.supplier_id}
-                                disabled={!available(p)}
-                              >
-                                {p.supplier_name || p.supplier_id}
-                              </option>
-                            ))}
-                          </select>
-                          <DownOutlined aria-hidden />
-                        </div>
+                        {locked ? (
+                          proposal?.supplier_name || order.selected_supplier_id || '—'
+                        ) : (
+                          <div className="carrier-select">
+                            <select
+                              aria-label={'承运供应商 ' + id}
+                              disabled={rowDisabled}
+                              value={order.selected_supplier_id ?? ''}
+                              onChange={(e) => void switchSupplier(order, e.target.value)}
+                            >
+                              {!order.selected_supplier_id && (
+                                <option value="" disabled>
+                                  待指定
+                                </option>
+                              )}
+                              {offers.map((p) => (
+                                <option
+                                  key={p.supplier_id}
+                                  value={p.supplier_id}
+                                  disabled={!available(p)}
+                                >
+                                  {p.supplier_name || p.supplier_id}
+                                </option>
+                              ))}
+                            </select>
+                            <DownOutlined aria-hidden />
+                          </div>
+                        )}
                       </td>
                       <td>
                         <button
@@ -1297,6 +1446,18 @@ function PlanResults({
                       </td>
                       <td className="order-cost">
                         <b>{money(order.current_amount)}</b>
+                        {pending && draftBase != null && order.current_amount != null && (
+                          <small className="preview-change">
+                            预览 {Number(order.current_amount) >= Number(draftBase) ? '+' : ''}
+                            {money(
+                              (
+                                (Math.round(Number(order.current_amount) * 100) -
+                                  Math.round(Number(draftBase) * 100)) /
+                                100
+                              ).toFixed(2),
+                            )}
+                          </small>
+                        )}
                         {order.current_amount != null && (
                           <small
                             className={Number(saving) < 0 ? 'price-gap' : undefined}
@@ -1329,7 +1490,7 @@ function PlanResults({
                               </button>
                             )}
                             {pending ? (
-                              <small>已修改未保存</small>
+                              <small>调整预览</small>
                             ) : modified(order) ? (
                               <small>已保存</small>
                             ) : null}
@@ -1339,10 +1500,7 @@ function PlanResults({
                       <td className="order-tools">
                         <button
                           disabled={
-                            busy ||
-                            simulation.expired ||
-                            pending ||
-                            simulation.parameters.mode === 'scalar'
+                            busy || simulation.expired || simulation.parameters.mode === 'scalar'
                           }
                           title={
                             simulation.parameters.mode === 'scalar'
@@ -1353,51 +1511,56 @@ function PlanResults({
                         >
                           3D 预览
                         </button>
-                        {modified(order) ? (
-                          <button
-                            className="reset-order"
-                            aria-label="恢复系统推荐"
-                            title="恢复系统推荐"
-                            disabled={rowDisabled || pending}
-                            onClick={() => setResetTarget(order)}
-                          >
-                            重置
-                          </button>
-                        ) : (
-                          <Dropdown
-                            trigger={['click']}
-                            menu={{
-                              items: [
-                                {
-                                  key: 'detail',
-                                  label: open ? '收起明细' : '展开明细',
-                                  onClick: () => toggle(id),
-                                },
-                                {
-                                  key: 'reset',
-                                  label: '恢复系统推荐',
-                                  disabled: rowDisabled || pending,
-                                  onClick: () => setResetTarget(order),
-                                },
-                              ],
-                            }}
-                          >
-                            <button className="more-actions" aria-label={'更多操作 ' + id}>
-                              <MoreOutlined />
+                        {!locked &&
+                          (modified(order) ? (
+                            <button
+                              className="reset-order"
+                              aria-label="恢复系统推荐"
+                              title="恢复系统推荐"
+                              disabled={rowDisabled}
+                              onClick={() => setResetTarget(order)}
+                            >
+                              重置
                             </button>
-                          </Dropdown>
-                        )}
+                          ) : (
+                            <Dropdown
+                              trigger={['click']}
+                              menu={{
+                                items: [
+                                  {
+                                    key: 'detail',
+                                    label: open ? '收起明细' : '展开明细',
+                                    onClick: () => toggle(id),
+                                  },
+                                  {
+                                    key: 'reset',
+                                    label: '恢复系统推荐',
+                                    disabled: rowDisabled,
+                                    onClick: () => setResetTarget(order),
+                                  },
+                                ],
+                              }}
+                            >
+                              <button className="more-actions" aria-label={'更多操作 ' + id}>
+                                <MoreOutlined />
+                              </button>
+                            </Dropdown>
+                          ))}
                       </td>
                     </tr>
                     {open && (
                       <OrderDetail
                         order={offerOrder}
                         readOnly={rowDisabled}
-                        recheck={(supplier) =>
-                          edit
-                            ? showToast('请先保存或撤销本票修改', 'error')
-                            : setAdjusting({ order: offerOrder, supplier })
-                        }
+                        locked={locked}
+                        recheck={async (supplier) => {
+                          if (
+                            (modified(order) || pending) &&
+                            !(await ask('人工指定将替换本票的箱型、箱数和价格，继续复核吗？'))
+                          )
+                            return;
+                          setAdjusting({ order: offerOrder, supplier });
+                        }}
                         switchTo={(sid) => void switchSupplier(order, sid)}
                         changeBox={(segment, box) =>
                           changeBox(order, segment, box, segment.box_count)
@@ -1413,31 +1576,15 @@ function PlanResults({
                                   (s) => s.editable && !s.box_parts?.length,
                                 )) && (
                                 <button
-                                  disabled={rowDisabled || !!edit}
+                                  disabled={rowDisabled}
                                   onClick={() => setAdjusting({ order: offerOrder })}
                                 >
-                                  {!order.status.complete
+                                  {!canShip(order)
                                     ? '人工指定'
                                     : hasMixedBoxes
                                       ? '调整箱型和箱数'
                                       : '调整单价'}
                                 </button>
-                              )}
-                              {pending && !edit && (
-                                <>
-                                  <button
-                                    disabled={rowDisabled}
-                                    onClick={() => void saveOrder(order)}
-                                  >
-                                    保存订单
-                                  </button>
-                                  <button
-                                    disabled={rowDisabled}
-                                    onClick={() => void discardOrder(order)}
-                                  >
-                                    撤销本票修改
-                                  </button>
-                                </>
                               )}
                             </>
                           )
@@ -1480,23 +1627,24 @@ function PlanResults({
       >
         <p>
           订单 {resetTarget?.order_id}{' '}
-          将重新选箱和比价，覆盖本票已保存的承运商、箱型、箱数和人工价格。
+          将恢复首次测算的推荐方案，清除本票已保存和预览中的承运商、箱型、箱数和人工价格调整。
         </p>
         {simulation.parameters.mode !== 'scalar' && (
           <p>只想查看其他摆法？请保留当前方案，在「3D 预览」中选择「重新摆放」。</p>
         )}
       </Modal>
-      {reviewing && summary && !locked && (
+      {reviewed && !locked && (
         <ExportDialog
-          batch={summary}
+          batch={reviewed}
+          filename={filename}
           close={() => {
             setReviewError('');
-            review(false);
+            review(undefined);
           }}
           review={{
             error: reviewError || problem,
             excluded: orders.filter((o) => !includedSet.has(o.order_id)),
-            pending: pendingCount,
+            pending: simulation.pending_orders ?? {},
             manual: shipping.filter(modified).length,
             scalar: simulation.parameters.mode !== 'enforce_3d',
             busy: action === 'commit',
@@ -1505,8 +1653,13 @@ function PlanResults({
           }}
         />
       )}
-      {exporting && summary?.committed_at && (
-        <ExportDialog batch={summary} close={() => setExporting(false)} />
+      {exporting && locked && (
+        <ExportDialog
+          batch={summary}
+          archived={simulation}
+          filename={filename}
+          close={() => setExporting(false)}
+        />
       )}
       {view && (
         <PreviewBoundary onClose={() => setView(null)}>

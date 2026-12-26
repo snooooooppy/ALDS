@@ -222,3 +222,17 @@ it.each(['0', ''])('仅提示原本有效的商品尺寸被 %s 覆盖', (width_m
   expect(dimensionLossWarning([pv], [pv, { ...incomplete, sap_code: '20002' }])).toBe('');
   expect(dimensionLossWarning([pv], [])).toBe('');
 });
+
+it('预览阻止覆盖已停用的报价和箱型，允许改为新业务键', () => {
+  const disabled = { ...quote, _disabled: identity('quotes', quote) };
+  const parked = reviewImport('quotes', [disabled], { ...data, quotes: [] });
+  expect(parked.changes.get(quote.id)?.action).toBe('冲突');
+  expect(parked.errors.get(quote.id)?.box_id).toContain('停用');
+  const changed = reviewImport('quotes', [{ ...disabled, dest_city: '南京' }], {
+    ...data,
+    quotes: [],
+  });
+  expect(changed.changes.get(quote.id)?.action).toBe('新增');
+  const inactive = reviewImport('geo', [box], { ...data, geo: [{ ...box, enabled: '0' }] });
+  expect(inactive.changes.get(box.id)?.action).toBe('冲突');
+});

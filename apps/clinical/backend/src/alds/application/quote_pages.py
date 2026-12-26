@@ -53,6 +53,8 @@ class QuotePage(BaseModel):
     geo: list[Row] | None = None
     errors: list[str] = Field(default_factory=list)
     all_selected: bool = False
+    keep_positions: bool = False
+    page_size: int = Field(default=PAGE_SIZE, ge=1, le=100)
 
 
 def pending(row: Row, boxes: dict[tuple[str, ...], Row]) -> str:
@@ -105,6 +107,8 @@ def page(data: Tables, q: QuotePage) -> dict[str, Any]:
         row = changes.edits.get(rid, raw)
         if row is None:
             continue
+        if q.keep_positions and rid.startswith("quotes") and q.state != "errors":
+            row = raw
         reason = pending(row, boxes)
         blocked += bool(reason)
         if (
@@ -140,9 +144,9 @@ def page(data: Tables, q: QuotePage) -> dict[str, Any]:
 
         matches.sort(key=order, reverse=q.sort.direction == "descend")
         matches.sort(key=lambda item: not item[2])
-    current = min(q.page, max(0, (len(matches) - 1) // PAGE_SIZE))
-    start = current * PAGE_SIZE
-    visible = matches if q.all_selected else matches[start : start + PAGE_SIZE]
+    current = min(q.page, max(0, (len(matches) - 1) // q.page_size))
+    start = current * q.page_size
+    visible = matches if q.all_selected else matches[start : start + q.page_size]
     return dict(
         page=current,
         total=len(matches),

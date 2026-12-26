@@ -649,3 +649,38 @@ body:has(.mc dialog[open]) {
 .mc-table th:first-child:has(.tf-column) {
   padding-inline: 4px;
 }
+
+.mc-scroll .mc-table tr > :is(td, th):nth-child(-n + 5) {
+  position: sticky;
+}
+.mc-scroll .mc-table tr > th:nth-child(-n + 5) {
+  z-index: 3;
+}
+.mc-scroll .mc-table tr > td:nth-child(-n + 5) {
+  z-index: 1;
+}
+.mc-scroll .mc-table tr > th:nth-child(n + 6) {
+  z-index: 2;
+}
+.mc-scroll .mc-table tr > :nth-child(1) {
+  left: var(--mc-pin-0, auto);
+}
+.mc-scroll .mc-table tr > :nth-child(2) {
+  left: var(--mc-pin-1, auto);
+}
+.mc-scroll .mc-table tr > :nth-child(3) {
+  left: var(--mc-pin-2, auto);
+}
+.mc-scroll .mc-table tr > :nth-child(4) {
+  left: var(--mc-pin-3, auto);
+}
+.mc-scroll .mc-table tr > :nth-child(5) {
+  left: var(--mc-pin-4, auto);
+}
+.mc-pager select {
+  color: inherit;
+  padding: 3px;
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 4px;
+}

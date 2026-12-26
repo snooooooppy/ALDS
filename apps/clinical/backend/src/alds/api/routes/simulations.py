@@ -5,13 +5,12 @@ from __future__ import annotations
 import asyncio
 from io import BytesIO
 from threading import Event
-from typing import Any, Literal
+from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response, StreamingResponse
-from pydantic import BaseModel
 
 from alds.api.dependencies import get_simulation_service
 from alds.api.schemas.exports import ExportKind
@@ -147,9 +146,15 @@ def export_simulation(
     service: SimulationService = Depends(get_simulation_service),
 ) -> StreamingResponse:
     filename, content = service.export(simulation_id, kind.value)
+    return _attachment(filename, content, kind)
+
+
+def _attachment(filename: str, content: bytes, kind: ExportKind) -> StreamingResponse:
     return StreamingResponse(
         BytesIO(content),
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        media_type="application/zip"
+        if kind is ExportKind.ZIP
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"},
     )
 
@@ -164,9 +169,10 @@ def start_job(
     order_id: str,
     revision: int,
     deep: bool = False,
+    draft_id: str | None = None,
     service: SimulationService = Depends(get_simulation_service),
 ) -> dict[str, str]:
-    return {"job_id": service.start_job(simulation_id, order_id, revision, deep)}
+    return {"job_id": service.start_job(simulation_id, order_id, revision, deep, draft_id)}
 
 
 @router.get("/packing-jobs/{job_id}", response_model=PackingJobStatus)
@@ -226,28 +232,6 @@ async def job_bin(
         await asyncio.gather(watcher, return_exceptions=True)
 
 
-class PlanEntry(BaseModel):
-    id: str
-    number: str
-    revision: int
-    suppliers: list[str]
-    report_id: str | None
-
-
-@router.get("/plans")
-def list_plans(
-    request: Request, service: SimulationService = Depends(get_simulation_service)
-) -> list[PlanEntry]:
-    if not service.plans or not request.state.user:
-        raise AppError("PERSONAL_ONLY", "需要个人账号", 403)
-    return [
-        PlanEntry(**plan)
-        for plan in service.plans.history(
-            request.state.user.user_id, request.state.workspace.orders.batch
-        )
-    ]
-
-
 @router.put("/simulations/{simulation_id}/selection")
 def choose_tickets(
     simulation_id: str,
@@ -255,18 +239,6 @@ def choose_tickets(
     service: SimulationService = Depends(get_simulation_service),
 ) -> dict[str, int]:
     return {"version": service.choose(simulation_id, payload.positions, payload.version)}
-
-
-@router.post("/reports/{sid}/batches/{kind}")
-def related_batch(
-    request: Request,
-    sid: str,
-    kind: Literal["remaining", "revision"],
-    service: SimulationService = Depends(get_simulation_service),
-) -> dict[str, str]:
-    if not service.plans or not request.state.user:
-        raise AppError("PERSONAL_ONLY", "需要正式个人账号", 403)
-    return {"batch_id": service.plans.related(request.state.user.user_id, sid, kind)}
 
 
 @router.post("/simulations/{simulation_id}/shipment")
@@ -284,7 +256,7 @@ def shipment_summary(
             confirm,
             key,
             payload.selection_version,
-            payload.acknowledge_duplicate,
+            payload.draft_id,
         )
     )
 
@@ -295,10 +267,13 @@ def recalculate(
     order_id: str,
     revision: int,
     confirm_reset: bool = False,
+    draft_id: str | None = None,
     service: SimulationService = Depends(get_simulation_service),
 ) -> AdjustmentResult:
     return AdjustmentResult.model_validate(
-        service.recalculate(simulation_id, order_id, revision, confirm_reset=confirm_reset)
+        service.recalculate(
+            simulation_id, order_id, revision, confirm_reset=confirm_reset, draft_id=draft_id
+        )
     )
 
 
@@ -326,15 +301,7 @@ def download_report(
     kind: ExportKind,
     service: SimulationService = Depends(get_simulation_service),
 ) -> StreamingResponse:
-    filename = "供应商发运预约单.xlsx" if kind.value == "appointment" else "模拟与比价结果.xlsx"
-    if request.state.workspace is not request.state.workspaces.original:
-        filename = "示例-" + filename
-    return StreamingResponse(
-        BytesIO(
-            service.plans.download(request.state.user.user_id, simulation_id, kind.value)
-            if service.plans
-            else service.archive.download(simulation_id, kind.value)
-        ),
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"},
+    filename, content = service.download(
+        simulation_id, kind.value, request.state.user.user_id if service.plans else None
     )
+    return _attachment(filename, content, kind)

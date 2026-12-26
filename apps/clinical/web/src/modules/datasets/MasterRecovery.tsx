@@ -108,7 +108,7 @@ function RecoveryDialog({
       if (step === 'preview') setPreview(result);
       else {
         select();
-        showToast('已发布新版本，请重新执行测算', 'success');
+        showToast('主数据已保存，将用于后续测算', 'success');
         try {
           saved(await snapshot());
         } catch {

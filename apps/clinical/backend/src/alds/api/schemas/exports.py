@@ -10,6 +10,8 @@ from alds.api.schemas.common import ApiModel
 class ExportKind(StrEnum):
     SIMULATION = "simulation"
     APPOINTMENT = "appointment"
+    REMAINING = "remaining"
+    ZIP = "zip"
 
 
 class ExportRequest(ApiModel):

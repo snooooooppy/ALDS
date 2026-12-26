@@ -5,6 +5,9 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 
 type WorkbenchState = {
   sample?: boolean;
+  original?: Pick<WorkbenchState, 'origin' | 'suppliers' | 'simulationId' | 'shipmentDraft'>;
+  enterDemo: () => void;
+  exitDemo: () => void;
   setDispatch: (origin: string, suppliers: string[]) => void;
   simulationId: string | null;
   // Source positions are immutable within a simulation. Do not store order details.
@@ -33,6 +36,23 @@ export const useWorkbenchStore = create<WorkbenchState>()(
   persist(
     (set) => ({
       setDispatch: (origin, suppliers) => set({ origin, suppliers }),
+      enterDemo: () =>
+        set((s) => ({
+          original: s.sample
+            ? s.original
+            : {
+                origin: s.origin,
+                suppliers: s.suppliers,
+                simulationId: s.simulationId,
+                shipmentDraft: s.shipmentDraft,
+              },
+          sample: true,
+          simulationId: null,
+          shipmentDraft: undefined,
+          origin: '苏州',
+          suppliers: [],
+        })),
+      exitDemo: () => set((s) => ({ ...s.original, sample: false, original: undefined })),
       simulationId: null,
       suppliers: [],
       origin: '苏州',

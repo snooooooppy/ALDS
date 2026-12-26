@@ -23,9 +23,14 @@ test('核对与测算页的表格在桌面端对齐，窄屏底栏也不遮挡�
   const mobile = { width: 390, height: 844 };
   await page.setViewportSize(desktop);
   await page.goto('/data-preparation');
+  await expect(page.locator('.dispatch-step')).toHaveCount(0);
   await page.getByRole('button', { name: '载入示例' }).click();
   await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
-  await expect(page.getByText('订单字段与主数据校验通过')).toBeVisible();
+  await expect(page.getByText('50 票可测算')).toBeVisible();
+  await expect(page.locator('.dispatch-step')).toHaveCount(3);
+  await expect(page.locator('.dispatch-step:is(a,button)')).toHaveCount(0);
+  await page.locator('.dispatch-step').last().click();
+  await expect(page).toHaveURL(/order-verification/);
   const review = await checkLayout(page);
   await page.setViewportSize(mobile);
   await checkLayout(page);

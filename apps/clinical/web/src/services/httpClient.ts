@@ -21,6 +21,17 @@ let sessionToken: string | null = null;
 
 export const account = { id: '', name: '', maintain: true };
 export const selection = { batch: '', master: '', revision: 0, workspace: '' };
+const demoKey = () => 'alds:clinical:demo.' + account.id;
+const editorKey = 'alds:clinical:editor';
+// sessionStorage can be cloned into a new tab. Only reuse a lease within this browsing context.
+const tabId = sessionStorage.getItem(editorKey);
+const editor =
+  tabId && window.name === 'alds-clinical-' + tabId
+    ? tabId
+    : crypto.getRandomValues(new Uint32Array(4)).join('-');
+if (!window.name || window.name.startsWith('alds-clinical-'))
+  window.name = 'alds-clinical-' + editor;
+sessionStorage.setItem(editorKey, editor);
 const batchKey = () => 'alds:clinical:batch.' + account.id;
 
 // Only report reads, their shipment summary and the viewer use the archived
@@ -34,11 +45,16 @@ export function bindReportBatch(id: string, batch: string) {
   };
 }
 
-export function selectBatch(id: string, result?: string) {
+export function selectBatch(id: string, result?: string, newlyCreated = false) {
+  if (newlyCreated) sessionStorage.setItem(batchKey() + '.new', id);
   sessionStorage.setItem(batchKey(), id);
   if (result) sessionStorage.setItem(batchKey() + '.result', result);
   window.location.assign(
-    import.meta.env.BASE_URL + (result ? 'simulation-results' : 'order-verification'),
+    import.meta.env.BASE_URL +
+      (result ? 'simulation-results' : 'order-verification') +
+      '?task=' +
+      encodeURIComponent(id) +
+      (result ? '&result=' + encodeURIComponent(result) : ''),
   );
 }
 
@@ -48,7 +64,22 @@ const channel =
     : null;
 if (channel) channel.onmessage = () => window.location.reload();
 
+const lastOwner = 'alds:clinical:last-owner';
+function rememberPage(id: string | null) {
+  if (!id) return;
+  sessionStorage.setItem(
+    'alds:resume',
+    JSON.stringify({
+      id,
+      url: window.location.pathname + window.location.search + window.location.hash,
+    }),
+  );
+}
+
 export function sessionChanged() {
+  sessionStorage.removeItem(lastOwner);
+  sessionStorage.removeItem('alds:resume');
+  sessionStorage.removeItem(demoKey());
   channel?.postMessage('changed');
   window.location.reload();
 }
@@ -58,13 +89,21 @@ export async function openSession() {
     cache: 'no-store',
     signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
   });
-  if (response.status === 401) return false;
+  if (response.status === 401) {
+    rememberPage(sessionStorage.getItem(lastOwner));
+    return false;
+  }
   if (!response.ok) throw new Error('会话初始化失败');
   const data = await response.json();
   if (typeof data.token !== 'string' || !data.token) throw new Error('会话令牌无效');
   sessionToken = data.token;
   account.id = response.headers.get('X-ALDS-User-ID') || '';
-  if (account.id) selection.batch = sessionStorage.getItem(batchKey()) || '';
+  if (account.id) {
+    sessionStorage.setItem(lastOwner, account.id);
+    const task = new URLSearchParams(window.location.search).get('task');
+    if (task && /^[a-f0-9]{32}$/.test(task)) sessionStorage.setItem(batchKey(), task);
+    selection.batch = sessionStorage.getItem(batchKey()) || '';
+  }
   account.name = decodeURIComponent(response.headers.get('X-ALDS-Username') || '');
   account.maintain = response.headers.get('X-ALDS-Maintain') !== '0';
   return true;
@@ -143,6 +182,9 @@ async function execute<T>(
         : null
       : await fetchSessionToken(controller.signal);
     const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+    const entering = account.id && path === API_PREFIX + '/orders/sample' && method === 'POST';
+    const demo =
+      account.id && !archived ? sessionStorage.getItem(demoKey()) || (entering ? editor : '') : '';
     const response = await fetch(path, {
       method,
       headers: {
@@ -155,6 +197,8 @@ async function execute<T>(
         !path.includes('/session/')
           ? { 'X-ALDS-Workspace': selection.workspace }
           : {}),
+        ...(demo ? { 'X-ALDS-Sample': demo } : {}),
+        ...(account.id ? { 'X-ALDS-Editor': editor } : {}),
         ...(account.id && batch ? { 'X-ALDS-Batch': batch } : {}),
         ...(account.id && !archived && selection.master
           ? { 'X-ALDS-Master': selection.master, 'X-ALDS-Revision': String(selection.revision) }
@@ -180,8 +224,16 @@ async function execute<T>(
         sessionStorage.removeItem(batchKey());
         window.location.replace(import.meta.env.BASE_URL);
       }
-      if (account.id && response.status === 401) window.location.replace('/');
-      else if (account.id && payload?.code === 'SESSION_CHANGED') window.location.reload();
+      if (payload?.code === 'SAMPLE_ENDED') {
+        sessionStorage.removeItem(demoKey());
+        window.location.replace(import.meta.env.BASE_URL);
+      }
+      if (account.id && payload?.code === 'EDITOR_CHANGED')
+        window.dispatchEvent(new Event('alds:lost-editor'));
+      if (account.id && response.status === 401) {
+        rememberPage(account.id);
+        window.location.replace('/');
+      } else if (account.id && payload?.code === 'SESSION_CHANGED') window.location.reload();
       if (
         !account.id &&
         payload &&
@@ -209,6 +261,9 @@ async function execute<T>(
       });
     }
 
+    if (entering) sessionStorage.setItem(demoKey(), demo);
+    if (demo && path === API_PREFIX + '/orders/sample' && method === 'DELETE')
+      sessionStorage.removeItem(demoKey());
     if (response.status === 204) {
       return undefined as T;
     }

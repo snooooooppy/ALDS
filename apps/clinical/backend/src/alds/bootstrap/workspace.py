@@ -35,7 +35,8 @@ class Workspace:
         self.orders = OrderSession(store.expire_all)
 
         def master_changed() -> None:
-            store.expire_all()
+            if not repository.journal:
+                store.expire_all()
             if self.orders.temporary_sizes() and (products := repository.latest("pv")):
                 self.orders.retire_completed_sizes(products.rows)
 
@@ -51,7 +52,9 @@ class Workspace:
         if engine is not None:
             load_sample_datasets(repository, catalog)
             self.orders.replace(sample_orders())
-        self.simulations = SimulationService(store, repository, self.orders)
+        self.simulations = SimulationService(
+            store, repository, self.orders, sample=engine is not None
+        )
 
     def close(self) -> None:
         self.simulations.worker.close()
@@ -114,9 +117,12 @@ class PersonalWorkspaces:
         self._lock = RLock()
 
     @contextmanager
-    def lease(self, user_id: int, batch: str = "") -> Iterator[Workspaces]:
-        key = (user_id, batch)
+    def lease(self, user_id: int, batch: str = "", demo: str = "") -> Iterator[Workspaces]:
+        key = (user_id, batch + ("@" + demo if demo else ""))
         with self._lock:
+            if key in self._users and batch:
+                assert self._repository.journal
+                self._repository.journal.require_batch(user_id, batch)
             if key not in self._users:
                 while len(self._users) >= self._limit:
                     idle = [

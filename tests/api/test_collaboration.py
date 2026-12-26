@@ -34,8 +34,8 @@ def test_batches_restart_and_drafts(tmp_path: Path) -> None:
             API + "/orders/import?check_duplicate=true",
             files={"file": ("renamed.csv", content, "text/csv")},
         )
-        assert duplicate.status_code == 409
-        assert duplicate.json()["details"][0]["value"] == first
+        assert duplicate.status_code == 200
+        assert duplicate.json()["batch_id"] != first
         assert bob.get(API + "/batches").json() == []
         assert bob.get(API + "/orders", headers={"X-ALDS-Batch": first}).status_code == 404
         assert bob.get(f"{API}/batches/{first}/revisions/1").status_code == 404
@@ -56,7 +56,7 @@ def test_batches_restart_and_drafts(tmp_path: Path) -> None:
         assert alice.get(API + "/drafts/orders").json()[0]["payload"] == draft["payload"]
         upload(alice, "P102")
         assert alice.get(API + "/drafts/orders").json() == []
-        assert len(alice.get(API + "/batches").json()) == 2
+        assert len(alice.get(API + "/batches").json()) == 3
         assert alice.get(API + "/orders").json()["rows"][0]["plan_id"] == "P102"
         assert alice.get(API + "/orders", headers={"X-ALDS-Batch": first}).json()["revision"] == 2
     with TestClient(create_app(cfg), base_url=BASE) as restored:

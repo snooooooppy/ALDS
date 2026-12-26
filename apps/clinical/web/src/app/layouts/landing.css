@@ -78,25 +78,24 @@
 .dispatch-bar nav {
   gap: 22px;
 }
-.dispatch-bar nav a,
+.dispatch-bar nav .dispatch-step,
 .dispatch-panel a {
   text-decoration: none;
 }
-.dispatch-bar nav a {
+.dispatch-bar nav .dispatch-step {
   position: relative;
   color: #465670;
   padding: 5px 12px;
   border-radius: 6px;
   font-weight: 500;
 }
-.dispatch-bar nav a + a:before {
+.dispatch-bar nav .dispatch-step + .dispatch-step:before {
   content: '›';
   position: absolute;
   left: -14px;
   color: #a1b2c9;
 }
-.dispatch-bar nav a[aria-current],
-.dispatch-bar nav a:hover {
+.dispatch-bar nav .dispatch-step[aria-current] {
   color: #006aa2;
   background: #eff9ff;
   font-weight: 600;
@@ -140,13 +139,13 @@
   .dispatch-brand small {
     font-size: 11px;
   }
-  .dispatch-bar nav a {
+  .dispatch-bar nav .dispatch-step {
     padding-inline: 5px;
   }
   .dispatch-bar nav {
     gap: 18px;
   }
-  .dispatch-bar nav a + a:before {
+  .dispatch-bar nav .dispatch-step + .dispatch-step:before {
     left: -11px;
   }
 }
@@ -213,10 +212,10 @@
     justify-content: space-between;
     font-size: 12px;
   }
-  .dispatch-bar nav a {
+  .dispatch-bar nav .dispatch-step {
     padding: 6px 3px;
   }
-  .dispatch-bar nav a + a:before {
+  .dispatch-bar nav .dispatch-step + .dispatch-step:before {
     display: none;
   }
   .dispatch-main {
@@ -579,7 +578,7 @@
   }
 }
 @media (max-width: 380px) {
-  .dispatch-bar nav a span {
+  .dispatch-bar nav .dispatch-step span {
     display: none;
   }
 }
@@ -618,4 +617,31 @@
     padding: 14px;
     margin: 0 auto;
   }
+}
+.dispatch-step.done {
+  color: var(--brand);
+}
+.task-view {
+  display: contents;
+}
+.editor-locked,
+.task-finished {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 16px;
+  color: #804500;
+  background: #fff8e7;
+  border: 1px solid #efd092;
+  border-radius: 8px;
+}
+.task-finished {
+  position: fixed;
+  bottom: 72px;
+  right: 24px;
+  z-index: 80;
+  color: var(--ink);
+  background: white;
+  border-color: var(--line);
+  box-shadow: 0 3px 18px #15385919;
 }

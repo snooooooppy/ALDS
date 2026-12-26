@@ -14,7 +14,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.comments import Comment
 from openpyxl.utils import get_column_letter
 
 from alds.adapters.spreadsheets.orders import ORDER_CN_TO_EN
@@ -340,7 +341,7 @@ def build_result_workbook(
 
 
 def _exceptions(result: dict[str, Any], shipped: set[str], capacity_label: str) -> list[list[Any]]:
-    comparisons = result.get("comparisons") or []
+    comparisons = result.get("all_comparisons", result.get("comparisons")) or []
     common = [
         "订单号",
         "供应商",
@@ -595,6 +596,50 @@ def build_appointment_workbook(orders: Iterable[dict[str, Any]]) -> bytes:
     for sheet in book:
         sheet.freeze_panes = "A2"
         sheet.auto_filter.ref = sheet.dimensions
+    stream = io.BytesIO()
+    book.save(stream)
+    return stream.getvalue()
+
+
+def build_remaining_workbook(rows: Iterable[dict[str, str]]) -> bytes:
+    """Re-importable 35-column source, without costs, overrides or diagnostic columns."""
+    workbook = Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.title = "剩余订单"
+    sheet.append(list(SCH.ORDER_COLUMNS))
+    for index, source in enumerate(rows, 2):
+        # Explicit text cells preserve leading zeroes and literal '=' prefixes. Do not
+        # add an apostrophe to business identifiers on each export/re-import cycle.
+        for col, label in enumerate(SCH.ORDER_COLUMNS, 1):
+            # A non-formula prefix uses the shared XML sanitiser without quoting identifiers.
+            text = safe_cell(" " + str(source.get(ORDER_CN_TO_EN[label], "")))[1:]
+            cell = sheet.cell(index, col, text)
+            cell.data_type = "s"
+            cell.number_format = "@"
+    for col in range(1, len(SCH.ORDER_COLUMNS) + 1):
+        sheet.column_dimensions[get_column_letter(col)].width = 22
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
+    stream = io.BytesIO()
+    workbook.save(stream)
+    return stream.getvalue()
+
+
+def mark_sample(content: bytes) -> bytes:
+    """Make the sample visible in Excel and on print, retaining literal template headers."""
+    book = load_workbook(io.BytesIO(content))
+    for sheet in book:
+        assert sheet.oddHeader is not None
+        sheet.oddHeader.center.text = "示例数据 · 仅供演练"
+        for row in sheet.iter_rows():
+            for entry in row:
+                if entry.data_type == "inlineStr" and entry.value is None:
+                    entry.value = ""
+        cell = sheet["A1"]
+        cell.number_format = '0;-0;0;"示例数据 · "@'
+        cell.comment = Comment("示例数据 · 仅供演练，不能用于正式发运", "ALDS")
+        sheet.column_dimensions["A"].width = max(sheet.column_dimensions["A"].width, 30)
     stream = io.BytesIO()
     book.save(stream)
     return stream.getvalue()

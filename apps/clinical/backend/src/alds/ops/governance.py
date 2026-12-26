@@ -11,7 +11,7 @@ from time import time
 
 from sqlalchemy import text
 
-from alds.adapters.persistence.calculations import STALE, Calculations
+from alds.adapters.persistence.calculations import Calculations
 from alds.adapters.persistence.collaboration import Row
 from alds.ops.backup import backup_database
 from alds.shared.errors import AppError
@@ -107,45 +107,21 @@ class Governance(Calculations):
     def change_plan(
         self, owner: int, sid: str, action: str, *, discard_stale_drafts: bool = False
     ) -> None:
-        with self.connect(True) as db:
-            record = db.execute(
-                f"""SELECT j.status,{STALE} FROM calculation_job j
-                JOIN order_batch b ON b.id=j.batch
-                WHERE j.id=? AND j.owner=?""",
-                (sid, owner),
-            ).fetchone()
-            if not record:
-                raise AppError("JOB_NOT_FOUND", "测算任务不存在", 404)
+        # Legacy links use the same task transition, never remove only the lock.
+        from alds.adapters.persistence.tasks import change
+
+        job = self.get(owner, sid)
+        if job["status"] not in ("succeeded", "ended"):
+            raise AppError("PLAN_STATE", "请通过任务记录进行操作", 409)
+        with self.connect() as db:
             if db.execute("SELECT 1 FROM shipment_report WHERE sid=?", (sid,)).fetchone():
-                raise AppError("REFERENCED", "需保留已确认方案", 409)
-            state = record[0]
-            if action == "purge" and state in ("ended", "failed", "cancelled", "timeout"):
-                _remove(db, sid)
-            elif action == "end" and state == "succeeded":
-                if db.execute(
-                    "SELECT 1 FROM ticket_change WHERE sid=? AND draft IS NOT NULL", (sid,)
-                ).fetchone():
-                    if not (record[1] and discard_stale_drafts):
-                        raise AppError(
-                            "UNSAVED_ORDER", "请先保存或撤销调整草稿，过期方案请刷新后确认放弃", 409
-                        )
-                    # Stale inputs forbid all ticket edits. Restore the saved snapshot
-                    # atomically with ending, leaving saved timestamps and revisions intact.
-                    db.execute(
-                        """UPDATE ticket_change SET draft=NULL,
-                        payload=json_object('work',json_extract(payload,'$.prior'),'prior',NULL)
-                        WHERE sid=? AND draft IS NOT NULL""",
-                        (sid,),
-                    )
-                db.execute("UPDATE shipment_plan SET ended=unixepoch() WHERE sid=?", (sid,))
-                db.execute("UPDATE calculation_job SET status='ended' WHERE id=?", (sid,))
-            elif action == "reopen" and state == "ended":
-                db.execute(
-                    "UPDATE shipment_plan SET ended=NULL,touched=unixepoch() WHERE sid=?", (sid,)
-                )
-                db.execute("UPDATE calculation_job SET status='succeeded' WHERE id=?", (sid,))
-            else:
-                raise AppError("PLAN_STATE", "方案状态已变化，请刷新", 409)
+                raise AppError("REFERENCED", "已确认任务不可清除", 409)
+        change(
+            self,
+            owner,
+            job["batch"],
+            {"end": "abandon", "reopen": "restore", "purge": "purge"}[action],
+        )
 
     def cleanup(self, day: str, replicated: bool, at: int) -> Row:
         with self.connect(True) as db:
@@ -165,19 +141,25 @@ class Governance(Calculations):
                     "UPDATE calculation_job SET status='expired',result=NULL WHERE id=?", (sid,)
                 )
                 db.execute("UPDATE shipment_report SET expired=? WHERE sid=?", (at, sid))
+            from alds.adapters.persistence.tasks import purge
+
+            abandoned = db.execute(
+                """SELECT id FROM order_batch b WHERE status='abandoned'
+               AND abandoned<=? AND NOT EXISTS(SELECT 1 FROM related_batch
+                 WHERE batch=b.id OR root=b.id)""",
+                (at - setting("ENDED_DAYS", 15) * DAY,),
+            ).fetchall()
+            for (batch,) in abandoned:
+                purge(db, batch)
             removable = db.execute(
                 """SELECT j.id FROM calculation_job j
-                LEFT JOIN shipment_plan p ON p.sid=j.id
-                LEFT JOIN shipment_report r ON r.sid=j.id
-                WHERE r.sid IS NULL AND
-                ((j.status IN ('failed','cancelled','timeout') AND j.finished<=?)
-                OR (j.status='ended' AND p.ended<=? AND NOT EXISTS
-                (SELECT 1 FROM ticket_change t WHERE t.sid=j.id AND t.draft IS NOT NULL)))""",
-                (at - setting("FAILED_DAYS", 7) * DAY, at - setting("ENDED_DAYS", 15) * DAY),
+                WHERE j.status IN ('failed','cancelled','timeout') AND j.finished<=?
+                AND NOT EXISTS(SELECT 1 FROM shipment_report r WHERE r.sid=j.id)""",
+                (at - setting("FAILED_DAYS", 7) * DAY,),
             ).fetchall()
             for (sid,) in removable:
                 _remove(db, sid)
-            counts = dict(expired=len(expired), removed=len(removable))
+            counts = dict(expired=len(expired), removed=len(removable) + len(abandoned))
             db.execute(
                 "INSERT INTO maintenance_run VALUES(?,?,?,?)",
                 (day, at, replicated, json.dumps(counts)),

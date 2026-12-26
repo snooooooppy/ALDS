@@ -1,3 +1,5 @@
+import { useMasterCells } from './useMasterCells';
+import { account } from '@/services/httpClient';
 import { ask } from '@/shared/components/decision';
 import type { RemoteGrid } from './useQuotePage';
 import { ColumnResize, useColumnSizing } from '@alds/workbench/column-sizing';
@@ -54,6 +56,10 @@ export function Icon({ name }: { name: keyof typeof paths }) {
 type Props = {
   tab: Tab;
   scope?: string;
+  original?: Map<string, Row>;
+  pageSize?: number;
+  resizePage?: (size: number) => void;
+  paste?: (rows: Row[], patches: Row[]) => void;
   remote?: RemoteGrid;
   loading?: boolean;
   rows: Row[];
@@ -143,7 +149,7 @@ function BulkActions({
         批量修改
       </button>
       <button className="plain mc-danger" onClick={() => remove(rows)}>
-        批量删除
+        {account.id && rows.some((r) => r.id.startsWith(tab)) ? '批量停用' : '批量删除'}
       </button>
       <button className="plain" onClick={clear}>
         取消选择
@@ -158,6 +164,10 @@ export function CenterGrid({
   remote,
   loading,
   rows: source,
+  original,
+  pageSize = 20,
+  resizePage,
+  paste,
   data,
   errors,
   blocked,
@@ -167,13 +177,23 @@ export function CenterGrid({
   bulkEdit,
   preview,
 }: Props) {
-  const { widths: manual, total: tableWidth, resize: resizeColumns } = useColumnSizing(tab);
+  const {
+    widths: manual,
+    total: tableWidth,
+    resize: resizeColumns,
+  } = useColumnSizing(
+    (preview ? 'import.' : '') + tab,
+    'alds:clinical:master.' + (account.id || 'local'),
+  );
   const sized = (cols: TableColumnsType<Row>) =>
     manual ? cols.map((c, i) => ({ ...c, width: manual[i] })) : cols;
   const [page, setPage] = useState(0);
   const [selection, select] = useState(new Set<string>());
+  // Re-evaluate the visible order on an explicit sort/filter, never on cell blur.
+  const [positions, setPositions] = useState(original);
   const [previousScope, setPreviousScope] = useState(scope);
   function resetPage(reason?: 'sort' | 'filter' | 'reset') {
+    setPositions(new Map(source.map((r) => [r.id, r])));
     setPage(0);
     if (reason !== 'sort') select(new Set());
   }
@@ -199,7 +219,10 @@ export function CenterGrid({
   }
   const readers: Record<string, ColumnReader<Row>> = {};
   for (const key of [...Object.keys(labels), 'index', 'status', 'action']) {
-    readers[key] = (r) => (editing?.id === r.id ? editing.values[key] : cellValue(r, key));
+    readers[key] = (r) =>
+      !original && editing?.id === r.id
+        ? editing.values[key]
+        : cellValue(positions?.get(r.id) ?? r, key);
   }
   const meta = remote?.result;
   const table = useHeaderFilters(
@@ -228,13 +251,16 @@ export function CenterGrid({
     if (remote) remote.select([]);
     else select(new Set());
   }
-  const pageSize = 20;
+
   const total = Math.max(1, Math.ceil(rowCount / pageSize)),
     current = meta?.page ?? Math.min(page, total - 1);
+  const visible = remote ? rows : rows.slice(current * pageSize, (current + 1) * pageSize);
+  const controls = useMasterCells(tab, visible, paste, scope);
   function field(r: Row, k: string, index: number) {
     const v = r[k] ?? '',
       set = (value: string) => change(r, k, value);
     const props = {
+      'data-key': k,
       'aria-label': labels[k] + ' 第' + index + '行',
       'aria-invalid': !!errors.get(r.id)?.[k],
     };
@@ -262,6 +288,7 @@ export function CenterGrid({
         (k === 'box_id' ? data.geo : [])
           .filter(
             (b) =>
+              b.enabled !== '0' &&
               b.box_id?.trim() &&
               b.temperature === r.temperature &&
               b.supplier_id?.trim() === r.supplier_id,
@@ -409,7 +436,14 @@ export function CenterGrid({
           remove={remove}
         />
       )}
-      <div className="mc-scroll" key={current} tabIndex={0} role="region" aria-label="主数据表格">
+      <div
+        {...controls}
+        className="mc-scroll"
+        key={current}
+        tabIndex={0}
+        role="region"
+        aria-label="主数据表格"
+      >
         <ColumnResize.Provider value={resizeColumns}>
           <Table<Row>
             components={{ header: { cell: ResizeHeader } }}
@@ -433,7 +467,7 @@ export function CenterGrid({
             loading={loading}
             pagination={false}
             rowClassName={(r) => (dirty?.has(r.id) ? 'changed' : '')}
-            dataSource={remote ? rows : rows.slice(current * pageSize, (current + 1) * pageSize)}
+            dataSource={visible}
             locale={{
               emptyText:
                 remote || data[tab].length || preview
@@ -454,12 +488,26 @@ export function CenterGrid({
                 width: 60,
                 render: (_, r) => (
                   <button
-                    title={preview ? '从导入中移除' : '删除'}
-                    aria-label={'删除第' + serial(r) + '行'}
+                    title={
+                      preview
+                        ? '从导入中移除'
+                        : account.id && r.id.startsWith(tab)
+                          ? '停用'
+                          : '删除'
+                    }
+                    aria-label={
+                      (account.id && !preview && r.id.startsWith(tab) ? '停用第' : '删除第') +
+                      serial(r) +
+                      '行'
+                    }
                     className="mc-delete"
                     onClick={() => remove([r])}
                   >
-                    <Icon name="trash" />
+                    {account.id && !preview && r.id.startsWith(tab) ? (
+                      '停用'
+                    ) : (
+                      <Icon name="trash" />
+                    )}
                   </button>
                 ),
               },
@@ -477,6 +525,33 @@ export function CenterGrid({
             </button>
           )}
         </span>
+        {resizePage && (
+          <select
+            aria-label="每页条数"
+            value={pageSize}
+            onChange={(e) => {
+              setPage(0);
+              resizePage(Number(e.target.value));
+            }}
+          >
+            {[20, 50, 100].map((size) => (
+              <option key={size} value={size}>
+                每页 {size} 条
+              </option>
+            ))}
+          </select>
+        )}
+        {(manual || pageSize !== 20) && (
+          <button
+            className="plain"
+            onClick={() => {
+              resizeColumns();
+              resizePage?.(20);
+            }}
+          >
+            恢复默认布局
+          </button>
+        )}
         <Pagination
           size="small"
           current={current + 1}

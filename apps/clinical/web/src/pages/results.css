@@ -1036,3 +1036,159 @@
     padding-inline: 5px;
   }
 }
+
+.result-file {
+  max-width: min(220px, 100%);
+  overflow-wrap: anywhere;
+}
+.result-file summary {
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.result-file[open] summary {
+  font-size: 0;
+}
+.result-file[open] summary::after {
+  content: '收起文件名';
+  font-size: 12px;
+}
+.cost-strip small,
+.selection-delta small,
+.quote-comparison td small {
+  display: block;
+  line-height: 1.6;
+  font-size: 12px;
+  color: #52647e;
+}
+.selection-delta {
+  text-align: left;
+}
+.cost-strip .plain,
+.contract-price button {
+  color: #0067a2;
+  font-size: 12px;
+  padding: 0;
+}
+.cost-strip .plain:hover,
+.contract-price button:hover {
+  text-decoration: underline;
+}
+.cost-strip em,
+.result-table .preview-change {
+  color: #85480a;
+  font-style: normal;
+  font-size: 12px;
+}
+.cost-strip em {
+  padding-left: 6px;
+}
+.selection-list,
+.quote-comparison {
+  max-height: 40vh;
+  margin-top: 12px;
+  overflow: auto;
+  font-variant-numeric: tabular-nums;
+}
+.quote-comparison table {
+  border-spacing: 0;
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+}
+.quote-comparison th {
+  position: sticky;
+  top: 0;
+  color: #304d69;
+  background: #f4f8fc;
+  white-space: nowrap;
+}
+.quote-comparison :is(th, td),
+.selection-list div {
+  padding: 8px 10px;
+  border-bottom: 1px solid #e4eaf2;
+  overflow-wrap: anywhere;
+}
+.cost-explanation ~ .ant-segmented {
+  margin-top: 8px;
+}
+.export-dialog p {
+  overflow-wrap: anywhere;
+}
+.export-dialog .review-actions {
+  position: sticky;
+  bottom: -2px;
+  padding-block: 10px;
+  background: white;
+}
+.export-dialog .review-actions > span {
+  margin-right: auto;
+  color: #85480a;
+  font-size: 12px;
+}
+.export-dialog .download-pair article:nth-child(3) {
+  grid-column: 1 / -1;
+}
+.contract-price {
+  margin-top: 4px;
+  color: #52647e;
+  font-size: 12px;
+  white-space: normal;
+}
+.contract-price button {
+  margin-left: 6px;
+}
+.box-detail .drug-name .drug-trigger {
+  color: #1e293b;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.drug-full-name {
+  max-width: min(410px, 70vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.decision .portal-footer > div {
+  flex-wrap: wrap;
+}
+@media (min-width: 740px) {
+  .result-table > thead th:nth-child(2),
+  .order-row > td:nth-child(2) {
+    position: sticky;
+    left: var(--ship-width, 94px);
+    z-index: 1;
+  }
+  .result-table > thead th:nth-child(2) {
+    z-index: 4;
+  }
+}
+@media (min-width: 1100px) {
+  .result-table > thead th:nth-child(3),
+  .order-row > td:nth-child(3) {
+    position: sticky;
+    left: var(--receiver-start, 228px);
+    z-index: 1;
+  }
+  .result-table > thead th:nth-child(3) {
+    z-index: 4;
+  }
+}
+@media (max-width: 740px) {
+  .decision .workflow-header {
+    gap: 4px;
+  }
+  .decision .workflow-meta {
+    margin-top: 4px;
+  }
+  .decision .cost-strip small,
+  .decision .cost-strip .plain {
+    font-size: 11px;
+  }
+  .packing-filters .ticket-actions {
+    flex-wrap: wrap;
+  }
+}

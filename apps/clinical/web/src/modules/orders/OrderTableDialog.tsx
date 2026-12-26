@@ -45,7 +45,7 @@ export function OrderTableDialog({
       current.map((row, index) => (index === rowIndex ? { ...row, [key]: value } : row)),
     );
   };
-  const submit = () => onSave(draft.map((row) => ({ ...row, qty: Number(row.qty) })));
+  const submit = () => onSave(draft);
 
   return (
     <Modal

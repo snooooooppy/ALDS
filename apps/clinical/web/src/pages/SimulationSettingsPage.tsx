@@ -1,40 +1,33 @@
-import { ask } from '@/shared/components/decision';
-import { CalculationProgress } from '@/modules/orders/CalculationProgress';
-import { enqueueCalculation, jobsKey, waitForCalculation } from '@/services/calculations';
-
-import { account, selection } from '@/services/httpClient';
-import { adoptLegacyKey, storageKey } from '@alds/workbench/storage';
+import { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
+import { Navigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRightOutlined,
   ControlOutlined,
   DeleteOutlined,
   EnvironmentOutlined,
-  ExclamationCircleOutlined,
   FileExcelOutlined,
   FileTextOutlined,
-  ProfileOutlined,
+  LockOutlined,
   SaveOutlined,
-  SlidersOutlined,
   TruckOutlined,
 } from '@ant-design/icons';
+import { adoptLegacyKey, storageKey } from '@alds/workbench/storage';
 import { WorkflowPage } from './WorkflowPage';
+import { CalculationProgress } from '@/modules/orders/CalculationProgress';
+import { calculationFailure, isRecoverable, useCalculation } from '@/modules/orders/useCalculation';
+import { batchCalculation, enqueueCalculation, jobsKey } from '@/services/calculations';
+import { account, selection } from '@/services/httpClient';
+import { ApiError } from '@/services/apiError';
 import { DimensionDialog } from '@/modules/orders/DimensionDialog';
+import { DispatchSettings } from '@/modules/orders/DispatchSettings';
+import { confirmReview } from '@/modules/orders/confirmReview';
 import { ReviewNotice } from '@/modules/orders/ReviewNotice';
 import { useOrderReview } from '@/modules/orders/useOrderReview';
-import { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
-
-import type { ReviewHandle, Filters } from '@/modules/orders/ReviewGrid';
+import { describeReview, type Ticket } from '@/modules/orders/reviewIssues';
+import type { ReviewHandle, Filters, Sort } from '@/modules/orders/ReviewGrid';
 import { OrderFinder } from '@/modules/orders/OrderFinder';
-import {
-  defaultHidden,
-  eligiblePlans,
-  firstError,
-  projectDraft,
-  type Key,
-} from '@/modules/orders/review';
-import { orderKey } from '@/config/orderColumns';
+import { changedKeys, defaultHidden, projectDraft, type Key } from '@/modules/orders/review';
 import { ColumnSettingsDialog } from '@/modules/orders/ColumnSettingsDialog';
 import { warehouse } from '@/config/warehouse';
 import { useWorkbenchStore } from '@/stores/workbenchStore';
@@ -45,78 +38,153 @@ import {
   savePreferences,
   saveOrders,
   createSimulation,
-  getSimulation,
   exportReview,
   type OrderListResponse,
   type DatasetStatusResponse,
 } from '@/services/api';
-import {
-  EmptyState,
-  LoadingState,
-  ErrorState,
-  PackingLoader,
-} from '@/shared/components/AsyncState';
+import { LoadingState, ErrorState, PackingLoader } from '@/shared/components/AsyncState';
 import { useToast } from '@/shared/hooks/useToast';
+import { useLeaveGuard } from '@/shared/hooks/useLeaveGuard';
 
 const ReviewGrid = lazy(async () => ({
   default: (await import('@/modules/orders/ReviewGrid')).ReviewGrid,
 }));
 
 const showAllKey = storageKey('clinical', 'show-all' + (account.id ? '.' + account.id : ''));
+type DraftState = ReturnType<typeof projectDraft>;
+function project(saved: OrderListResponse, previous?: DraftState): DraftState {
+  return projectDraft(
+    saved.rows.map((r) => ({ ...r, qty: String(r.qty) })),
+    previous,
+  );
+}
+type Category = { status: Ticket['status']; visible: Set<number> };
+function choose(status: Ticket['status'], tickets: Ticket[]): Category {
+  return {
+    status,
+    visible: new Set(
+      tickets.flatMap((ticket, index) =>
+        ticket.status === status || (status === 'ready' && ticket.status === 'warning')
+          ? [index]
+          : [],
+      ),
+    ),
+  };
+}
+type ReturnState = {
+  batch: string;
+  workspace: string;
+  filename: string;
+  filters: Filters;
+  sort?: Sort;
+  category?: Category;
+  index: number;
+  key: Key;
+};
+let returning: ReturnState | undefined;
+function matchesFilters(row: DraftState['rows'][number], filters: Filters) {
+  return (Object.keys(filters) as Key[]).every((key) =>
+    filters[key]?.includes((row[key] ?? '').trim()),
+  );
+}
 
-type DraftState = ReturnType<typeof projectDraft> & { dirty: boolean };
 export function SimulationSettingsPage() {
   const client = useQueryClient();
   const activeRun = useRef<AbortController | null>(null);
-  useEffect(
-    () => () => {
-      activeRun.current?.abort();
-    },
-    [],
-  );
-  const [stage, setStage] = useState(0);
-  const [phase, setPhase] = useState('');
-  const store = useWorkbenchStore(),
-    navigate = useNavigate(),
-    { showToast } = useToast();
+  const calculation = useCalculation();
+  const { error, setError, observe } = calculation;
+  const { showToast } = useToast();
   const [data, setData] = useState<DatasetStatusResponse>();
   const [source, setSource] = useState<OrderListResponse>();
   const [suppliers, setSuppliers] = useState<string[]>([]);
+  const [origin, setOrigin] = useState('苏州');
   const [hidden, setHidden] = useState<string[]>(defaultHidden);
-  const [undo, setUndo] = useState<DraftState>();
+  const [undo, setUndo] = useState<{ previous: DraftState; pasted: boolean }>();
   const grid = useRef<ReviewHandle>(null);
   const [columns, setColumns] = useState(false);
-  const [sizes, setSizes] = useState(false);
-  const [action, setAction] = useState<'refresh' | 'save' | 'download' | 'simulate' | 'columns'>();
-  const busy = !!action;
-  const [error, setError] = useState('');
-  const [attempt, retry] = useState(0);
-  const [draft, setDraft] = useState<DraftState>(() => ({ ...projectDraft([]), dirty: false }));
-  const { rows, lines, dirty } = draft;
+  const [settings, setSettings] = useState(false);
+  const [sizes, setSizes] = useState<string>();
+  const [action, setAction] = useState<'refresh' | 'save' | 'simulate' | 'columns'>();
+  const [downloading, setDownloading] = useState(false);
+  const [phase, setPhase] = useState('');
+  const [stage, setStage] = useState(0);
   const [plans, setPlans] = useState<string[]>([]);
-  const ticketCount = useMemo(() => new Set(lines.map(orderKey)).size, [lines]);
-
+  const [attempt, retry] = useState(0);
+  const [draft, setDraft] = useState<DraftState>(() => projectDraft([]));
+  const [savedDispatch, setSavedDispatch] = useState({ origin: '苏州', suppliers: [] as string[] });
+  const { rows, lines } = draft;
+  const dirty = useMemo(
+    () =>
+      !!source &&
+      (origin !== savedDispatch.origin ||
+        suppliers.length !== savedDispatch.suppliers.length ||
+        suppliers.some((id) => !savedDispatch.suppliers.includes(id)) ||
+        rows.some((row, index) => changedKeys(row, source.rows[index]).length > 0)),
+    [rows, source, origin, suppliers, savedDispatch],
+  );
+  const [sort, setSort] = useState<Sort>();
   const [filters, setFilters] = useState<Filters>({});
+  const [category, setCategory] = useState<Category>();
+  const [restore, setRestore] = useState<ReturnState>();
+  const busy = !!action || calculation.active;
+  const expiredSuppliers = suppliers.filter((s) => !data?.suppliers.includes(s));
+  const badConfig = !suppliers.length || !!expiredSuppliers.length;
+  const ready = !!data && !data.missing.length && !badConfig && !!rows.length;
   const review = useOrderReview(
     rows,
     lines,
-    store.origin,
+    origin,
     suppliers,
-    !!data && !data.missing.length && !!suppliers.length && !!rows.length,
-    !!phase,
+    ready,
+    busy || sizes !== undefined,
+    source,
   );
-  // A new draft or validation result provides a fresh list, even when the issue count is unchanged.
-  const [dismissedIssues, setDismissedIssues] = useState<typeof review.issues>();
-  const reviewHidden = dismissedIssues === review.issues;
+
+  useEffect(() => {
+    if (!category || dirty || !ready || review.checking || review.failure || busy) return;
+    const next = choose(category.status, review.byRow);
+    const previous = category.visible;
+    if (restore?.category === category && !next.visible.has(restore.index)) {
+      // A corrected ticket no longer belongs to the selected problem group.
+      setCategory(undefined);
+      setRestore({ ...restore, category: undefined });
+      showToast('原单已不在该问题分类中，已解除分类筛选并定位原行');
+      return;
+    }
+    if (previous.size === next.visible.size && [...previous].every((i) => next.visible.has(i)))
+      return;
+    setCategory(next);
+    if ([...previous].some((i) => !next.visible.has(i))) showToast('复核后部分订单已移出当前筛选');
+  }, [
+    category,
+    restore,
+    dirty,
+    ready,
+    review.checking,
+    review.failure,
+    review.byRow,
+    busy,
+    showToast,
+  ]);
   function reload() {
     setError('');
     setAction('refresh');
     retry((n) => n + 1);
   }
+  function clearFilters() {
+    setFilters({});
+    setCategory(undefined);
+  }
+  function jump(index: number, key: Key) {
+    if (category && !category.visible.has(index)) setCategory(undefined);
+    if (!matchesFilters(rows[index], filters)) setFilters({});
+    if (hidden.includes(key)) setHidden(hidden.filter((k) => k !== key));
+    grid.current?.focusCell(index, key);
+  }
   async function downloadReview() {
-    setAction('download');
+    setDownloading(true);
     try {
-      const file = await exportReview(review.lines, store.origin, suppliers);
+      const file = await exportReview(review.lines, origin, suppliers);
       const link = document.createElement('a');
       link.href = URL.createObjectURL(file);
       link.download = (data?.sample_mode ? '示例-' : '') + '待维护清单.xlsx';
@@ -125,105 +193,136 @@ export function SimulationSettingsPage() {
     } catch (e) {
       showToast(e instanceof Error ? e.message : String(e), 'error');
     } finally {
-      setAction(undefined);
+      setDownloading(false);
     }
   }
-  function jump(index: number, key: Key) {
-    setFilters({});
-    if (hidden.includes(key)) setHidden(hidden.filter((k) => k !== key));
-    grid.current?.focusCell(index, key);
-  }
-
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     void Promise.all([getDatasets(), getOrders(), getPreferences()])
-      .then(([dataset, orders, prefs]) => {
-        if (!active) return;
+      .then(async ([dataset, orders, prefs]) => {
+        if (signal.aborted) return;
         if (account.id && dataset.order_summary.revision !== orders.revision)
           throw new Error('订单在载入期间已更新，请重新加载');
+        const job =
+          account.id && !dataset.sample_mode && selection.batch
+            ? await batchCalculation(selection.batch, signal)
+            : undefined;
+        if (signal.aborted) return;
+        if (job && isRecoverable(job)) observe(job);
+        else setError(job ? calculationFailure(job) : '');
         useWorkbenchStore.setState({ sample: dataset.sample_mode });
-        setDraft({
-          ...projectDraft(orders.rows.map((r) => ({ ...r, qty: String(r.qty) }))),
-          dirty: false,
-        });
+        setDraft(project(orders));
         setUndo(undefined);
-        const ids = dataset.suppliers;
-        const remembered = ids.filter((id) => useWorkbenchStore.getState().suppliers.includes(id));
-        setSuppliers(remembered.length ? remembered : ids);
+        const store = useWorkbenchStore.getState();
+        const useLocal = dataset.sample_mode || !account.id;
+        const configured = orders.suppliers?.length
+          ? orders.suppliers
+          : useLocal
+            ? store.suppliers
+            : [];
+        const selected = configured.length ? configured : dataset.suppliers;
+        const city = useLocal && !orders.suppliers?.length ? store.origin : orders.origin || '苏州';
+        setSuppliers(selected);
+        setOrigin(city);
+        setSavedDispatch({ origin: city, suppliers: selected });
         const saved = prefs.preferences.hidden_order_columns;
-        if (
+        let nextHidden =
           saved?.length ||
           localStorage.getItem(
             account.id ? showAllKey : adoptLegacyKey(localStorage, showAllKey, 'alds-show-all'),
           ) === '1'
-        )
-          setHidden(saved ?? []);
+            ? (saved ?? [])
+            : defaultHidden;
+        if (
+          returning?.workspace === dataset.workspace_id &&
+          returning?.batch === selection.batch &&
+          returning.filename === orders.filename
+        ) {
+          const original = orders.rows[returning.index];
+          if (
+            original &&
+            matchesFilters({ ...original, qty: String(original.qty) }, returning.filters)
+          )
+            setFilters(returning.filters);
+          setSort(returning.sort);
+          setCategory(returning.category);
+          setRestore(returning);
+          nextHidden = nextHidden.filter((key) => key !== returning?.key);
+          returning = undefined;
+        }
+        setHidden(nextHidden);
         setData(dataset);
         setSource(orders);
-        setError('');
       })
       .catch((e) => {
-        if (active) setError(String(e));
+        if (!signal.aborted) setError(String(e));
       })
       .finally(() => {
-        if (active) setAction(undefined);
+        if (!signal.aborted) setAction(undefined);
       });
     return () => {
-      active = false;
+      controller.abort();
+      activeRun.current?.abort();
     };
-  }, [attempt]);
-  if (!source || !data || !rows.length)
-    return (
-      <WorkflowPage step="review">
-        {!source || !data ? (
-          error ? (
-            <ErrorState message={error} onRetry={reload} />
-          ) : (
-            <LoadingState label="正在读取订单和发运配置…" />
-          )
-        ) : (
-          <div className="dispatch-panel workflow-empty">
-            <EmptyState title="尚未导入订单。" />
-            <Link className="workflow-button primary" to="/data-preparation">
-              返回发运配置首页导入文件 →
-            </Link>
-          </div>
-        )}
-      </WorkflowPage>
-    );
-  const items = source.dimension_items ?? [];
-  const temporaryCount = items.filter((item) => item.temporary).length;
-  const needsSizes =
-    (!dirty && items.some((item) => !item.temporary)) ||
-    review.issues.some((i) => i.master === 'pv');
-  const accept = (saved: OrderListResponse) => {
-    setSource(saved);
+  }, [attempt, observe, setError]);
+
+  function undoEdit() {
+    if (!undo || busy) return;
+    setDraft(undo.previous);
     setUndo(undefined);
-    const projection = projectDraft(
-      saved.rows.map((r) => ({ ...r, qty: String(r.qty) })),
-      draft,
-    );
-    setDraft({
-      ...projection,
-      dirty: false,
-    });
-    // Reapplying identical temporary dimensions keeps the previous run valid.
-    if (saved.revision !== source.revision) useWorkbenchStore.setState({ simulationId: null });
-    // Publishing the first product can unblock both draft review and simulation.
-    if (data.missing.includes('pv') && saved.product_version !== source.product_version) reload();
-    return projection.lines;
-  };
-  const save = async (run: boolean, checkLines = lines) => {
-    if (activeRun.current) return;
-    const problem = firstError(rows);
-    if (problem) {
-      setError(problem.message);
-      jump(problem.index, problem.key);
-      return;
+    setError('');
+  }
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (
+        e.isComposing ||
+        e.defaultPrevented ||
+        e.shiftKey ||
+        !(e.ctrlKey || e.metaKey) ||
+        e.key.toLowerCase() !== 'z' ||
+        !undo ||
+        !dirty ||
+        busy ||
+        columns ||
+        sizes !== undefined ||
+        settings
+      )
+        return;
+      e.preventDefault();
+      undoEdit();
     }
-    if (run && dirty) {
-      setError('订单有未保存的修改，请先点击「保存订单」');
-      return;
+    document.addEventListener('keydown', shortcut, true);
+    return () => document.removeEventListener('keydown', shortcut, true);
+  });
+
+  function accept(saved: OrderListResponse) {
+    setSource(saved);
+    setSavedDispatch({ origin, suppliers });
+    setUndo(undefined);
+    const next = project(saved, draft);
+    setDraft(next);
+    if (saved.revision !== source?.revision) useWorkbenchStore.setState({ simulationId: null });
+    if (data?.missing.includes('pv') && saved.product_version !== source?.product_version) reload();
+    return next;
+  }
+
+  async function save(run = false, dimension?: string) {
+    if (activeRun.current || busy || !source || !data || settings || columns || sizes !== undefined)
+      return false;
+    if (run) {
+      const problem = review.issues.find((i) => i.severity === 'invalid');
+      if (problem) {
+        setError(
+          '第 ' +
+            (source.source_rows?.[problem.index] ?? problem.index + 1) +
+            ' 行' +
+            problem.message,
+        );
+        jump(problem.index, problem.key);
+        return false;
+      }
+      if (!ready || review.checking || review.failure || !review.eligible.length) return false;
     }
     const controller = new AbortController();
     activeRun.current = controller;
@@ -233,108 +332,151 @@ export function SimulationSettingsPage() {
     setAction(run ? 'simulate' : 'save');
     setError('');
     try {
+      let saved = source;
+      let current = draft;
       if (dirty) {
         setPhase('正在保存订单…');
-        const saved = await saveOrders(
-          rows.map((r) => ({ ...r, qty: Number(r.qty) })),
-          source.revision,
-        );
-        accept(saved);
+        if (account.id && !data.sample_mode) {
+          const latest = await getDatasets();
+          if (signal.aborted) return false;
+          if (latest.order_summary.revision !== source.revision)
+            throw new Error('订单或临时尺寸已变化，请重新加载并核对');
+          if (latest.master_revision !== data.master_revision) {
+            setData(latest);
+            review.retry();
+          }
+        }
+        saved = await saveOrders(rows, source.revision, origin, suppliers);
+        if (signal.aborted) return false;
+        current = accept(saved);
       }
       if (!run) {
-        showToast('订单已保存', 'success');
-        return;
+        if (dimension !== undefined) {
+          if (saved.dimension_items?.length) setSizes(dimension);
+          else review.retry();
+        } else {
+          const moved =
+            dirty &&
+            Object.keys(filters).length > 0 &&
+            current.rows.some((row, i) => {
+              if (category && !category.visible.has(i)) return false;
+              const old = source.rows[i];
+              return (
+                matchesFilters({ ...old, qty: String(old.qty) }, filters) &&
+                !matchesFilters(row, filters)
+              );
+            });
+          showToast(moved ? '订单已保存，已修改行移出当前筛选' : '订单已保存', 'success');
+        }
+        return true;
       }
       setPhase('正在核对订单和主数据…');
-      const issues = await review.checkNow(checkLines);
-      if (signal.aborted) return;
-      if (
-        issues.length &&
-        !(await ask(
-          '还有 ' + issues.length + ' 项订单或主数据问题，受影响的整票将暂缓。继续测算？',
-        ))
-      ) {
-        const first = issues[0];
-        jump(first.row - 1, first.field);
-        return;
+      const fresh = await getDatasets();
+      if (signal.aborted) return false;
+      setData(fresh);
+      if (account.id && fresh.order_summary.revision !== saved.revision)
+        throw new Error('订单或临时尺寸已变化，请重新加载并核对');
+      if (suppliers.some((id) => !fresh.suppliers.includes(id)))
+        throw new Error('原参选供应商已失效，请重新选择');
+      const issues = await review.checkNow(current.lines);
+      if (signal.aborted) return false;
+      const next = describeReview(current.rows, issues, saved);
+      if (next.invalid.length || !next.eligible.length) {
+        setError(
+          next.invalid.length ? '请先修正订单错误' : '暂无可测算订单，请补录或下载待维护清单',
+        );
+        return false;
       }
-      const eligible = eligiblePlans(checkLines, issues);
+      setPhase('');
+      if (!(await confirmReview(review.eligible, next)) || signal.aborted) return false;
+      const eligible = next.eligible.map((t) => current.rows[t.rows[0]].plan_id);
       setPlans(eligible);
-      if (account.id && !data.sample_mode) {
-        if (signal.aborted) return;
+      const params = { default_origin_city: origin, suppliers };
+      if (account.id && !fresh.sample_mode) {
         setStage(1);
         setPhase('正在提交测算…');
-        const submitted = await enqueueCalculation({
-          default_origin_city: store.origin,
-          suppliers,
-        });
-        void client.invalidateQueries({ queryKey: jobsKey });
-        const job = await waitForCalculation(
-          submitted,
-          eligible.length,
-          setPhase,
-          signal,
-          (status) => setStage(status === 'queued' ? 1 : 2),
-        );
-        if (!job || signal.aborted) return;
-        void client.invalidateQueries({ queryKey: jobsKey });
-        if (job.status !== 'succeeded')
-          throw new Error(
-            job.message ||
-              (job.status === 'cancelled' ? '测算已取消' : '测算未完成，请查看历史记录'),
-          );
-        if (job.batch !== selection.batch)
-          throw new Error('输入已更新，请在历史记录中查看本次结果');
-        setStage(3);
-        setPhase('正在打开测算结果…');
-        const ready = await getSimulation(job.id).catch(() => {
-          throw new Error('测算已完成，请从用户菜单的「历史记录」打开结果，无需重新提交。');
-        });
-        if (signal.aborted) return;
-        client.setQueryData(['new-simulation', job.id], ready);
-        store.setSimulation(job.id, suppliers, store.origin);
-        await navigate('/simulation-results');
-        return;
+        try {
+          const submitted = await enqueueCalculation(params);
+          void client.invalidateQueries({ queryKey: jobsKey });
+          if (!signal.aborted) observe(submitted);
+        } catch (e) {
+          if (signal.aborted) return false;
+          if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
+            review.retry();
+            throw e;
+          }
+          calculation.uncertain();
+        }
+      } else {
+        setStage(2);
+        setPhase('正在计算装箱方案与整票费用…');
+        const result = await createSimulation(params);
+        if (signal.aborted) return false;
+        calculation.openResult(result);
       }
-      setStage(2);
-      setPhase('正在计算装箱方案与整票费用…');
-      const result = await createSimulation({
-        default_origin_city: store.origin,
-        suppliers,
-      });
-      if (signal.aborted) return;
-      setStage(3);
-      setPhase('正在打开测算结果…');
-      client.setQueryData(['new-simulation', result.simulation_id], result);
-      store.setSimulation(result.simulation_id, suppliers, store.origin);
-      await navigate('/simulation-results');
+      return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
+      return false;
     } finally {
       activeRun.current = null;
       setAction((current) => (current === 'refresh' ? current : undefined));
       setPhase('');
     }
-  };
-  const blocked = !suppliers.length || data.missing.length > 0;
+  }
+  useLeaveGuard(
+    dirty,
+    () => save(),
+    () => {
+      if (source) setDraft(project(source));
+      setSuppliers(savedDispatch.suppliers);
+      setOrigin(savedDispatch.origin);
+    },
+    dirty && busy,
+  );
+  if (!source || !data)
+    return (
+      <WorkflowPage step="review">
+        {error ? (
+          <ErrorState message={error} onRetry={reload} />
+        ) : (
+          <LoadingState label="正在读取订单和发运配置…" />
+        )}
+      </WorkflowPage>
+    );
+  if (!rows.length) return <Navigate replace to="/data-preparation" />;
+
+  const items = source.dimension_items ?? [];
+  const temporaryCount = items.filter((item) => item.temporary).length;
+  const needsSizes =
+    (!dirty && items.some((item) => !item.temporary)) ||
+    review.issues.some((i) => i.master === 'pv');
+  const canMaintain = account.maintain || data.sample_mode;
+  const invalid = review.invalid.length > 0;
+  const allDeferred =
+    ready && !review.checking && !review.failure && !invalid && !review.eligible.length;
+  const selectedJob = calculation.job;
+  const showProgress = calculation.active || (action === 'simulate' && !!phase);
   return (
     <WorkflowPage
       step="review"
       meta={
         <>
+          {source.number && <b>{source.number}</b>}
           <span>
             {source.filename?.toLowerCase().endsWith('.csv') ? (
               <FileTextOutlined aria-hidden />
             ) : (
               <FileExcelOutlined aria-hidden />
             )}
-            <b className="workflow-filename" title={source.filename ?? undefined}>
+            <b className="workflow-filename" tabIndex={0} title={source.filename}>
               {source.filename || (data.sample_mode ? '示例发运订单.xlsx' : '当次发运订单')}
             </b>
+            {source.sheet && <>· {source.sheet}</>}
           </span>
           <span>
             <EnvironmentOutlined aria-hidden />
-            始发地：{warehouse(store.origin)}
+            始发地：{warehouse(origin)}
           </span>
           <span>
             <TruckOutlined aria-hidden />
@@ -343,60 +485,68 @@ export function SimulationSettingsPage() {
         </>
       }
       summary={
-        <Link className="workflow-button change-dispatch" to="/data-preparation">
-          ← 修改始发地/供应商
-        </Link>
+        <button
+          className="workflow-button change-dispatch"
+          disabled={busy}
+          onClick={() => setSettings(true)}
+        >
+          修改始发地/供应商
+        </button>
       }
       footer={
         <>
-          {error ? (
-            <span role="alert">{error}</span>
-          ) : blocked ? (
-            <Link to="/master-data">请补齐报价与必需主数据</Link>
-          ) : (
-            <div className="workflow-counts">
-              <span>
-                <ProfileOutlined aria-hidden />共 <b>{ticketCount}</b> 票
+          <div className="review-lock">
+            <span>
+              <LockOutlined aria-hidden /> 首次测算成功后，订单和发运配置将锁定。
+            </span>
+            {error && <span role="alert">{error}</span>}
+            {badConfig && (
+              <span role="alert">
+                {expiredSuppliers.length
+                  ? '已失效的供应商 ' + expiredSuppliers.join('、') + '，请重新选择'
+                  : '请至少选择一家有效供应商'}
               </span>
-              <span className="calculation-note">
-                <SlidersOutlined aria-hidden />
-                按已保存的全局设置测算
-              </span>
-            </div>
-          )}
+            )}
+          </div>
           <button
             className="workflow-button primary order-action"
-            disabled={busy || blocked}
+            disabled={
+              busy || (!invalid && (!ready || review.checking || !!review.failure || allDeferred))
+            }
             aria-busy={action === 'simulate'}
             onClick={() => void save(true)}
           >
-            {action === 'simulate' ? (
+            {action === 'simulate' || calculation.active ? (
               '测算中'
+            ) : invalid ? (
+              '定位错误'
+            ) : allDeferred ? (
+              '暂无可测算订单'
             ) : (
               <>
-                开始执行测算
-                <ArrowRightOutlined aria-hidden />
+                {dirty ? '保存并开始测算' : '开始执行测算'} <ArrowRightOutlined aria-hidden />
               </>
             )}
           </button>
         </>
       }
     >
-      {action === 'simulate' && (
+      {showProgress && (
         <CalculationProgress
-          supplierCount={suppliers.length}
+          supplierCount={selectedJob?.supplier_count ?? suppliers.length}
           rowCount={rows.length}
-          stage={stage}
-          phase={phase}
-          ticketCount={ticketCount}
-          plans={plans}
+          stage={calculation.active ? calculation.stage : stage}
+          phase={calculation.active ? calculation.phase : phase}
+          ticketCount={review.total}
+          plans={plans.length ? plans : review.eligible.map((t) => rows[t.rows[0]].plan_id)}
+          number={source.number}
+          filename={source.filename}
+          included={selectedJob?.included_count ?? (plans.length || undefined)}
+          deferred={selectedJob?.deferred_count}
+          controls={calculation.controls}
+          created={selectedJob?.created}
         />
       )}
-      {source.warnings?.map((w, i) => (
-        <div className="notice notice--warn" key={i}>
-          {w}
-        </div>
-      ))}
       <section className="dispatch-panel portal-sheet">
         <div className="sheet-title">
           <h2>当次发运订单明细</h2>
@@ -405,24 +555,13 @@ export function SimulationSettingsPage() {
             {action === 'refresh' ? (
               <PackingLoader label="正在更新订单和主数据…" />
             ) : (
-              <>按方案编号、中心编号及收货中心 SAP 编号分为 {ticketCount} 票</>
+              <>按方案编号、中心编号及收货中心 SAP 编号分票</>
             )}
           </small>
-          {reviewHidden && (
-            <button
-              type="button"
-              className="workflow-button notice-reopen"
-              autoFocus
-              onClick={() => setDismissedIssues(undefined)}
-            >
-              <ExclamationCircleOutlined aria-hidden />
-              查看核对提示
-            </button>
-          )}
-          {Object.keys(filters).length > 0 && (
-            <button className="workflow-button subtle" onClick={() => setFilters({})}>
+          {(Object.keys(filters).length > 0 || category) && (
+            <button className="workflow-button subtle" onClick={clearFilters}>
               <DeleteOutlined aria-hidden />
-              清除列筛选
+              清除筛选
             </button>
           )}
           <button className="workflow-button" disabled={busy} onClick={() => setColumns(true)}>
@@ -433,7 +572,7 @@ export function SimulationSettingsPage() {
             className="workflow-button accent order-action"
             disabled={busy}
             aria-busy={action === 'save'}
-            onClick={() => void save(false)}
+            onClick={() => void save()}
           >
             {action === 'save' ? (
               <PackingLoader label={phase} />
@@ -452,77 +591,107 @@ export function SimulationSettingsPage() {
               rows={rows}
               original={source.rows}
               busy={busy}
-              undo={
-                undo
-                  ? () => {
-                      setDraft(undo);
-                      setUndo(undefined);
-                      setError('');
-                    }
-                  : undefined
-              }
+              undo={undo && dirty ? undoEdit : undefined}
+              pasted={undo?.pasted}
               jump={jump}
             />
             <ReviewNotice
-              {...review}
-              hidden={reviewHidden}
-              onClose={() => setDismissedIssues(review.issues)}
+              review={review}
+              sourceRows={source.source_rows}
+              maintain={canMaintain}
+              filter={category?.status}
+              select={(status) => setCategory(status ? choose(status, review.byRow) : undefined)}
               dimensionLabel={
                 needsSizes || temporaryCount || items.length
-                  ? (needsSizes ? '补录尺寸' : '临时尺寸') +
+                  ? (dirty ? '保存订单并' : '') +
+                    (needsSizes ? '补录尺寸' : '临时尺寸') +
                     (temporaryCount ? ' · 已补 ' + temporaryCount + ' 个物料' : '')
                   : undefined
               }
-              onDimensions={() => {
-                if (dirty) setError('请先点击「保存订单」，再补录尺寸');
-                else if (items.length) setSizes(true);
+              onDimensions={(sap = '') => {
+                if (dirty) void save(false, sap);
+                else if (items.length) setSizes(sap);
                 else reload();
               }}
               download={review.hasReviewIssues ? downloadReview : undefined}
-              downloading={action === 'download'}
+              downloading={downloading}
+              dirty={dirty}
+              badConfig={badConfig}
               rows={rows}
               jump={jump}
-              busy={busy || sizes || columns}
-              missing={[
-                ...data.missing.map(
-                  (kind) => data.datasets.find((d) => d.kind === kind)?.label ?? kind,
-                ),
-                ...(!suppliers.length && !data.missing.includes('quotes') ? ['供应商报价'] : []),
-              ]}
+              onMaintenance={(index, key) => {
+                returning = {
+                  workspace: data.workspace_id,
+                  batch: selection.batch,
+                  filename: source.filename,
+                  index,
+                  key,
+                  filters,
+                  sort,
+                  category,
+                };
+              }}
+              busy={busy || sizes !== undefined || columns}
+              missing={data.missing.map(
+                (kind) => data.datasets.find((d) => d.kind === kind)?.label ?? kind,
+              )}
             />
           </div>
           <ReviewGrid
             ref={grid}
             filters={filters}
             setFilters={setFilters}
+            sort={sort}
+            setSort={setSort}
+            category={category?.visible}
+            sourceRows={source.source_rows}
+            restore={restore?.category && review.checking ? undefined : restore}
+            statuses={review.byRow}
             cells={review.cells}
             rows={rows}
             original={source.rows}
             hidden={hidden}
             zones={data.temperatures}
             busy={busy}
-            update={(next, pasted) => {
-              setUndo(pasted ? draft : undefined);
+            update={(next, pasted = false) => {
+              setUndo({ previous: draft, pasted });
               if (error) setError('');
-              setDraft({ ...projectDraft(next, draft), dirty: true });
+              setDraft(projectDraft(next, draft));
             }}
           />
         </Suspense>
       </section>
-      {sizes && items.length > 0 && (
+      {settings && (
+        <DispatchSettings
+          origin={origin}
+          suppliers={suppliers}
+          origins={data.origins ?? []}
+          available={data.suppliers}
+          onClose={() => setSettings(false)}
+          onApply={(city, chosen) => {
+            setSettings(false);
+            setOrigin(city);
+            setSuppliers(chosen);
+            setUndo(undefined);
+            setError('');
+          }}
+        />
+      )}
+      {sizes !== undefined && items.length > 0 && (
         <DimensionDialog
+          key={sizes}
+          initialSap={sizes}
           source={source}
-          hasSimulation={!!store.simulationId}
+          maintain={canMaintain}
           workspace={data.workspace_id}
           zones={data.temperatures}
-          onClose={() => setSizes(false)}
-          onSaved={(saved, message, run) => {
-            setSizes(false);
+          onClose={() => setSizes(undefined)}
+          onSaved={(saved, message, next) => {
+            setSizes(next);
             setError('');
-            const savedLines = accept(saved);
+            accept(saved);
             showToast(message, 'success');
-            if (run) void save(true, savedLines);
-            else review.retry();
+            review.retry();
           }}
         />
       )}
@@ -531,12 +700,14 @@ export function SimulationSettingsPage() {
           hidden={hidden}
           saving={action === 'columns'}
           onClose={() => setColumns(false)}
-          onSave={(next) => {
+          onSave={(next, reset) => {
             setAction('columns');
             void savePreferences(next)
               .then(() => {
                 localStorage.setItem(showAllKey, next.length ? '0' : '1');
-                setFilters({});
+                clearFilters();
+                if (reset) grid.current?.resetWidths();
+                setSort(undefined);
                 setHidden(next);
                 setColumns(false);
               })

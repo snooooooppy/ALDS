@@ -1,7 +1,9 @@
 import { ResizableTable, ResizeHeader } from '@alds/workbench/resizable-table';
 import { useHeaderFilters } from '@alds/workbench/table';
 import { useEffect, useRef, type ReactNode } from 'react';
+import { Popover } from 'antd';
 import { DownOutlined } from '@ant-design/icons';
+import { account } from '@/services/httpClient';
 import type { OrderResult, SegmentResult } from '@/services/api';
 import {
   available,
@@ -71,6 +73,7 @@ function CountInput({
 export function OrderDetail({
   order,
   readOnly,
+  locked,
   actions,
   recheck,
   switchTo,
@@ -79,6 +82,7 @@ export function OrderDetail({
 }: {
   order: OrderResult;
   readOnly: boolean;
+  locked: boolean;
   actions: ReactNode;
   recheck: (supplier: string) => void;
   switchTo: (id: string) => void;
@@ -161,7 +165,7 @@ export function OrderDetail({
                     </div>
                   ))}
                 </div>
-                {order.selected_supplier_id && canRecheck(order, p) && (
+                {!locked && order.selected_supplier_id && canRecheck(order, p) && (
                   <button
                     type="button"
                     className="plain"
@@ -185,6 +189,7 @@ export function OrderDetail({
           <div className="column-scroll">
             <ResizableTable
               initialWidths={[170, undefined, 88, 228, 88, 'var(--amount)']}
+              storageKey={'alds:clinical:detail.' + (account.id || 'local')}
               className="box-detail"
               aria-label={'箱组明细 ' + order.order_id}
             >
@@ -225,7 +230,19 @@ export function OrderDetail({
                       </td>
                       <td>
                         <div className="drug-name">
-                          <b>{row.drug_name}</b>
+                          <Popover
+                            trigger={['hover', 'focus', 'click']}
+                            title={row.sap_code}
+                            content={<div className="drug-full-name">{row.drug_name}</div>}
+                          >
+                            <button
+                              className="plain drug-trigger"
+                              type="button"
+                              title={row.drug_name}
+                            >
+                              {row.drug_name}
+                            </button>
+                          </Popover>
                           <span className="temp-dot" {...changeMarker(s, 'zone_id')}>
                             {row.zone_label || s?.zone_label || '—'}
                           </span>
@@ -249,7 +266,7 @@ export function OrderDetail({
                               {...changeMarker(s, 'box_id')}
                             >
                               <div className="box-model">
-                                {s.editable && s.box_options?.length ? (
+                                {!locked && s.editable && s.box_options?.length ? (
                                   <div className="box-select">
                                     <select
                                       aria-label="推荐箱型"
@@ -282,7 +299,7 @@ export function OrderDetail({
                               rowSpan={span}
                               {...changeMarker(s, 'box_count')}
                             >
-                              {s.editable ? (
+                              {!locked && s.editable ? (
                                 <CountInput segment={s} readOnly={readOnly} change={changeCount} />
                               ) : (
                                 s.box_count

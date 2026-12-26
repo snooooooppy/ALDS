@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
-
 from alds.adapters.spreadsheets.reader import Table
 from alds.domain import schema
 from alds.shared.errors import AppError
@@ -46,53 +44,18 @@ ORDER_CN_TO_EN = {
     "父记录": "parent_record",
 }
 
-REQUIRED_FIELDS = (
-    "plan_id",
-    "center_id",
-    "center_sap",
-    "drug_sap",
-    "zone_raw",
-    "qty",
-    "hospital_city",
-)
 
-
-def _validate_row(row: dict[str, str], index: int) -> None:
-    for key in REQUIRED_FIELDS:
-        if not row.get(key, "").strip():
-            raise AppError(
-                "ORDER_REQUIRED_EMPTY",
-                f"订单第 {index} 行缺少必填字段：{key}",
-                422,
-                [{"row": index, "field": key, "value": ""}],
-            )
-    try:
-        value = Decimal(row["qty"].strip())
-    except (InvalidOperation, ValueError) as exc:
-        raise AppError(
-            "ORDER_QTY_INVALID",
-            f"订单第 {index} 行数量不是数字",
-            422,
-            [{"row": index, "field": "qty", "value": row.get("qty", "")}],
-        ) from exc
-    if not value.is_finite() or value != value.to_integral_value() or value <= 0:
-        raise AppError(
-            "ORDER_QTY_INVALID",
-            f"订单第 {index} 行数量必须为正整数",
-            422,
-            [{"row": index, "field": "qty", "value": row.get("qty", "")}],
-        )
-    row["qty"] = str(int(value))
-
-
-def parse_order_table(table: Table, *, warnings: list[str] | None = None) -> list[dict[str, str]]:
+def parse_order_table(
+    table: Table, *, warnings: list[str] | None = None, source_rows: list[int] | None = None
+) -> list[dict[str, str]]:
     try:
         _mode, canonical = schema.normalize_order_header(list(table.headers))
     except ValueError as exc:
         raise AppError("ORDER_HEADERS_MISMATCH", str(exc), 422) from exc
 
     rows: list[dict[str, str]] = []
-    for index, values in enumerate(table.rows, start=2):
+    for position, values in enumerate(table.rows):
+        index = source_rows[position] if source_rows else position + 2
         raw = dict(zip(canonical, values, strict=True))
         if schema.BACKUP_MERGED in raw:
             split = schema.split_backup(raw[schema.BACKUP_MERGED])
@@ -101,7 +64,6 @@ def parse_order_table(table: Table, *, warnings: list[str] | None = None) -> lis
             if split.need_review and warnings is not None:
                 warnings.append(f"第 {index} 行备用联系方式待复核，原文保留在 Backup收货人")
         row = {ORDER_CN_TO_EN[column]: raw.get(column, "") for column in schema.ORDER_COLUMNS}
-        _validate_row(row, index)
         rows.append(row)
     if not rows:
         raise AppError("ORDERS_EMPTY", "订单文件没有数据行", 422)

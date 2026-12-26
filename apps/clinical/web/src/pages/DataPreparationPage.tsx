@@ -1,11 +1,11 @@
-import { chooseImport } from '@/shared/components/decision';
+import { Modal } from 'antd';
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DownloadOutlined,
   DownOutlined,
   EnvironmentOutlined,
   ExperimentOutlined,
-  SwapOutlined,
   TruckOutlined,
 } from '@ant-design/icons';
 import { Link, useNavigate } from 'react-router-dom';
@@ -25,7 +25,7 @@ import { ErrorState, LoadingState } from '@/shared/components/AsyncState';
 import { useToast } from '@/shared/hooks/useToast';
 import { seedDispatch, useWorkbenchStore } from '@/stores/workbenchStore';
 
-import { selectBatch } from '@/services/httpClient';
+import { account, selectBatch } from '@/services/httpClient';
 import { ApiError } from '@/services/apiError';
 import './preparation.css';
 export function DataPreparationPage() {
@@ -35,6 +35,14 @@ export function DataPreparationPage() {
   const [datasets, setDatasets] = useState<DatasetStatusResponse | null>(null);
   const [error, setError] = useState('');
 
+  const [sheets, setSheets] = useState<{ file: File; names: string[] }>();
+  const [origin, setOrigin] = useState('苏州');
+  const [chosen, setChosen] = useState<string[]>([]);
+  function configure(city: string, carriers: string[]) {
+    setOrigin(city);
+    setChosen(carriers);
+    if (!account.id || datasets?.sample_mode) store.setDispatch(city, carriers);
+  }
   const [activity, setActivity] = useState('');
   const busy = Boolean(activity);
   const [dragging, setDragging] = useState(false);
@@ -70,36 +78,32 @@ export function DataPreparationPage() {
     void load();
   }, [load]);
 
-  const importOrderFile = async (files: FileList | null) => {
+  const importOrderFile = async (files: FileList | File[] | null, sheet?: string) => {
     if (!files || files.length === 0) {
       return;
     }
+    if (datasets?.sample_mode) return showToast('请退出示例模式后导入订单', 'error');
+    if (files.length !== 1) return showToast('每次只能导入一个订单文件，请重新选择', 'error');
+    const file = files[0];
+    setSheets(undefined);
     setActivity('正在导入订单明细…');
     try {
-      const file = files[0];
-      const result = await importOrders(file).catch(async (e) => {
-        if (!(e instanceof ApiError) || e.code !== 'DUPLICATE_BATCH') throw e;
-        const choice = await chooseImport(e.message);
-        if (choice === 'cancel') return null;
-        if (choice === 'resume') {
-          selectBatch(String(e.details[0].value));
-          return null;
-        }
-        return importOrders(file, false);
-      });
-      if (!result) return;
+      const result = await importOrders(file, sheet, origin, active);
       if (result.batch_id) {
-        seedDispatch(result.batch_id, store.origin, store.suppliers);
-        selectBatch(result.batch_id);
+        seedDispatch(result.batch_id, origin, active);
+        selectBatch(result.batch_id, undefined, true);
         return;
       }
+      store.setDispatch(origin, active);
       showToast(`已载入 ${result.imported} 行订单`, 'success');
       if (result.imported) {
         useWorkbenchStore.setState({ simulationId: null });
         navigate('/order-verification');
       }
     } catch (caught) {
-      showToast(caught instanceof Error ? caught.message : String(caught), 'error');
+      if (caught instanceof ApiError && caught.code === 'SHEET_REQUIRED')
+        setSheets({ file, names: caught.details.map((d) => String(d.value)) });
+      else showToast(caught instanceof Error ? caught.message : String(caught), 'error');
     } finally {
       setActivity('');
       if (orderFileRef.current) {
@@ -112,7 +116,10 @@ export function DataPreparationPage() {
     setActivity(exit ? '正在恢复原数据…' : '正在载入示例数据…');
     try {
       const result = exit ? await exitSample() : await loadSampleOrders();
-      store.reset();
+      if (exit) store.exitDemo();
+      else store.enterDemo();
+      setOrigin('苏州');
+      setChosen([]);
       showToast(
         'imported' in result ? `已载入示例主数据和 ${result.imported} 行订单` : '已退出示例模式',
         'success',
@@ -146,11 +153,11 @@ export function DataPreparationPage() {
 
   const { suppliers, order_summary: orders } = datasets;
   // A saved batch belongs to its workbench, never prefill the next upload.
-  const sampleReady =
-    datasets.sample_mode && !orders.filename && orders.row_count > 0 && !store.simulationId;
+  const sampleReady = datasets.sample_mode && orders.row_count > 0;
+  const maintain = account.maintain || datasets.sample_mode;
   const boxes = datasets.datasets.find((item) => item.kind === 'geo');
   const prices = datasets.datasets.find((item) => item.kind === 'quotes');
-  const selected = suppliers.filter((id) => store.suppliers.includes(id));
+  const selected = suppliers.filter((id) => chosen.includes(id));
   const active = selected.length ? selected : suppliers;
   const chooseFile = () => orderFileRef.current?.click();
 
@@ -163,20 +170,39 @@ export function DataPreparationPage() {
         </div>
         <DispatchScene />
       </header>
+
+      <Modal
+        open={!!sheets}
+        title="选择要导入的工作表"
+        footer={null}
+        onCancel={() => setSheets(undefined)}
+        centered
+      >
+        <p>{sheets?.file.name}</p>
+        {sheets?.names.map((sheet) => (
+          <button
+            key={sheet}
+            className="portal-btn"
+            onClick={() => void importOrderFile([sheets.file], sheet)}
+          >
+            {sheet}
+          </button>
+        ))}
+      </Modal>
       <div className="dispatch-grid">
         <section className="dispatch-panel dispatch-form" aria-label="发运配置" aria-busy={busy}>
           <div className="dispatch-fields">
             <label>
               <span className="dispatch-row">
-                发货始发仓{store.origin === '苏州' && <small>默认</small>}
+                发货始发仓{origin === '苏州' && <small>默认</small>}
               </span>
               <span className="dispatch-control">
                 <EnvironmentOutlined aria-hidden />
                 <select
                   aria-label="发货始发仓 / 城市"
-                  value={store.origin}
-                  disabled={busy}
-                  onChange={(e) => store.setDispatch(e.target.value, store.suppliers)}
+                  value={origin}
+                  disabled={busy || !!(sampleReady && store.simulationId)}
+                  onChange={(e) => configure(e.target.value, chosen)}
                 >
                   {[
                     ...new Set([
@@ -185,7 +211,7 @@ export function DataPreparationPage() {
                       '北京',
                       '广州',
                       ...(datasets.origins ?? []),
-                      store.origin,
+                      origin,
                     ]),
                   ].map((city) => (
                     <option key={city} value={city}>
@@ -204,7 +230,7 @@ export function DataPreparationPage() {
                 <details
                   className="dispatch-select"
                   ref={supplierMenu}
-                  inert={busy}
+                  inert={busy || !!(sampleReady && store.simulationId)}
                   onKeyDown={(event) => {
                     if (event.key === 'Escape') event.currentTarget.open = false;
                   }}
@@ -225,10 +251,7 @@ export function DataPreparationPage() {
                     <DownOutlined aria-hidden />
                   </summary>
                   <div className="dispatch-options">
-                    <button
-                      className="plain"
-                      onClick={() => store.setDispatch(store.origin, suppliers)}
-                    >
+                    <button className="plain" onClick={() => configure(origin, suppliers)}>
                       全选
                     </button>
                     {suppliers.map((id) => (
@@ -238,8 +261,8 @@ export function DataPreparationPage() {
                           checked={active.includes(id)}
                           disabled={active.includes(id) && active.length === 1}
                           onChange={(event) =>
-                            store.setDispatch(
-                              store.origin,
+                            configure(
+                              origin,
                               event.target.checked
                                 ? [...active, id]
                                 : active.filter((item) => item !== id),
@@ -251,6 +274,8 @@ export function DataPreparationPage() {
                     ))}
                   </div>
                 </details>
+              ) : !maintain ? (
+                <span className="dispatch-control">请联系维护员补充箱型</span>
               ) : (
                 <Link className="dispatch-control" to="/master-data#geo">
                   维护供应商箱型 →
@@ -261,7 +286,9 @@ export function DataPreparationPage() {
           {!missingLabels.length && prices?.loaded && prices.blocked_count === prices.row_count && (
             <div className="notice notice--warn">
               当前没有可参与测算的报价。
-              {boxes?.loaded && boxes.blocked_count === boxes.row_count ? (
+              {!maintain ? (
+                '请联系维护员核对报价。'
+              ) : boxes?.loaded && boxes.blocked_count === boxes.row_count ? (
                 <>
                   请先补齐<Link to="/master-data#geo">箱型规格</Link>中的有效内尺寸。
                 </>
@@ -274,26 +301,30 @@ export function DataPreparationPage() {
           )}
           {missingLabels.length > 0 && (
             <div className="notice notice--warn">
-              缺少{missingLabels.join('、')}，请先<Link to="/master-data">补充主数据</Link>
+              缺少{missingLabels.join('、')}，请先
+              {maintain ? <Link to="/master-data">补充主数据</Link> : '联系维护员补充主数据'}
               再运行模拟。
             </div>
           )}
           <div className="dispatch-row prep-order-heading">
             <h2>发运订单明细</h2>
-            <DownloadLink href={orderTemplateUrl()} download>
-              <DownloadOutlined aria-hidden /> 下载订单模板
-            </DownloadLink>
+            {!sampleReady && (
+              <DownloadLink href={orderTemplateUrl()} download>
+                <DownloadOutlined aria-hidden /> 下载订单模板
+              </DownloadLink>
+            )}
           </div>
-          <input
-            type="file"
-            id="dispatch-order-upload"
-            data-require-upload={!sampleReady}
-            accept=".xlsx,.xls,.csv"
-            hidden
-            ref={orderFileRef}
-            disabled={busy}
-            onChange={(event) => void importOrderFile(event.target.files)}
-          />
+          {!sampleReady && (
+            <input
+              type="file"
+              id="dispatch-order-upload"
+              accept=".xlsx,.xls,.csv"
+              hidden
+              ref={orderFileRef}
+              disabled={busy}
+              onChange={(event) => void importOrderFile(event.target.files)}
+            />
+          )}
           <div
             className={'prep-drop' + (dragging ? ' over' : '')}
             onDragOver={(event) => {
@@ -313,16 +344,18 @@ export function DataPreparationPage() {
               if (!busy) void importOrderFile(event.dataTransfer.files);
             }}
           >
-            <button type="button" disabled={busy} className="prep-upload" onClick={chooseFile}>
+            <button
+              type="button"
+              disabled={busy || sampleReady}
+              className="prep-upload"
+              onClick={chooseFile}
+            >
               <OrderSheet loaded={sampleReady} />
               {sampleReady ? (
                 <>
                   <b>示例发运订单.xlsx</b>
                   <span>
                     已载入 {orders.row_count} 行 / {orders.ticket_count} 票订单
-                  </span>
-                  <span className="prep-replace">
-                    <SwapOutlined aria-hidden /> 更换文件
                   </span>
                 </>
               ) : (
@@ -337,9 +370,11 @@ export function DataPreparationPage() {
               <button
                 className="dispatch-next"
                 disabled={busy}
-                onClick={() => navigate('/order-verification')}
+                onClick={() =>
+                  navigate(store.simulationId ? '/simulation-results' : '/order-verification')
+                }
               >
-                核对订单明细 →
+                {store.simulationId ? '查看示例结果' : '核对订单明细'} →
               </button>
             )}
             {busy && <LoadingState label={activity} />}

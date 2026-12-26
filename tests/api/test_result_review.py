@@ -32,12 +32,12 @@ def test_recalculation_restores_layout_for_target_without_repacking_other_ticket
     oid = second["order_id"]
     layouts = session.context["verified_layouts"]
     other = layouts[first["order_id"], "S1"]
-    # Simulate a missing saved layout. A fresh quote must publish its own coordinates.
-    layouts.pop((oid, "S1"))
+    # A reset must retain the original layout, without a fresh solver run.
+    target = layouts[oid, "S1"]
     path = f"/api/v1/simulations/{sid}/orders/{_path_order_id(oid)}"
     client.post(path + "/recalculate?revision=0").raise_for_status()
     refreshed = session.context["verified_layouts"]
-    assert (oid, "S1") in refreshed
+    assert refreshed[oid, "S1"] is target
     assert refreshed[first["order_id"], "S1"] == other
     units = [u for u in session.result["units"] if u["order_id"] == oid]
     proposal = session.result["comparisons"][1]["proposals"][0]
@@ -81,11 +81,10 @@ def test_saved_box_is_not_reset_without_confirmation(client: TestClient) -> None
         path, json={"expected_revision": 0, "segments": [], "draft_id": adjusted["draft_id"]}
     ).json()["order"]
     assert saved["current_amount"] == "400.00"
-    assert client.post(url + "/commit").is_success
     denied = client.post(reset + "?revision=1")
     assert denied.status_code == 409 and denied.json()["code"] == "RESET_CONFIRMATION_REQUIRED"
     unchanged = client.get(url).json()
-    assert unchanged["committed"]
+    assert not unchanged["committed"]
     assert saved in unchanged["orders"]
     assert client.post(reset + "?revision=0&confirm_reset=true").status_code == 409
     restored = client.post(reset + "?revision=1&confirm_reset=true").json()["order"]
@@ -96,6 +95,8 @@ def test_saved_box_is_not_reset_without_confirmation(client: TestClient) -> None
     assert other in final["orders"]
     assert not final["committed"] and final["committed_at"] is None
     assert client.get(url + "/exports/appointment").status_code == 409
+    assert client.post(url + "/commit").is_success
+    assert client.post(reset + "?revision=2&confirm_reset=true").json()["code"] == "LOCKED"
 
 
 def test_peak_uses_fullest_carton_in_uneven_layout(client: TestClient) -> None:

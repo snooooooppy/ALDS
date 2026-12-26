@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -51,6 +52,7 @@ class Write:
     batch: str
     revision: str | None
     csrf: str = ""
+    editor: str = ""
 
 
 write_context: ContextVar[Write | None] = ContextVar("clinical_write", default=None)
@@ -79,6 +81,31 @@ def require_head(db: Session, *, maintain: bool = False) -> Write:
     ):
         raise AppError("ACCESS_CHANGED", "账号权限已变化，请重新登录", 403)
     return write
+
+
+# The lease and the business change must be checked under the same SQLite write lock.
+LOCKED = "('queued','running','cancelling','interrupted','succeeded','expired','ended')"
+
+
+def check_editor(
+    db: sqlite3.Connection | Session, owner: int, batch: str, *, orders: bool = False
+) -> None:
+    write = write_context.get()
+    sql = f"""SELECT status,editor,edit_until>unixepoch(),
+        EXISTS(SELECT 1 FROM calculation_job WHERE batch=:id AND status IN {LOCKED})
+        FROM order_batch WHERE id=:id AND owner=:owner"""
+    params = {"id": batch, "owner": owner}
+    row = (
+        db.execute(text(sql), params).first()
+        if isinstance(db, Session)
+        else db.execute(sql, params).fetchone()
+    )
+    if not row:
+        raise AppError("BATCH_NOT_FOUND", "找不到该任务", 404)
+    if row[0] != "active" or (orders and row[3]):
+        raise AppError("TASK_LOCKED", "任务已锁定，请打开当前任务查看进度或结果", 409)
+    if row[1] and (not write or write.editor != row[1] or not row[2]):
+        raise AppError("EDITOR_CHANGED", "编辑权已转移或到期，请重新核对任务", 409)
 
 
 class Journal:
@@ -116,23 +143,80 @@ class Journal:
         db.execute(text("INSERT INTO schema_meta VALUES('collaboration','1')"))
         return True
 
-    def batches(self, owner: int) -> list[Row]:
+    def require_batch(self, owner: int, batch: str) -> None:
         with self.database.session_factory() as db:
-            return [
-                dict(row)
-                for row in db.execute(
-                    text("""SELECT id,number,filename,created,
-                revision,source,status FROM order_batch WHERE owner=:owner
-                ORDER BY created DESC"""),
-                    {"owner": owner},
-                ).mappings()
-            ]
+            if not db.scalar(
+                text("SELECT 1 FROM order_batch WHERE id=:id AND owner=:owner"),
+                dict(id=batch, owner=owner),
+            ):
+                raise AppError("BATCH_NOT_FOUND", "找不到该任务", 404)
+
+    def require_editable(self, owner: int, batch: str) -> None:
+        with self.database.session_factory() as db:
+            check_editor(db, owner, batch, orders=True)
+
+    def initialize_tasks(self) -> None:
+        """Add metadata without rewriting immutable inputs, results or report files."""
+        with self.transaction() as db:
+            version = db.scalar(text("SELECT value FROM schema_meta WHERE key='tasks'"))
+            if version == "1":
+                db.execute(
+                    text(
+                        "SELECT sheet,origin,suppliers,abandoned,editor,edit_until "
+                        "FROM order_batch LIMIT 0"
+                    )
+                )
+                return
+            if version is not None:
+                raise RuntimeError("临床任务库版本不兼容")
+            backup_database(self.database.path, self.database.backup_dir / "before-tasks")
+            for column in (
+                "sheet TEXT NOT NULL DEFAULT ''",
+                "origin TEXT NOT NULL DEFAULT '苏州'",
+                "suppliers TEXT NOT NULL DEFAULT '[]'",
+                "abandoned INTEGER",
+                "editor TEXT",
+                "edit_until INTEGER",
+            ):
+                db.execute(text(f"ALTER TABLE order_batch ADD COLUMN {column}"))
+            for column in ("included_count", "deferred_count"):
+                db.execute(text(f"ALTER TABLE calculation_job ADD COLUMN {column} INTEGER"))
+            db.execute(text("CREATE INDEX task_attempts ON calculation_job(batch,seq DESC)"))
+            db.execute(text("""CREATE TABLE task_numbers(number TEXT PRIMARY KEY)"""))
+            db.execute(text("INSERT INTO task_numbers SELECT number FROM order_batch"))
+            db.execute(
+                text("""UPDATE order_batch AS b SET (origin,suppliers)=(
+                SELECT coalesce(json_extract(params,'$.default_origin_city'),'苏州'),
+                       coalesce(json_extract(params,'$.suppliers'),'[]')
+                FROM calculation_job j WHERE j.batch=b.id ORDER BY seq DESC LIMIT 1)
+                WHERE EXISTS(SELECT 1 FROM calculation_job j WHERE j.batch=b.id)""")
+            )
+            # Only a single historical ended result represents an abandoned upload.
+            db.execute(
+                text("""UPDATE order_batch AS b SET status='abandoned',abandoned=(
+                SELECT p.ended FROM calculation_job j JOIN shipment_plan p ON p.sid=j.id
+                WHERE j.batch=b.id AND j.status='ended')
+                WHERE EXISTS(SELECT 1 FROM calculation_job j JOIN shipment_plan p ON p.sid=j.id
+                    WHERE j.batch=b.id AND j.status='ended' AND p.ended IS NOT NULL
+                    AND j.revision=b.revision
+                    AND j.seq=(SELECT max(seq) FROM calculation_job WHERE batch=b.id)
+                    AND NOT EXISTS(SELECT 1 FROM ticket_change t
+                                   WHERE t.sid=j.id AND t.draft IS NOT NULL))
+                AND NOT EXISTS(SELECT 1 FROM private_draft d
+                               WHERE d.object=b.id AND d.payload IS NOT NULL)
+                AND NOT EXISTS(SELECT 1 FROM related_batch r WHERE r.batch=b.id OR r.root=b.id)
+                AND (SELECT count(*) FROM calculation_job j WHERE j.batch=b.id AND
+                     j.status IN ('ended','succeeded','expired','queued','running',
+                                  'interrupted','cancelling'))=1""")
+            )
+            db.execute(text("INSERT INTO schema_meta VALUES('tasks','1')"))
 
     @staticmethod
     def _read(db: Session, owner: int, batch: str, revision: int | None = None) -> Row:
         row = (
             db.execute(
-                text("""SELECT b.filename,b.warnings,r.* FROM order_batch b
+                text("""SELECT b.filename,b.number,b.sheet,b.origin,b.suppliers,b.warnings,r.*
+            FROM order_batch b
             JOIN order_revision r ON b.id=r.batch AND r.revision=coalesce(:rev,b.revision)
             WHERE b.id=:id AND b.owner=:owner"""),
                 {"owner": owner, "id": batch, "rev": revision},
@@ -149,9 +233,13 @@ class Journal:
             row = self._read(db, owner, batch, revision)
             return dict(
                 filename=row["filename"],
+                number=row["number"],
+                sheet=row["sheet"],
+                origin=row["origin"],
+                suppliers=json.loads(row["suppliers"]),
                 revision=row["revision"],
                 master=row["master"],
-                warnings=json.loads(row["warnings"]) if row["revision"] == 1 else [],
+                warnings=json.loads(row["warnings"]),
                 rows=json.loads(row["rows_json"]),
                 sizes=json.loads(row["sizes"]),
                 lines=json.loads(row["lines"]),
@@ -164,29 +252,23 @@ class Journal:
         content: bytes,
         rows: list[dict[str, str]],
         warnings: list[str],
-        check_duplicate: bool,
+        *,
+        sheet: str = "",
+        lines: list[int] | None = None,
+        origin: str = "苏州",
+        suppliers: list[str] | None = None,
     ) -> str:
         checksum = hashlib.sha256(content).hexdigest()
         batch = uuid4().hex
         with self.transaction() as db:
-            if check_duplicate:
-                duplicate = db.execute(
-                    text("""SELECT id,number FROM order_batch WHERE owner=:owner
-                    AND checksum=:checksum ORDER BY created DESC LIMIT 1"""),
-                    {"owner": owner, "checksum": checksum},
-                ).first()
-                if duplicate:
-                    raise AppError(
-                        "DUPLICATE_BATCH",
-                        f"已导入相同文件（{duplicate.number}）",
-                        409,
-                        [{"field": "batch", "value": duplicate.id, "row": None}],
-                    )
             date = datetime.now(timezone(timedelta(hours=8))).strftime("ORD-%Y%m%d-")
             seq = (
                 int(
                     db.scalar(
-                        text("SELECT COUNT(*) FROM order_batch WHERE number LIKE :prefix"),
+                        text(
+                            "SELECT coalesce(max(CAST(substr(number,14) AS INTEGER)),0) "
+                            "FROM task_numbers WHERE number LIKE :prefix"
+                        ),
                         {"prefix": date + "%"},
                     )
                     or 0
@@ -194,9 +276,12 @@ class Journal:
                 + 1
             )
             db.execute(
+                text("INSERT INTO task_numbers VALUES(:number)"), dict(number=f"{date}{seq:03d}")
+            )
+            db.execute(
                 text("""INSERT INTO order_batch
-                (id,number,owner,created,filename,checksum,warnings,revision)
-                VALUES(:id,:number,:owner,:created,:filename,:checksum,:warnings,0)"""),
+                (id,number,owner,created,filename,checksum,warnings,revision,sheet,origin,suppliers)
+                VALUES(:id,:number,:owner,:created,:filename,:checksum,:warnings,0,:sheet,:origin,:suppliers)"""),
                 dict(
                     id=batch,
                     number=f"{date}{seq:03d}",
@@ -205,9 +290,12 @@ class Journal:
                     filename=filename,
                     checksum=checksum,
                     warnings=encode(warnings),
+                    sheet=sheet,
+                    origin=origin,
+                    suppliers=encode(suppliers or []),
                 ),
             )
-            self.append(db, owner, batch, 0, rows, {})
+            self.append(db, owner, batch, 0, rows, {}, lines)
         return batch
 
     @staticmethod
@@ -218,6 +306,7 @@ class Journal:
         expected: int,
         rows: list[dict[str, str]],
         sizes: dict[str, dict[str, str]],
+        source_rows: list[int] | None = None,
     ) -> None:
         previous = []
         if expected:
@@ -230,7 +319,7 @@ class Journal:
         lines = previous or [
             dict(
                 id=uuid4().hex,
-                line=i + 2,
+                line=source_rows[i] if source_rows else i + 2,
                 original_ticket=[r[k].strip() for k in ("plan_id", "center_id", "center_sap")],
             )
             for i, r in enumerate(rows)
@@ -263,12 +352,18 @@ class Journal:
     def retire_sizes(
         db: Session, completed: set[str], publishing: str | None, expected: str | None
     ) -> None:
+        if publishing:
+            write = write_context.get()
+            assert write is not None
+            check_editor(db, write.owner, publishing, orders=True)
         # Retire across unopened batches too. A later deletion must not revive old sizes.
         found = False
         batches = db.execute(
-            text("""SELECT b.id,b.revision,r.sizes
+            text(f"""SELECT b.id,b.revision,r.sizes
              FROM order_batch b JOIN order_revision r ON b.id=r.batch
-             AND b.revision=r.revision WHERE r.sizes!='{}'""")
+             AND b.revision=r.revision WHERE r.sizes!='{{}}' AND b.status='active'
+             AND NOT EXISTS(SELECT 1 FROM calculation_job j WHERE j.batch=b.id
+             AND j.status IN {LOCKED})""")
         ).all()
         for batch, revision, raw in batches:
             sizes = json.loads(raw)
@@ -299,10 +394,24 @@ class Journal:
         expected: int,
         rows: list[dict[str, str]],
         sizes: dict[str, dict[str, str]],
+        *,
+        origin: str | None = None,
+        suppliers: list[str] | None = None,
     ) -> None:
         with self.transaction() as db:
             require_head(db)
+            check_editor(db, owner, batch, orders=True)
             self.append(db, owner, batch, expected, rows, sizes)
+            if origin is not None or suppliers is not None:
+                db.execute(
+                    text("""UPDATE order_batch SET origin=coalesce(:origin,origin),
+                         suppliers=coalesce(:suppliers,suppliers) WHERE id=:batch"""),
+                    dict(
+                        origin=origin,
+                        suppliers=encode(suppliers) if suppliers is not None else None,
+                        batch=batch,
+                    ),
+                )
 
     @staticmethod
     def _base(db: Session, owner: int, obj: str) -> str:
@@ -369,6 +478,8 @@ class Journal:
             raise AppError("DRAFT_SIZE", "草稿超过 50 MB", 413)
         with self.transaction() as db:
             current = self._base(db, owner, obj)
+            if obj != "master":
+                check_editor(db, owner, obj, orders=True)
             args = dict(owner=owner, obj=obj, base=base, created=now(), payload=data)
             last = (
                 db.scalar(

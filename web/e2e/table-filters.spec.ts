@@ -30,7 +30,7 @@ test('主数据先筛选再分页，排序保留跨页选中项，编辑后仍�
   await length.fill('99');
   await expect(length).toBeFocused();
   await length.blur();
-  await expect(first.getByLabel('长（mm） 第25行')).toHaveValue('2');
+  await expect(first.getByLabel('长（mm） 第26行')).toHaveValue('99');
   await sort.click();
   await expect(length).toHaveValue('99');
   await expect(first.getByLabel('物料编码 第26行')).toHaveValue('FILTER-26');
@@ -60,7 +60,7 @@ test('导入预览可搜索并多选，点空白处应用，保留完整待导�
   await menu.getByLabel('FILTER-P24').check();
   await drawer.getByRole('heading').click();
   await expect(drawer.locator('.mc-pager')).toContainText('共 2 条记录 / 筛选前 25 条');
-  await expect(drawer.getByRole('button', { name: '导入 25 条记录' })).toBeEnabled();
+  await expect(drawer.getByRole('button', { name: '应用到编辑表格（25 条）' })).toBeEnabled();
 });
 
 test('操作日志列筛选可命中首批 200 条以外的变更', async ({ page }) => {
@@ -89,4 +89,62 @@ test('操作日志列筛选可命中首批 200 条以外的变更', async ({ pag
   await menu.getByText('确定').click();
   await expect(dialog.locator('tbody tr')).toHaveCount(1);
   await expect(dialog.locator('tbody')).toContainText('LOG-200');
+});
+
+test('保存前保留筛选行位，保存后全选只影响仍在筛选内的行', async ({ page }) => {
+  const values = ['留样一', '留样二', '其他'].map((name, i) => ({
+    name,
+    sap_code: 'FILTER-' + (i + 1),
+    temperature: '2-8℃',
+    length_mm: '20',
+    width_mm: '10',
+    height_mm: '30',
+  }));
+  await page.route('**/api/v1/master', async (route) => {
+    const req = route.request();
+    if (req.method() === 'PUT') {
+      const snapshot = await (await page.request.get('/api/v1/master')).json();
+      return route.fulfill({
+        json: {
+          ...snapshot,
+          revision: 'updated',
+          data: { ...snapshot.data, pv: req.postDataJSON().data.pv },
+        },
+      });
+    }
+    const response = await route.fetch();
+    const base = await response.json();
+    base.data.pv = values;
+    await route.fulfill({ response, json: base });
+  });
+  await page.goto('/master-data#pv');
+  await page.getByRole('searchbox').fill('留样');
+  const rows = page.locator('tr.ant-table-row');
+  await expect(rows).toHaveCount(2);
+  const name = page.getByLabel('药品/物料名称 第1行', { exact: true });
+  await name.fill('退出范围');
+  await name.blur();
+  await expect(rows).toHaveCount(2);
+  await page.getByRole('button', { name: /保存全部更改/ }).click();
+  await expect(page.getByText(/主数据已保存/)).toBeVisible();
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByRole('searchbox')).toHaveValue('留样');
+  await expect(name).toHaveValue('留样二');
+  await page.getByLabel('全选筛选结果').check();
+  await expect(page.locator('.mc-bulk')).toContainText('已选 1 条');
+  await page.getByLabel('批量修改字段').selectOption('width_mm');
+  await page.getByLabel('批量修改值').fill('75');
+  await page.getByRole('button', { name: '批量修改' }).click();
+  await page
+    .locator('.ant-modal-confirm')
+    .getByRole('button', { name: /确\s*定/ })
+    .click();
+  await expect(page.locator('.ant-modal-confirm')).toHaveCount(0);
+  await expect(page.getByLabel('宽（mm） 第1行', { exact: true })).toHaveValue('75');
+  await page.getByRole('searchbox').clear();
+  await expect(rows).toHaveCount(3);
+  for (const [i, value] of ['10', '75', '10'].entries())
+    await expect(page.getByLabel('宽（mm） 第' + (i + 1) + '行', { exact: true })).toHaveValue(
+      value,
+    );
 });

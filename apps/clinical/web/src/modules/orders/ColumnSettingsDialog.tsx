@@ -8,7 +8,7 @@ type ColumnSettingsDialogProps = {
   hidden: string[];
   saving: boolean;
   onClose: () => void;
-  onSave: (hidden: string[]) => void;
+  onSave: (hidden: string[], reset?: boolean) => void;
 };
 
 export function ColumnSettingsDialog({
@@ -17,6 +17,7 @@ export function ColumnSettingsDialog({
   onClose,
   onSave,
 }: ColumnSettingsDialogProps) {
+  const [reset, setReset] = useState(false);
   const [search, find] = useState('');
   function preset(extra: string[]) {
     setCurrent(new Set(defaultHidden.filter((k) => !extra.includes(k))));
@@ -52,7 +53,7 @@ export function ColumnSettingsDialog({
           className="btn primary order-action"
           disabled={saving || current.size >= ORDER_COLUMNS.length}
           aria-busy={saving}
-          onClick={() => onSave(Array.from(current))}
+          onClick={() => onSave(Array.from(current), reset)}
         >
           {saving ? <PackingLoader label="正在保存…" /> : '应用并记住'}
         </button>
@@ -108,6 +109,16 @@ export function ColumnSettingsDialog({
           }
         >
           审计信息
+        </button>
+        <button
+          type="button"
+          className="btn sm"
+          onClick={() => {
+            setCurrent(new Set(defaultHidden));
+            setReset(true);
+          }}
+        >
+          恢复默认布局
         </button>
         <span className="muted">
           已选 {ORDER_COLUMNS.length - current.size} / {ORDER_COLUMNS.length} 列

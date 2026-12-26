@@ -6,7 +6,7 @@ from dataclasses import replace
 from io import BytesIO
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 
 from alds.adapters.persistence.collaboration import write_context
@@ -15,9 +15,9 @@ from alds.api.dependencies import get_dataset_service, get_order_session, requir
 from alds.api.schemas.orders import (
     DimensionItem,
     DimensionUpdate,
+    OrderDraftRow,
     OrderImportResult,
     OrderListResponse,
-    OrderRow,
     OrderRowsUpdate,
 )
 from alds.application.datasets import DatasetService
@@ -29,8 +29,22 @@ from alds.shared.errors import AppError
 router = APIRouter()
 
 
-def _to_models(rows: list[dict[str, str]]) -> list[OrderRow]:
-    return [OrderRow.model_validate(row) for row in rows]
+def _to_models(rows: list[dict[str, str]]) -> list[OrderDraftRow]:
+    models = []
+    for row in rows:
+        # Preserve the numeric wire format for existing valid drafts. Never coerce invalid text.
+        qty = row["qty"]
+        if (
+            qty.isascii()
+            and qty.isdecimal()
+            and not qty.startswith("0")
+            and len(qty) <= 16
+            and int(qty) <= 9007199254740991
+        ):
+            models.append(OrderDraftRow.model_validate({**row, "qty": int(qty)}))
+        else:
+            models.append(OrderDraftRow.model_validate(row))
+    return models
 
 
 @router.get("/orders/template")
@@ -67,23 +81,44 @@ def exit_sample(request: Request) -> OrderListResponse:
 @router.post("/orders/import", response_model=OrderImportResult)
 def import_orders(
     request: Request,
-    check_duplicate: bool = False,
-    file: UploadFile = File(...),
+    sheet: str | None = None,
+    origin: str = Query("苏州", min_length=1, max_length=128),
+    supplier: list[str] | None = Query(None),
+    file: list[UploadFile] = File(...),
     session: OrderSession = Depends(get_order_session),
 ) -> OrderImportResult:
+    if request.state.workspace is not request.state.workspaces.original:
+        raise AppError("SAMPLE_ONLY", "请退出示例模式后导入订单", 409)
+    if len(file) != 1:
+        raise AppError("ONE_FILE_REQUIRED", "每次只能上传一个订单文件", 422)
     warnings: list[str] = []
-    content = file.file.read()
-    filename = file.filename or "orders.xlsx"
+    content = file[0].file.read()
+    filename = file[0].filename or "orders.xlsx"
     write = write_context.get()
     target = OrderSession() if write else session
-    rows = target.import_file(filename, content, warnings=warnings)
+    rows = target.import_file(
+        filename, content, warnings=warnings, sheet=sheet, origin=origin, suppliers=supplier
+    )
     batch = None
     if write:
         batch = request.app.state.journal.create(
-            write.owner, filename, content, rows, warnings, check_duplicate
+            write.owner,
+            filename,
+            content,
+            rows,
+            warnings,
+            sheet=target.sheet,
+            lines=target.source_rows,
+            origin=origin,
+            suppliers=supplier,
         )
     return OrderImportResult(
-        batch_id=batch, orders=_to_models(rows), imported=len(rows), warnings=warnings
+        batch_id=batch,
+        orders=_to_models(rows),
+        imported=len(rows),
+        warnings=warnings,
+        sheet=target.sheet,
+        source_rows=target.source_rows,
     )
 
 
@@ -95,7 +130,14 @@ def list_orders(
     rows, filename, revision, warnings, temporary = session.snapshot()
     products = service.repository.latest("pv")
     items = dimension_items(rows, temporary, products.rows if products else ())
+    for item in items:
+        item["line_numbers"] = [session.source_rows[n - 1] for n in item["line_numbers"]]
     return OrderListResponse(
+        number=session.number,
+        sheet=session.sheet,
+        source_rows=session.source_rows,
+        origin=session.origin,
+        suppliers=session.suppliers,
         rows=_to_models(rows),
         filename=filename,
         revision=revision,
@@ -107,14 +149,17 @@ def list_orders(
 
 @router.put("/orders", response_model=OrderListResponse)
 def update_orders(
+    request: Request,
     payload: OrderRowsUpdate,
     service: DatasetService = Depends(get_dataset_service),
     session: OrderSession = Depends(get_order_session),
 ) -> OrderListResponse:
-    if write_context.get() and not session.batch:
-        raise AppError("BATCH_REQUIRED", "请先选择批次", 409)
+    if write := write_context.get():
+        if not session.batch:
+            raise AppError("BATCH_REQUIRED", "请先选择任务", 409)
+        request.app.state.journal.require_editable(write.owner, session.batch)
     rows = [{key: str(value) for key, value in row.model_dump().items()} for row in payload.rows]
-    session.replace(rows, payload.revision)
+    session.replace(rows, payload.revision, origin=payload.origin, suppliers=payload.suppliers)
     return list_orders(session, service)
 
 
@@ -130,6 +175,7 @@ def set_dimensions(
     if write := write_context.get():
         if not session.batch:
             raise AppError("BATCH_REQUIRED", "请先选择批次", 409)
+        request.app.state.journal.require_editable(write.owner, session.batch)
         write_context.set(replace(write, revision=str(payload.revision)))
     update_dimensions(
         session,
