@@ -38,7 +38,9 @@ export function DataPreparationPage() {
   const [error, setError] = useState('');
 
   const [importError, setImportError] = useState('');
-  const [sheets, setSheets] = useState<{ file: File; names: string[] }>();
+  const [pendingFile, setPendingFile] = useState<File>();
+  const [sheets, setSheets] = useState<string[]>();
+  const submitting = useRef(false);
   const [origin, setOrigin] = useState('苏州');
   const [chosen, setChosen] = useState<string[]>([]);
   function configure(city: string, carriers: string[]) {
@@ -81,38 +83,42 @@ export function DataPreparationPage() {
     void load();
   }, [load]);
 
-  const importOrderFile = async (files: FileList | File[] | null, sheet?: string) => {
-    if (!files || files.length === 0) {
-      return;
-    }
+  const selectOrderFile = (files: FileList | null) => {
+    if (!files?.length || busy || sheets) return;
     if (datasets?.sample_mode) return showToast('请退出示例模式后导入订单', 'error');
     if (files.length !== 1) return showToast('每次只能导入一个订单文件，请重新选择', 'error');
-    const file = files[0];
+    setImportError('');
+    setPendingFile(files[0]);
+  };
+
+  const submitOrderFile = async (sheet?: string) => {
+    if (!pendingFile || busy || submitting.current || datasets?.sample_mode) return;
+    submitting.current = true;
     setSheets(undefined);
     setImportError('');
     setActivity('正在导入订单明细…');
     try {
-      const result = await importOrders(file, sheet, origin, active);
+      const result = await importOrders(pendingFile, sheet, origin, active);
       if (result.batch_id) {
         seedDispatch(result.batch_id, origin, active);
         selectBatch(result.batch_id, undefined, true);
+        setPendingFile(undefined);
         return;
       }
       store.setDispatch(origin, active);
       showToast(`已载入 ${result.imported} 行订单`, 'success');
       if (result.imported) {
+        setPendingFile(undefined);
         useWorkbenchStore.setState({ simulationId: null });
         navigate('/order-verification');
       }
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === 'SHEET_REQUIRED')
-        setSheets({ file, names: caught.details.map((d) => String(d.value)) });
+        setSheets(caught.details.map((d) => String(d.value)));
       else setImportError(caught instanceof Error ? caught.message : String(caught));
     } finally {
+      submitting.current = false;
       setActivity('');
-      if (orderFileRef.current) {
-        orderFileRef.current.value = '';
-      }
     }
   };
 
@@ -175,8 +181,8 @@ export function DataPreparationPage() {
             {datasets.sample_mode
               ? '当前为示例模式，退出后可继续处理正式任务。'
               : account.id
-                ? '选择始发仓和参选供应商。每次导入都会创建独立任务。'
-                : '选择始发仓和供应商，导入订单后即可核对明细。'}
+                ? '选择始发仓、参选供应商和订单文件，确认提交后创建发运任务。'
+                : '选择始发仓、供应商和订单文件，确认提交后核对明细。'}
           </p>
         </div>
         <DispatchScene />
@@ -191,15 +197,15 @@ export function DataPreparationPage() {
       >
         <div className="sheet-picker">
           <p>
-            {sheets?.file.name} · 共 {sheets?.names.length} 张工作表
+            {pendingFile?.name} · 共 {sheets?.length} 张工作表
           </p>
           <div>
-            {sheets?.names.map((sheet) => (
+            {sheets?.map((sheet) => (
               <button
                 type="button"
                 key={sheet}
                 disabled={busy}
-                onClick={() => void importOrderFile([sheets.file], sheet)}
+                onClick={() => void submitOrderFile(sheet)}
               >
                 <TableOutlined aria-hidden />
                 {sheet}
@@ -344,14 +350,17 @@ export function DataPreparationPage() {
               hidden
               ref={orderFileRef}
               disabled={busy}
-              onChange={(event) => void importOrderFile(event.target.files)}
+              onChange={(event) => {
+                selectOrderFile(event.currentTarget.files);
+                event.currentTarget.value = '';
+              }}
             />
           )}
           <div
             className={'prep-drop' + (dragging ? ' over' : '')}
             onDragOver={(event) => {
               event.preventDefault();
-              if (!busy) setDragging(true);
+              if (!busy && !sampleReady) setDragging(true);
             }}
             onDragLeave={(event) => {
               if (!(
@@ -363,31 +372,69 @@ export function DataPreparationPage() {
             onDrop={(event) => {
               event.preventDefault();
               setDragging(false);
-              if (!busy) void importOrderFile(event.dataTransfer.files);
+              selectOrderFile(event.dataTransfer.files);
             }}
           >
-            <button
-              type="button"
-              disabled={busy || sampleReady}
-              className="prep-upload"
-              onClick={chooseFile}
-            >
-              <OrderSheet loaded={sampleReady} />
-              {sampleReady ? (
-                <>
-                  <b>示例发运订单.xlsx</b>
+            {pendingFile ? (
+              <>
+                <div className="prep-upload" role="status">
+                  <OrderSheet loaded />
+                  <b>{pendingFile.name}</b>
                   <span>
-                    已载入 {orders.row_count} 行 / {orders.ticket_count} 票订单
+                    {pendingFile.size >= 1024 * 1024
+                      ? `${(pendingFile.size / (1024 * 1024)).toFixed(1)} MB`
+                      : `${Math.ceil(pendingFile.size / 1024)} KB`}{' '}
+                    · {dragging ? '松开以更换文件' : '待提交'}
                   </span>
-                </>
-              ) : (
-                <>
-                  <b>{dragging ? '松开以导入订单' : '拖放订单文件至此'}</b>
-                  <span>支持 .xlsx、.xls 和 .csv 格式</span>
-                  <strong className="dispatch-next">选择文件并导入</strong>
-                </>
-              )}
-            </button>
+                </div>
+                <div className="dispatch-actions prep-file-actions">
+                  <button type="button" disabled={busy} onClick={chooseFile}>
+                    更换文件
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setPendingFile(undefined);
+                      setImportError('');
+                    }}
+                  >
+                    移除文件
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="dispatch-next"
+                  disabled={busy || !!sheets}
+                  onClick={() => void submitOrderFile()}
+                >
+                  确认提交 <ArrowRightOutlined aria-hidden />
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={busy || sampleReady}
+                className="prep-upload"
+                onClick={chooseFile}
+              >
+                <OrderSheet loaded={sampleReady} />
+                {sampleReady ? (
+                  <>
+                    <b>示例发运订单.xlsx</b>
+                    <span>
+                      已载入 {orders.row_count} 行 / {orders.ticket_count} 票订单
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <b>{dragging ? '松开以选择文件' : '拖放订单文件至此'}</b>
+                    <span>支持 .xlsx、.xls 和 .csv 格式</span>
+                    <strong className="dispatch-next">选择文件</strong>
+                  </>
+                )}
+              </button>
+            )}
             {sampleReady && (
               <button
                 className="dispatch-next"
@@ -404,25 +451,24 @@ export function DataPreparationPage() {
           {importError && (
             <div className="import-error" role="alert">
               {importError}
-              <button type="button" className="plain" onClick={chooseFile} disabled={busy}>
-                重新选择文件
-              </button>
             </div>
           )}
-          <div className="dispatch-actions">
-            <span>
-              {datasets.sample_mode ? '示例数据 · 退出后可导入正式订单' : '没有订单文件？'}
-            </span>
-            <button disabled={busy} onClick={() => void loadSample()}>
-              <ExperimentOutlined aria-hidden />{' '}
-              {datasets.sample_mode ? '重新载入示例' : '载入示例'}
-            </button>
-            {datasets.sample_mode && (
-              <button disabled={busy} onClick={() => void loadSample(true)}>
-                退出示例
+          {!pendingFile && (
+            <div className="dispatch-actions">
+              <span>
+                {datasets.sample_mode ? '示例数据 · 退出后可导入正式订单' : '没有订单文件？'}
+              </span>
+              <button disabled={busy} onClick={() => void loadSample()}>
+                <ExperimentOutlined aria-hidden />{' '}
+                {datasets.sample_mode ? '重新载入示例' : '载入示例'}
               </button>
-            )}
-          </div>
+              {datasets.sample_mode && (
+                <button disabled={busy} onClick={() => void loadSample(true)}>
+                  退出示例
+                </button>
+              )}
+            </div>
+          )}
         </section>
         <DispatchSummary key={datasets.workspace_id} data={datasets} />
       </div>

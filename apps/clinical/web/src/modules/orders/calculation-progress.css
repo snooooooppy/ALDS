@@ -124,7 +124,7 @@
 }
 .calculation-live {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 24%;
+  grid-template-columns: minmax(0, 1fr) 30%;
   gap: 12px;
   align-items: center;
   padding: 16px 20px;
@@ -133,9 +133,6 @@
   background: #f5f9fd;
 }
 .calculation-range {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
   margin: 0 0 10px;
   color: #112d4e;
 }
@@ -143,35 +140,11 @@
   color: #006ba6;
   font-size: 16px;
 }
-.calculation-plan {
-  margin-inline-start: auto;
-  max-width: 38%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: #006ba6;
-  font-weight: 600;
-}
 .calculation-status {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 10px;
   overflow-wrap: anywhere;
 }
 .packing-log {
   color: #006ba6;
-}
-@media (min-width: 790px) {
-  .calculation-status > :not(.calculation-label) + .packing-log {
-    padding-inline-start: 10px;
-    border-inline-start: 1px solid #bfcedf;
-  }
-}
-@media (max-width: 789px) {
-  .packing-log {
-    flex-basis: 100%;
-  }
 }
 .calculation-stats {
   display: grid;

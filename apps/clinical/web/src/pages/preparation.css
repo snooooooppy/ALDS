@@ -54,7 +54,6 @@
 }
 .preparation .dispatch-row > a,
 .dispatch-actions button,
-.prep-replace,
 .prep-downloads a {
   display: inline-flex;
   gap: 6px;
@@ -273,10 +272,6 @@
 .prep-drop:has(button.dispatch-next) .prep-upload {
   padding-block: 20px 4px;
 }
-.prep-replace {
-  margin-top: 2px;
-}
-.prep-upload:hover .prep-replace,
 .dispatch-actions button:hover {
   text-decoration: underline;
 }
@@ -299,6 +294,26 @@ button.dispatch-next {
 }
 .dispatch-actions button + button {
   margin-left: 6px;
+}
+.dispatch-actions.prep-file-actions {
+  margin-top: 0;
+}
+.prep-file-actions button {
+  min-height: 36px;
+}
+.prep-file-actions button:last-child {
+  color: var(--ink2);
+}
+.prep-drop:has(.prep-file-actions) .dispatch-next {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+@media (pointer: coarse) {
+  .prep-file-actions button,
+  .prep-drop button.dispatch-next {
+    min-height: 44px;
+  }
 }
 .dispatch-summary {
   align-content: start;
@@ -645,13 +660,12 @@ button.dispatch-next {
   margin-left: auto;
 }
 .import-error {
+  margin-top: 12px;
+  border-radius: 6px;
   padding: 12px;
   background: var(--badbg);
   color: var(--bad);
   overflow-wrap: anywhere;
-}
-.import-error button {
-  margin-inline-start: 12px;
 }
 @media (max-width: 640px) {
   .dispatch-links a {

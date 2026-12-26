@@ -11,7 +11,6 @@ const job = {
   deferred: 3,
   number: 'ORD-007',
   filename: '订单.xlsx',
-  plans: ['P1'],
 };
 
 afterEach(() => {
@@ -39,26 +38,20 @@ it('排队只显示当前名次、实际耗时和范围，状态待核实时不�
   expect(screen.queryByText('等待测算')).toBeNull();
 });
 
-it('实时进度后直接显示轮播文案，切换时保留范围和转后台操作', () => {
+it('测算时只显示一条原文，进度变化不重置轮播，保留范围和转后台操作', () => {
   vi.useFakeTimers();
   vi.spyOn(Math, 'random').mockReturnValue(0.5);
   const progress = (phase: string) => (
-    <CalculationProgress
-      {...job}
-      plans={['P1', 'P2']}
-      phase={phase}
-      stage={2}
-      controls={<button>转入后台</button>}
-    />
+    <CalculationProgress {...job} phase={phase} stage={2} controls={<button>转入后台</button>} />
   );
   const phase = '已核验 91 组组合，正在复核低价箱型';
   const { rerender } = render(progress(phase));
   const message = () => screen.getByText((text) => packingMessages.includes(text));
   const first = message().textContent;
-  expect(screen.getByRole('status')).toHaveTextContent(phase);
-  expect(screen.getByRole('status').nextElementSibling).toBe(message());
-  expect(screen.getByRole('dialog')).not.toHaveTextContent(/示例|示意|模拟/);
-  expect(screen.getByRole('dialog')).toHaveTextContent('P1');
+  expect(screen.getByRole('status').textContent).toBe(first);
+  expect(screen.getByRole('dialog')).not.toHaveTextContent(/已核验|复核低价箱型|示例|示意|模拟/);
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '智能装箱计算中');
+  expect(screen.getByRole('dialog')).toHaveTextContent('本次纳入 37 票，暂缓 3 票');
   act(() => {
     vi.advanceTimersByTime(1200);
   });
@@ -67,12 +60,13 @@ it('实时进度后直接显示轮播文案，切换时保留范围和转后台�
   act(() => {
     vi.advanceTimersByTime(800);
   });
-  expect(screen.getByRole('dialog')).toHaveTextContent('P2');
   expect(message().textContent).not.toBe(first);
-  expect(screen.getByRole('status')).toHaveTextContent(/^已完成比价 19 \/ 37 票$/);
+  expect(screen.getByRole('status').textContent).toBe(message().textContent);
+  expect(screen.getByRole('dialog')).not.toHaveTextContent('已完成比价 19 / 37 票');
   expect(screen.getByRole('button', { name: '转入后台' })).toBeEnabled();
   const current = message().textContent;
   rerender(progress('正在重新连接'));
+  expect(screen.getByRole('heading', { name: '正在重新连接' })).toBeInTheDocument();
   expect(screen.queryByText((text) => packingMessages.includes(text))).toBeNull();
   act(() => {
     vi.advanceTimersByTime(3000);
