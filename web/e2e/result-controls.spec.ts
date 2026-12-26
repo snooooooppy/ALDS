@@ -583,6 +583,12 @@ test('测算时显示阶段，最高单箱装载率排序在修改保存后保�
   expect(placed).toEqual([true, true]);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(dialog.locator('.packing-parcel').first()).toHaveCSS('animation-name', 'none');
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(log.getByText('算法示意')).toBeInViewport();
+  const message = log.locator('li span').last();
+  await expect(message).toBeInViewport();
+  expect(await message.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 1366, height: 768 });
   await page.keyboard.press('Escape');
   await expect(dialog).toBeVisible();
   release();
