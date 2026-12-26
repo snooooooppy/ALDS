@@ -54,11 +54,19 @@ export function reviewImport(tab: Tab, rows: Row[], data: Tables, saved = data) 
   for (const [key, group] of groups) {
     const [first, ...others] = group;
     const conflict = others.some((r) => Object.keys(differences(tab, first, r)).length);
-    if (conflict || duplicate.has(key)) {
+    const inactive = existing.get(key)?.enabled === '0';
+    const disabled = inactive || group.some((r) => r._disabled === key);
+    if (disabled || conflict || duplicate.has(key)) {
       for (const row of group) {
         changes.set(row.id, { action: '冲突' });
         errors.set(row.id, {
-          [keys[tab].at(-1)!]: conflict ? '文件内同一业务键内容冲突' : '表格中业务键重复，请先修正',
+          [keys[tab].at(-1)!]: disabled
+            ? inactive
+              ? '业务键已停用，请先在编辑表格中启用'
+              : '业务键已停用，请先在停用与恢复中启用'
+            : conflict
+              ? '文件内同一业务键内容冲突'
+              : '表格中业务键重复，请先修正',
           ...errors.get(row.id),
         });
       }

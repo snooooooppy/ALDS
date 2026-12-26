@@ -261,6 +261,7 @@ def order_gaps(
         if arrival := _arrival_key(raw.get("arrival_time", "")):
             arrivals[line["order_id"]].add(arrival)
     priced: dict[str, set[str]] = {}
+    missing_route: set[str] = set()
     ticket_rows: dict[str, list[int]] = defaultdict(list)
 
     def report(oid: str, issue: OrderIssue) -> None:
@@ -319,6 +320,7 @@ def order_gaps(
         priced.setdefault(oid, selected.copy()).intersection_update(candidates)
         if candidates:
             continue
+        missing_route.add(oid)
         problems = [
             issue
             for sid in sorted(selected)
@@ -336,7 +338,8 @@ def order_gaps(
             )
             report(oid, OrderIssue(row, field, message, problem.master))
     for oid, options in priced.items():
-        if options or oid in gaps:
+        # Distinguish a missing route from disjoint carriers, even when dimensions are missing.
+        if options or oid in missing_route:
             continue
         message = "请维护同一供应商覆盖整票温区的箱型及报价"
         gaps[oid].append(message)
@@ -378,3 +381,27 @@ def duration_impact(geo: list[Row], quotes: list[Row], limit: dict[str, Any]) ->
         examples=[f"{sid} · {origin} → {dest} · {zone}" for sid, origin, dest, zone in blocked[:3]],
         warnings=rules.warnings(),
     )
+
+
+def lost_routes(
+    previous: dict[str, list[Row]],
+    current: dict[str, list[Row]],
+    before: dict[str, Any] | None,
+    after: dict[str, Any] | None,
+) -> list[str]:
+    """Compare the actual sets of serviceable routes, including changes to boxes and prices."""
+
+    def usable(data: dict[str, list[Row]], limit: dict[str, Any] | None) -> set[tuple[str, ...]]:
+        boxes = {M.business_key("geo", b): b for b in data["geo"]}
+        rules = DurationRules(limit)
+        return {
+            (q["supplier_id"], M.city(q["origin_city"]), M.city(q["dest_city"]), q["temperature"])
+            for q in data["quotes"]
+            if not _route_issue(boxes.get(M.business_key("geo", q)), q)
+            and not rules.exclusion(q["supplier_id"], q["box_id"], q["duration_hours"])
+        }
+
+    return [
+        f"{sid} · {origin} → {dest} · {zone}"
+        for sid, origin, dest, zone in sorted(usable(previous, before) - usable(current, after))
+    ]

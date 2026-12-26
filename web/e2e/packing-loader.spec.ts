@@ -1,4 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
+import { exitSample } from './formal-workspace';
+
+test.beforeEach(exitSample);
 
 async function pauseRequest(page: Page, path: string) {
   let resume!: () => void;
@@ -32,7 +35,7 @@ test('路由和配置加载使用装箱动效，读取批次时仍可配置发�
   await expect(loading).toContainText('正在读取发运配置');
   await expect(loading.locator('use')).toHaveAttribute('href', '#packing-box');
   showForm();
-  await expect(page.locator('.prep-recent .packing-loader')).toContainText('正在读取已确认批次');
+  await expect(page.locator('.prep-recent .packing-loader')).toContainText('正在读取已确认');
   await expect(page.locator('.prep-upload')).toBeEnabled();
   await expect(page.locator('.prep-empty')).toHaveCount(0);
   showReports();
@@ -58,13 +61,13 @@ test('下载时位置不变，保留模板文件名，导入出错后恢复操�
   expect((await download).suggestedFilename()).toBe('待分析订单信息模板.xlsx');
   await expect(template).toHaveAttribute('aria-busy', 'false');
 
-  await page.route('**/api/v1/orders/import', (route) =>
+  await page.route('**/api/v1/orders/import*', (route) =>
     route.fulfill({
       status: 422,
       json: { code: 'INVALID_FILE', message: '请核对订单文件' },
     }),
   );
-  const release = await pauseRequest(page, '**/api/v1/orders/import');
+  const release = await pauseRequest(page, '**/api/v1/orders/import*');
   await page.locator('.dispatch-form input[type=file]').setInputFiles({
     name: 'empty.csv',
     mimeType: 'text/csv',

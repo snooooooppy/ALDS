@@ -1,5 +1,6 @@
 import { ResizableTable, ResizeHeader } from '@alds/workbench/resizable-table';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { ask } from '@/shared/components/decision';
 import {
   previewAdjustment,
   saveAdjustment,
@@ -8,7 +9,14 @@ import {
   type SegmentAdjustment,
 } from '@/services/api';
 import { useHeaderFilters } from '@alds/workbench/table';
-import { boxLabel, canRecheck, changeMarker, failureMessage, validBoxCount } from './selectors';
+import {
+  boxLabel,
+  canRecheck,
+  changeMarker,
+  failureMessage,
+  money,
+  validBoxCount,
+} from './selectors';
 import { Modal } from '@/shared/components/Modal';
 import { PackingLoader } from '@/shared/components/AsyncState';
 
@@ -56,12 +64,12 @@ export function AdjustmentDialog({
     }));
   const [rows, setRows] = useState<Row[]>(() => rowsFor(order, supplier));
   const [editing, setEditing] = useState<Row | null>(null);
-  const [preview, setPreview] = useState<AdjustmentResult | null>(null);
+  const [currentOrder, setCurrentOrder] = useState(order);
+  const [preview, setPreview] = useState(false);
   const [activity, setActivity] = useState('');
   const busy = !!activity;
   const [error, setError] = useState('');
 
-  const currentOrder = preview?.order ?? order;
   const segments = new Map(
     currentOrder.proposals
       .find((p) => p.supplier_id === supplier)
@@ -88,17 +96,15 @@ export function AdjustmentDialog({
 
   function edit(row: Row, patch: Partial<Row>) {
     setError('');
-    setPreview(null);
+    setPreview(false);
+    if (patch.boxId !== undefined && patch.boxId !== row.boxId) patch.unitPrice = '';
     setRows((current) => current.map((r) => (r.unitId === row.unitId ? { ...r, ...patch } : r)));
   }
 
-  // A preview is transient. Save the full delta against the persisted order.
-  const originals = new Map(
-    order.proposals.find((p) => p.supplier_id === supplier)?.segments.map((s) => [s.unit_id, s]),
-  );
+  // Each accepted preview carries a fresh draft token. Only submit additional changes.
   const updates: SegmentAdjustment[] = [];
   for (const row of rows) {
-    const original = originals.get(row.unitId);
+    const original = segments.get(row.unitId);
     if (!original || original.box_parts?.length) continue;
     const price = contractOnly ? null : row.unitPrice.trim() || null;
     if (
@@ -115,7 +121,7 @@ export function AdjustmentDialog({
       reset_price: !contractOnly && !price && !!original.manual_price,
     });
   }
-  const switchTo = supplier === order.selected_supplier_id ? undefined : supplier;
+  const switchTo = supplier === currentOrder.selected_supplier_id ? undefined : supplier;
   const changed = !!switchTo || updates.length > 0;
 
   const run = async (saved: boolean) => {
@@ -134,16 +140,16 @@ export function AdjustmentDialog({
       const body = {
         supplier_id: switchTo,
         segments: updates,
-        expected_revision: order.revision,
-        draft_id: order.draft_id,
+        expected_revision: currentOrder.revision,
+        draft_id: currentOrder.draft_id,
       };
       const result = saved
         ? await saveAdjustment(simulationId, order.order_id, body)
         : await previewAdjustment(simulationId, order.order_id, body);
-      if (saved) {
-        onApplied(result, true);
-      } else {
-        setPreview(result);
+      onApplied(result, saved);
+      if (!saved) {
+        setCurrentOrder(result.order);
+        setPreview(true);
         setRows(rowsFor(result.order, supplier));
       }
     } catch (caught) {
@@ -153,10 +159,27 @@ export function AdjustmentDialog({
     }
   };
 
+  const canSave = !busy && !!rows.length && !incomplete && (changed || !!currentOrder.draft_id);
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if ((!e.ctrlKey && !e.metaKey) || e.key.toLowerCase() !== 's' || e.isComposing) return;
+      e.preventDefault();
+      if (canSave) void run(true);
+    }
+    window.addEventListener('keydown', shortcut, true);
+    return () => window.removeEventListener('keydown', shortcut, true);
+  });
+
   return (
     <Modal
       title={`调整订单 ${order.order_id}`}
-      onClose={onClose}
+      onClose={async () => {
+        if (
+          !busy &&
+          (!changed || (await ask('放弃本次尚未预览的输入？已通过的预览仍可在结果页继续调整。')))
+        )
+          onClose();
+      }}
       footer={
         <div className="adjustment-actions">
           {busy && <PackingLoader className="adjustment-progress" label={activity} />}
@@ -171,10 +194,10 @@ export function AdjustmentDialog({
           <button
             type="button"
             className="btn sm primary"
-            disabled={busy || !rows.length || incomplete || (!changed && !currentOrder.draft_id)}
+            disabled={!canSave}
             onClick={() => void run(true)}
           >
-            保存
+            保存本票调整
           </button>
         </div>
       }
@@ -185,7 +208,7 @@ export function AdjustmentDialog({
           <select
             className="input"
             value={supplier}
-            disabled={busy || !!preview}
+            disabled={busy || !!currentOrder.draft_id}
             onChange={(event) => {
               setError('');
               setSupplier(event.target.value);
@@ -311,6 +334,23 @@ export function AdjustmentDialog({
                         value={row.unitPrice}
                         onChange={(event) => edit(row, { unitPrice: event.target.value })}
                       />
+                      <div className="contract-price">
+                        {row.boxId === segment?.box_id
+                          ? '合同单价 ' +
+                            money(
+                              segment.manual_price
+                                ? segment.manual_changes?.unit_price
+                                : segment.unit_price,
+                            )
+                          : '预览后获取新合同价'}
+                        <button
+                          className="plain"
+                          disabled={busy || !row.unitPrice}
+                          onClick={() => edit(row, { unitPrice: '' })}
+                        >
+                          恢复合同价
+                        </button>
+                      </div>
                     </td>
                   )}
                 </tr>
@@ -322,9 +362,9 @@ export function AdjustmentDialog({
       {error ? <p className="form-error">{error}</p> : null}
       {preview ? (
         <div className="notice">
-          预览金额：<strong>{preview.order.current_amount ?? '—'}</strong> · 状态：
-          {preview.order.status.text}
-          <div className="muted">仅预览，保存后生效。</div>
+          预览金额 <strong>{money(currentOrder.current_amount)}</strong> ·{' '}
+          {currentOrder.status.text}
+          <div className="muted">已更新结果页预览，可关闭弹窗查看 3D，保存后生效。</div>
         </div>
       ) : null}
     </Modal>

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from copy import deepcopy
 from typing import Any
 
 from alds.application.master_data import require_eligible
@@ -144,6 +145,29 @@ def _switch_supplier(
     )
     if comparison is None:
         raise AppError("ORDER_NOT_FOUND", "未找到该订单", 404)
+    if comparison.get("selected_supplier") != supplier_id:
+        # Switching carriers replaces all manual constraints for this ticket with
+        # the new carrier's own frozen offer, even when switching back later.
+        initial = deepcopy(session.recommendations[oid])
+        # A previously unverified carrier can gain a checked bill after manual review.
+        # Keep that specific feasible bill when the initial run had none.
+        for index, offer in enumerate(initial["proposals"]):
+            if offer["supplier_id"] == supplier_id and not offer.get("complete"):
+                recovered = next(
+                    (
+                        p
+                        for p in comparison["proposals"]
+                        if p["supplier_id"] == supplier_id
+                        and p.get("complete")
+                        and p.get("under_constraint", True)
+                    ),
+                    None,
+                )
+                if recovered:
+                    initial["proposals"][index] = recovered
+        comparison.clear()
+        comparison.update(initial)
+        work.setdefault("_before_manual", {}).pop(oid, None)
     proposal = next(
         (
             item
@@ -193,13 +217,14 @@ def _manual_specs(
             segment = dict(unit_id=uid, box_id=boxes[0]["box_id"], box_count=boxes[0]["n"])
         zone = str(line.get("zone_id") or "")
         price = segment.get("unit_price")
-        if price is None and not segment.get("reset_price"):
+        boxes = line.get("boxes") or []
+        box = str(segment.get("box_id") or (boxes[0].get("box_id") if boxes else ""))
+        same_box = len(boxes) == 1 and boxes[0]["box_id"] == box
+        if same_box and price is None and not segment.get("reset_price"):
             for old in manual.get("segments") or []:
                 if old.get("zone_id") == zone and old.get("source") == MANUAL_SOURCE_PRICE:
                     price = old.get("unit_price")
                     break
-        boxes = line.get("boxes") or []
-        box = str(segment.get("box_id") or (boxes[0].get("box_id") if boxes else ""))
         if not box:
             raise AppError("MANUAL_BOX_REQUIRED", "请选择箱型", 422)
         count = segment.get("box_count")

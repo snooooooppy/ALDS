@@ -84,7 +84,7 @@ def test_price_reset_restores_independent_quotes(client: TestClient, suppliers: 
 
 @pytest.mark.parametrize(
     ("box", "count", "current", "rival"),
-    [("B4", 2, "300.00", "360.00"), ("B3", 1, "260.00", "300.00")],
+    [("B4", 2, "300.00", "240.00"), ("B3", 1, "260.00", "240.00")],
 )
 def test_price_reset_reprices_only_changed_packing(
     client: TestClient, box: str, count: int, current: str, rival: str
@@ -110,7 +110,7 @@ def test_price_reset_reprices_only_changed_packing(
     assert result["cost_summary"]["benchmark_count"] == 1
 
 
-def test_price_reset_keeps_another_carriers_override(client: TestClient) -> None:
+def test_switch_back_clears_another_carriers_override(client: TestClient) -> None:
     sim, path = _two_zone_quotes(client, ["S1", "S2"])
     oid = sim["orders"][0]["order_id"]
     segment = {"unit_id": oid + "#2-8℃", "box_id": "B1", "box_count": 1}
@@ -130,14 +130,14 @@ def test_price_reset_keeps_another_carriers_override(client: TestClient) -> None
         .raise_for_status()
         .json()
     )
-    assert restored["order"]["proposals"][1]["total_amount"] == "165.00"
+    assert restored["order"]["proposals"][1]["total_amount"] == "240.00"
     assert restored["cost_summary"] == sim["cost_summary"]
     switched = (
         client.patch(path, json={"expected_revision": 3, "supplier_id": "S2"})
         .raise_for_status()
         .json()
     )
-    assert switched["order"]["current_amount"] == "165.00"
+    assert switched["order"]["current_amount"] == "240.00"
 
 
 @pytest.mark.parametrize(
@@ -274,3 +274,98 @@ def test_differences_omit_unmatched_tickets():
     assert summary["benchmark_saving"] == "-0.75"
     assert summary["pool_difference"] == "-1.50"
     assert summary["benchmark_count"] == summary["pool_count"] == 1
+
+
+def test_37_selected_35_comparable_and_single_ticket_draft(client: TestClient) -> None:
+    _replace_master(
+        client,
+        pv=[["SAP1", "示例药品", "2-8℃", "100", "100", "100"]],
+        geo=[[s, "B1", "200", "200", "200", "2-8℃"] for s in ("S1", "S2")],
+        quotes=[
+            ["S1", "苏州", "北京", "2-8℃", "B1", "279.00", "24"],
+            ["S2", "苏州", "北京", "2-8℃", "B1", "300.00", "24"],
+            ["S1", "苏州", "上海", "2-8℃", "B1", "100.00", "24"],
+        ],
+    )
+    rows = [_order_row(f"P{i:02}", "01", "1") for i in range(40)]
+    for row in rows[35:37]:
+        row["医院所在城市"] = "上海"
+    for row in rows[37:]:
+        row["药物SAP编码"] = "MISSING"
+    client.post(
+        "/api/v1/orders/import", files={"file": ("forty.csv", _order_csv(rows))}
+    ).raise_for_status()
+    root = "/api/v1/simulations"
+    result = (
+        client.post(root, json={"parameters": {"suppliers": ["S1", "S2"]}})
+        .raise_for_status()
+        .json()
+    )
+    base = root + "/" + result["simulation_id"]
+    orders = [o["order_id"] for o in result["orders"]]
+    assert len(orders) == 37 and len(result["pending_orders"]) == 3
+    target = base + "/orders/" + _path_order_id(orders[0])
+
+    def summary(ids, draft=None):
+        return (
+            client.post(
+                base + "/shipment", json={"revisions": dict.fromkeys(ids, 0), "draft_id": draft}
+            )
+            .raise_for_status()
+            .json()["cost"]
+        )
+
+    all_orders = summary(orders)
+    assert (all_orders["current"], all_orders["pool_count"], all_orders["pool_difference"]) == (
+        "9965.00",
+        35,
+        "735.00",
+    )
+    comparable = summary(orders[1:])
+    assert (comparable["total"], comparable["pool_count"], comparable["pool_difference"]) == (
+        36,
+        34,
+        "714.00",
+    )
+    solo = summary(orders[:-1])
+    assert (solo["total"], solo["pool_count"], solo["pool_difference"]) == (36, 35, "735.00")
+    assert summary(orders[-2:])["pool_difference"] is None
+    draft = None
+    for price, saving in (("300.00", "0.00"), ("362.70", "-62.70")):
+        segment = dict(unit_id=orders[0], box_id="B1", box_count=1, unit_price=price)
+        preview = (
+            client.post(
+                target + "/preview",
+                json={"expected_revision": 0, "draft_id": draft, "segments": [segment]},
+            )
+            .raise_for_status()
+            .json()
+        )
+        draft = preview["order"]["draft_id"]
+        selected = summary(orders[:1], draft)
+        assert selected["pool_difference"] == saving and selected["pool_count"] == 1
+        assert selected["orders"][0]["quotes"][0]["amount"] == "279.00"
+        assert comparable == summary(orders[1:])
+    assert summary(orders, draft)["current"] == "10048.70"
+    assert summary(orders, draft)["pool_difference"] == "651.30"
+    for stale in (None, "stale"):
+        response = client.post(
+            base + "/shipment", json={"revisions": dict.fromkeys(orders, 0), "draft_id": stale}
+        )
+        assert response.status_code == 409 and response.json()["code"] == "DRAFT_CONFLICT"
+    assert (
+        client.post(
+            target + "/recalculate?revision=0&confirm_reset=true&draft_id=stale"
+        ).status_code
+        == 409
+    )
+    restored = (
+        client.post(
+            target + "/recalculate",
+            params={"revision": 0, "confirm_reset": True, "draft_id": draft},
+        )
+        .raise_for_status()
+        .json()
+    )
+    assert restored["order"]["draft_id"] is None
+    assert restored["cost_summary"] == all_orders

@@ -74,10 +74,11 @@ def test_order_summary_follows_edits_and_workspace_changes(client: TestClient) -
     [("orders/import", "file"), ("datasets/pv/import", "files"), ("master/pv/preview", "file")],
 )
 def test_upload_parsing_runs_off_the_event_loop(client: TestClient, route: str, field: str) -> None:
-    def parse(data: bytes, filename: str) -> Table:
+    def parse(data: bytes, filename: str, *, order_csv: bool = False) -> Table:
         with pytest.raises(RuntimeError):
             asyncio.get_running_loop()
-        return read_table(data, filename)
+        assert order_csv == is_order
+        return read_table(data, filename, order_csv=order_csv)
 
     is_order = route == "orders/import"
     module = orders if is_order else master_center

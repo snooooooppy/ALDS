@@ -10,6 +10,8 @@ export type ImpactSource = {
   quote_changes?: QuoteChanges;
 };
 export type Summary = {
+  lost: string[];
+  new_warnings: string[];
   excluded: number;
   routes: number;
   blocked: number;

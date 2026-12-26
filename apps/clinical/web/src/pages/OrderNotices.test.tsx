@@ -53,22 +53,16 @@ function show(Page: typeof SimulationSettingsPage | typeof SimulationResultsPage
   );
 }
 
-it('关闭核对提示可恢复补录和下载，重新校验仍拦截问题订单', async () => {
+it('全部暂缓时禁止测算，按票展开问题并允许补录或下载', async () => {
   show(SimulationSettingsPage);
-  const close = await screen.findByRole('button', { name: '关闭核对提示' });
-  fireEvent.click(close);
-  expect(screen.queryByText(/项待处理/)).toBeNull();
-  expect(screen.getByText('定位错误 (1)')).toBeEnabled();
-  const reopen = screen.getByRole('button', { name: '查看核对提示' });
-  expect(reopen).toHaveFocus();
-  fireEvent.click(reopen);
+  const button = await screen.findByRole('button', { name: '查看问题' });
+  expect(screen.getByText('暂无可测算订单')).toBeDisabled();
   expect(screen.getByText('补录尺寸')).toBeEnabled();
   expect(screen.getByText('下载待维护清单')).toBeEnabled();
-  fireEvent.click(screen.getByRole('button', { name: '关闭核对提示' }));
-  fireEvent.click(screen.getByText(/开始执行测算/));
+  fireEvent.click(button);
   expect(await screen.findByText('产品缺少包装尺寸')).toBeVisible();
-  expect(await screen.findByText(/1 项订单或主数据问题/)).toBeInTheDocument();
-  fireEvent.click(screen.getByText(/取\s*消/));
+  expect(screen.getByText(/核对问题 · 1 票 . 1 行 . 1 项/)).toBeVisible();
+  expect(screen.getByRole('button', { name: '第 1 行「SAP 编码」' })).toBeEnabled();
 });
 
 it('关闭结果提示后可恢复待维护订单及原因', async () => {
@@ -83,12 +77,12 @@ it('关闭结果提示后可恢复待维护订单及原因', async () => {
   fireEvent.click(screen.getByText('查看待维护订单及原因'));
   expect(await screen.findByText('温区缺失')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '关闭待维护提示' }));
-  expect(screen.queryByText(/本次模拟纳入/)).toBeNull();
+  expect(screen.queryByText(/整票暂缓/)).toBeNull();
   expect(screen.queryByText('温区缺失')).toBeNull();
   const reopen = screen.getByRole('button', { name: '查看待维护订单 (1)' });
   expect(reopen).toHaveFocus();
   fireEvent.click(reopen);
-  expect(screen.getByText(/本次模拟纳入 0 票，1 票待维护/)).toBeVisible();
+  expect(screen.getByText(/1 票待维护，整票暂缓/)).toBeVisible();
   fireEvent.click(screen.getByText('查看待维护订单及原因'));
   expect(await screen.findByText('温区缺失')).toBeVisible();
 });

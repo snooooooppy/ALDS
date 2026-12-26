@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from openpyxl import load_workbook
@@ -16,6 +16,7 @@ class ReadLimits:
     columns: int
     rows: int
     uncompressed_bytes: int
+    skip_leading_blank_csv_rows: bool = False
 
 
 class TableReadError(ValueError):
@@ -26,6 +27,7 @@ class TableReadError(ValueError):
 class Table:
     headers: tuple[str, ...]
     rows: tuple[tuple[str, ...], ...]
+    source_rows: tuple[int, ...] = field(default=(), compare=False)
 
 
 def _decode(raw: bytes) -> str:
@@ -60,22 +62,32 @@ def _read_csv(data: bytes, limits: ReadLimits) -> Table:
     reader = csv.reader(io.StringIO(_decode(data), newline=""))
     iterator = iter(reader)
     headers = next(iterator, None)
+    while (
+        limits.skip_leading_blank_csv_rows
+        and headers is not None
+        and not any(cell.strip() for cell in headers)
+    ):
+        headers = next(iterator, None)
     if headers is None:
         raise TableReadError("文件为空")
     checked = _check_headers(headers, limits)
 
     rows: list[tuple[str, ...]] = []
-    for line_no, row in enumerate(iterator, start=2):
+    source_rows = []
+    next_line = reader.line_num + 1
+    for row in iterator:
+        line_no, next_line = next_line, reader.line_num + 1
         if not any(cell.strip() for cell in row):
             continue
         if len(row) != len(checked):
             raise TableReadError(f"第 {line_no} 行有 {len(row)} 列，表头为 {len(checked)} 列")
+        source_rows.append(line_no)
         rows.append(tuple(cell.strip() for cell in row))
         if len(rows) > limits.rows:
             raise TableReadError(f"数据行数超过上限（{limits.rows}）")
     if not rows:
         raise TableReadError("文件没有数据行")
-    return Table(headers=checked, rows=tuple(rows))
+    return Table(headers=checked, rows=tuple(rows), source_rows=tuple(source_rows))
 
 
 def _check_zip_size(data: bytes, limits: ReadLimits) -> None:

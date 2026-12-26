@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { exitSample } from './formal-workspace';
+
+test.beforeEach(exitSample);
 
 test('已确认批次首屏展示三条，滚动续载并支持失败重试', async ({ page }) => {
   const requests: number[] = [];
@@ -21,7 +24,7 @@ test('已确认批次首屏展示三条，滚动续载并支持失败重试', as
     });
   });
   await page.goto('/data-preparation');
-  const list = page.getByRole('region', { name: '近期已确认批次' });
+  const list = page.getByRole('region', { name: '近期已确认' });
   const rows = list.locator('.dispatch-batch');
   const scroll = () => list.evaluate((el) => (el.scrollTop = el.scrollHeight));
   await expect(rows).toHaveCount(3);

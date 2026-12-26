@@ -56,6 +56,8 @@ def restore_database(backup: Path, target: Path) -> Path:
             ).fetchone():
                 with dst:
                     dst.execute("DELETE FROM clinical_session")
+                    if dst.execute("SELECT 1 FROM schema_meta WHERE key='tasks'").fetchone():
+                        dst.execute("UPDATE order_batch SET editor=NULL, edit_until=NULL")
                     if dst.execute(
                         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='calculation_job'"
                     ).fetchone():

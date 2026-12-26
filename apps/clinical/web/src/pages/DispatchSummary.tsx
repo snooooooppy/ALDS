@@ -1,4 +1,5 @@
-import { RelatedBatches } from './RelatedBatches';
+import { ActiveTasks } from './HistoryPage';
+import { account } from '@/services/httpClient';
 import { useLayoutEffect, useRef } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -28,15 +29,17 @@ function BatchRow({ batch }: { batch: Shipment }) {
         </b>
         <b>{currency.format(Number(batch.cost.current))}</b>
       </div>
+      {!batch.expired && (
+        <small>
+          {batch.order_ids.length} 票订单 · {batch.boxes.reduce((n, b) => n + b.count, 0)} 箱 ·{' '}
+          {[...new Set(batch.boxes.map((b) => b.supplier))].join('、')}
+        </small>
+      )}
       <small>
-        {batch.order_ids.length} 票订单 · {batch.boxes.reduce((n, b) => n + b.count, 0)} 箱 ·{' '}
-        {[...new Set(batch.boxes.map((b) => b.supplier))].join('、')}
-      </small>
-      <small>
-        {batch.report_id || batch.simulation_id.slice(0, 8)}
+        任务 {batch.batch_number || batch.report_id || batch.simulation_id.slice(0, 8)}
+        {batch.filename && ' · ' + batch.filename}
         {batch.committed_at && ' · ' + timestamp.format(new Date(batch.committed_at))}
       </small>
-      <RelatedBatches batch={batch} />
       {batch.expired ? (
         <span>报表已过保留期，已确认原票仍锁定</span>
       ) : (
@@ -44,6 +47,16 @@ function BatchRow({ batch }: { batch: Shipment }) {
           <Link to={'/simulation-results?report=' + encodeURIComponent(batch.simulation_id)}>
             查看结果
           </Link>
+          {batch.files?.includes('remaining') && (
+            <DownloadLink href={reportUrl(batch.simulation_id, 'remaining')}>
+              <DownloadOutlined aria-hidden />
+              下载剩余订单
+            </DownloadLink>
+          )}
+          <DownloadLink href={reportUrl(batch.simulation_id, 'zip')}>
+            <DownloadOutlined aria-hidden />
+            下载报表
+          </DownloadLink>
           <DownloadLink href={reportUrl(batch.simulation_id, 'simulation')}>
             <DownloadOutlined aria-hidden />
             模拟结果
@@ -88,18 +101,18 @@ function RecentBatches({ workspace }: { workspace: string }) {
   return (
     <section className="dispatch-panel prep-recent">
       <h2 id="recent-batches">
-        <HistoryOutlined aria-hidden /> 近期已确认批次
+        <HistoryOutlined aria-hidden /> 近期已确认
       </h2>
       {isPending ? (
-        <LoadingState label="正在读取已确认批次…" />
+        <LoadingState label="正在读取已确认…" />
       ) : !data ? (
         <button className="plain" onClick={() => void refetch()}>
-          批次读取失败，点击重试
+          记录读取失败，点击重试
         </button>
       ) : !first?.batches.length ? (
         <div className="prep-empty">
           <InboxOutlined aria-hidden />
-          <b>暂无已确认批次</b>
+          <b>暂无已确认任务</b>
           <p>确认发运方案后，可在这里查看结果、下载模拟结果和预约单。</p>
         </div>
       ) : (
@@ -139,11 +152,11 @@ function RecentBatches({ workspace }: { workspace: string }) {
               onClick={() => void fetchNextPage({ cancelRefetch: false })}
             >
               {isFetchingNextPage ? (
-                <PackingLoader label="正在读取更早批次…" />
+                <PackingLoader label="正在读取更早记录…" />
               ) : isError ? (
                 '读取失败，点击重试'
               ) : (
-                '加载更早批次'
+                '加载更早记录'
               )}
             </button>
           )}
@@ -171,34 +184,37 @@ export function DispatchSummary({ data }: { data: DatasetStatusResponse }) {
   ];
   return (
     <aside className="dispatch-summary">
-      <section className="dispatch-panel prep-data">
-        <div className="dispatch-row">
-          <h2>主数据维护</h2>
-          <Link aria-label="主数据维护" to="/master-data">
-            查看全部 <ArrowRightOutlined aria-hidden />
-          </Link>
-        </div>
-        <div className="dispatch-links">
-          {items.map(({ kind, label, icon: Icon, count }) => {
-            const status = data.datasets.find((item) => item.kind === kind);
-            return (
-              <Link key={kind} to={'/master-data#' + kind}>
-                <Icon aria-hidden />
-                <b>{label}</b>
-                <small>
-                  {!status?.loaded
-                    ? '待导入'
-                    : status.blocked_count
-                      ? `${(status.row_count ?? 0) - status.blocked_count} / ${status.row_count} 条可用`
-                      : count}
-                </small>
-                <RightOutlined aria-hidden />
-              </Link>
-            );
-          })}
-        </div>
-      </section>
-      <RecentBatches workspace={data.workspace_id} />
+      {account.id && !data.sample_mode && <ActiveTasks />}
+      {(account.maintain || data.sample_mode) && (
+        <section className="dispatch-panel prep-data">
+          <div className="dispatch-row">
+            <h2>主数据维护</h2>
+            <Link aria-label="主数据维护" to="/master-data">
+              查看全部 <ArrowRightOutlined aria-hidden />
+            </Link>
+          </div>
+          <div className="dispatch-links">
+            {items.map(({ kind, label, icon: Icon, count }) => {
+              const status = data.datasets.find((item) => item.kind === kind);
+              return (
+                <Link key={kind} to={'/master-data#' + kind}>
+                  <Icon aria-hidden />
+                  <b>{label}</b>
+                  <small>
+                    {!status?.loaded
+                      ? '待导入'
+                      : status.blocked_count
+                        ? `${(status.row_count ?? 0) - status.blocked_count} / ${status.row_count} 条可用`
+                        : count}
+                  </small>
+                  <RightOutlined aria-hidden />
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
+      {!data.sample_mode && <RecentBatches workspace={data.workspace_id} />}
     </aside>
   );
 }

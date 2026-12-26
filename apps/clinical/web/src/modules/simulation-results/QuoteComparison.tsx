@@ -2,37 +2,75 @@ import type { CostSummary } from '@/services/api';
 import { PackingLoader } from '@/shared/components/AsyncState';
 import { comparisons, money } from './selectors';
 
+export type AnalysisScope = 'all' | 'comparable' | 'unavailable';
+
 export function CostStrip({
   cost,
   total,
   loading,
+  selected,
+  boxes,
+  preview,
+  failure,
+  analyze,
+  retry,
 }: {
   cost?: CostSummary;
   total: string;
   loading: boolean;
+  selected: number;
+  boxes?: number;
+  preview: boolean;
+  failure: boolean;
+  analyze: (scope: AnalysisScope) => void;
+  retry: () => void;
 }) {
+  const [pool] = comparisons(cost);
+  const ready = !loading && !failure;
+  const comparable = pool.count ?? 0;
   return (
     <div className="cost-strip" aria-busy={loading} aria-label="已勾选订单费用">
-      <div title="按已勾选订单的当前方案汇总，包含人工调整。">
-        当前方案费用：
-        <b>{loading ? <PackingLoader className="cost-progress" label="正在汇总" /> : total}</b>
+      <div>
+        当前方案费用{preview && <em>预览</em>}
+        <b>
+          {loading ? (
+            <PackingLoader className="cost-progress" label="正在汇总" />
+          ) : failure ? (
+            '读取失败'
+          ) : (
+            total
+          )}
+        </b>
+        {ready && (
+          <small>
+            已选 {selected} 票，共 {boxes ?? '—'} 箱
+          </small>
+        )}
+        {failure && (
+          <button className="plain" onClick={retry}>
+            重试汇总
+          </button>
+        )}
       </div>
-      {comparisons(cost).map((m) => (
-        <div
-          key={m.key}
-          className={m.tone}
-          title={
-            m.reference == null
-              ? undefined
-              : m.source +
-                '合计 ' +
-                money(m.reference) +
-                '，仅含可比票。点击「费用分析」查看计算口径。'
-          }
-        >
-          {m.label}：<b>{m.text}</b>
-        </div>
-      ))}
+      <div
+        className={ready ? pool.tone : 'no-quote'}
+        title="本轮其他参选供应商最低有效整票合同价减去执行费，仅统计有备选报价的票。"
+      >
+        本轮竞价节省{preview && <em>预览</em>}
+        <b>{!ready ? '—' : selected ? pool.text : '未选择发运订单'}</b>
+        {ready && selected > 0 && (
+          <small>
+            {pool.tone === 'above' && '高于备选价 · '}
+            <button className="plain" onClick={() => analyze('comparable')}>
+              {comparable} 票可比
+            </button>
+            {' · '}
+            <button className="plain" onClick={() => analyze('unavailable')}>
+              {selected - comparable} 票不可比
+            </button>
+          </small>
+        )}
+      </div>
     </div>
   );
 }

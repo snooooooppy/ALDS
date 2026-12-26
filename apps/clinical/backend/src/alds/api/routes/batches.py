@@ -5,6 +5,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
+from alds.adapters.persistence import tasks
 from alds.adapters.persistence.collaboration import Write, write_context
 from alds.api.dependencies import require_maintenance
 from alds.shared.errors import AppError
@@ -26,11 +27,65 @@ def personal() -> Write:
     return write
 
 
+class Task(BaseModel):
+    id: str
+    number: str
+    filename: str
+    created: str
+    sheet: str
+    revision: int
+    status: str
+    origin: str
+    suppliers: list[str]
+    job_id: str | None
+    message: str | None
+    can_edit: bool
+    actions: list[str]
+    reminder: bool
+    purge_at: int | None
+    confirmed_at: str | None
+    expires_at: int | None = None
+    included_count: int | None = None
+    deferred_count: int | None = None
+    shipped: int | None
+    amount: str | None
+    files: list[str]
+
+
 @router.get("/batches")
-def batches(request: Request) -> list[dict[str, Any]]:
-    if not request.state.user:
-        raise AppError("PERSONAL_ONLY", "个人批次需要登录", 403)
-    return list(request.app.state.journal.batches(request.state.user.user_id))
+def batches(request: Request) -> list[Task]:
+    w = personal()
+    return [Task(**r) for r in tasks.tasks(request.app.state.calculations, w.owner, w.editor)]
+
+
+@router.get("/batches/{batch}")
+def task(request: Request, batch: str, result: str | None = None) -> Task:
+    w = personal()
+    rows = tasks.tasks(request.app.state.calculations, w.owner, w.editor, batch)
+    if result:
+        rows = [row for row in rows if row["job_id"] == result]
+    if not rows:
+        raise AppError("BATCH_NOT_FOUND", "任务不存在", 404)
+    if len(rows) > 1:
+        raise AppError("LEGACY_RESULTS", "该任务有多份历史结果，请从历史记录选择", 409)
+    return Task(**rows[0])
+
+
+@router.post("/batches/{batch}/editor/{action}")
+def editor(
+    request: Request, batch: str, action: Literal["claim", "renew", "release", "takeover"]
+) -> bool:
+    w = personal()
+    return tasks.lease(request.app.state.calculations, w.owner, batch, w.editor, action)
+
+
+@router.post("/batches/{batch}/{action}")
+def change_task(
+    request: Request, batch: str, action: Literal["abandon", "restore", "purge"]
+) -> dict[str, bool]:
+    w = personal()
+    tasks.change(request.app.state.calculations, w.owner, batch, action)
+    return {"ok": True}
 
 
 @router.get("/batches/{batch}/revisions/{revision}")

@@ -214,10 +214,13 @@
       "Body_import_orders_api_v1_orders_import_post": {
         "properties": {
           "file": {
-            "contentMediaType": "application/octet-stream",
-            "format": "binary",
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "format": "binary",
+              "type": "string"
+            },
             "title": "File",
-            "type": "string"
+            "type": "array"
           }
         },
         "required": [
@@ -591,6 +594,39 @@
           }
         },
         "title": "CalculationSettings",
+        "type": "object"
+      },
+      "CarrierSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "examples": [
+              "123.45"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "boxes": {
+            "title": "Boxes",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "supplier": {
+            "title": "Supplier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "supplier",
+          "count",
+          "boxes",
+          "amount"
+        ],
+        "title": "CarrierSummary",
         "type": "object"
       },
       "Change": {
@@ -1627,7 +1663,9 @@
       "ExportKind": {
         "enum": [
           "simulation",
-          "appointment"
+          "appointment",
+          "remaining",
+          "zip"
         ],
         "title": "ExportKind",
         "type": "string"
@@ -1734,6 +1772,17 @@
             "title": "Created",
             "type": "number"
           },
+          "deferred_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deferred Count"
+          },
           "draft_count": {
             "default": 0,
             "title": "Draft Count",
@@ -1757,6 +1806,17 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "included_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Included Count"
           },
           "master": {
             "title": "Master",
@@ -1821,6 +1881,17 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "supplier_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Count"
           }
         },
         "required": [
@@ -2098,6 +2169,198 @@
         "title": "OrderCost",
         "type": "object"
       },
+      "OrderDraftRow": {
+        "additionalProperties": false,
+        "description": "可核对、修改的原始单元格。业务必填项允许暂时为空。",
+        "properties": {
+          "arrival_time": {
+            "default": "",
+            "title": "Arrival Time",
+            "type": "string"
+          },
+          "attachment": {
+            "default": "",
+            "title": "Attachment",
+            "type": "string"
+          },
+          "backup_contact": {
+            "default": "",
+            "title": "Backup Contact",
+            "type": "string"
+          },
+          "backup_receiver": {
+            "default": "",
+            "title": "Backup Receiver",
+            "type": "string"
+          },
+          "center_id": {
+            "title": "Center Id",
+            "type": "string"
+          },
+          "center_sap": {
+            "title": "Center Sap",
+            "type": "string"
+          },
+          "creator": {
+            "default": "",
+            "title": "Creator",
+            "type": "string"
+          },
+          "creator_dept": {
+            "default": "",
+            "title": "Creator Dept",
+            "type": "string"
+          },
+          "creator_dept_tree": {
+            "default": "",
+            "title": "Creator Dept Tree",
+            "type": "string"
+          },
+          "creator_email": {
+            "default": "",
+            "title": "Creator Email",
+            "type": "string"
+          },
+          "creator_manager": {
+            "default": "",
+            "title": "Creator Manager",
+            "type": "string"
+          },
+          "creator_title": {
+            "default": "",
+            "title": "Creator Title",
+            "type": "string"
+          },
+          "drug_name": {
+            "title": "Drug Name",
+            "type": "string"
+          },
+          "drug_sap": {
+            "title": "Drug Sap",
+            "type": "string"
+          },
+          "expiry_requirement": {
+            "default": "",
+            "title": "Expiry Requirement",
+            "type": "string"
+          },
+          "hospital_address": {
+            "default": "",
+            "title": "Hospital Address",
+            "type": "string"
+          },
+          "hospital_city": {
+            "title": "Hospital City",
+            "type": "string"
+          },
+          "hospital_name": {
+            "title": "Hospital Name",
+            "type": "string"
+          },
+          "irt_order": {
+            "default": "",
+            "title": "Irt Order",
+            "type": "string"
+          },
+          "logistics_review": {
+            "default": "",
+            "title": "Logistics Review",
+            "type": "string"
+          },
+          "package_batch": {
+            "default": "",
+            "title": "Package Batch",
+            "type": "string"
+          },
+          "parent_record": {
+            "default": "",
+            "title": "Parent Record",
+            "type": "string"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "qty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Qty"
+          },
+          "receiver": {
+            "default": "",
+            "title": "Receiver",
+            "type": "string"
+          },
+          "receiver_phone": {
+            "default": "",
+            "title": "Receiver Phone",
+            "type": "string"
+          },
+          "serial_requirement": {
+            "default": "",
+            "title": "Serial Requirement",
+            "type": "string"
+          },
+          "special_requirement": {
+            "default": "",
+            "title": "Special Requirement",
+            "type": "string"
+          },
+          "submit_time": {
+            "default": "",
+            "title": "Submit Time",
+            "type": "string"
+          },
+          "submitter": {
+            "default": "",
+            "title": "Submitter",
+            "type": "string"
+          },
+          "unique_value": {
+            "default": "",
+            "title": "Unique Value",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "update_time": {
+            "default": "",
+            "title": "Update Time",
+            "type": "string"
+          },
+          "updater": {
+            "default": "",
+            "title": "Updater",
+            "type": "string"
+          },
+          "zone_raw": {
+            "title": "Zone Raw",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id",
+          "center_id",
+          "center_sap",
+          "drug_name",
+          "drug_sap",
+          "zone_raw",
+          "unit",
+          "hospital_city",
+          "hospital_name",
+          "qty"
+        ],
+        "title": "OrderDraftRow",
+        "type": "object"
+      },
       "OrderImportRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2138,9 +2401,21 @@
           },
           "orders": {
             "items": {
-              "$ref": "#/components/schemas/OrderRow"
+              "$ref": "#/components/schemas/OrderDraftRow"
             },
             "title": "Orders",
+            "type": "array"
+          },
+          "sheet": {
+            "default": "",
+            "title": "Sheet",
+            "type": "string"
+          },
+          "source_rows": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Source Rows",
             "type": "array"
           },
           "warnings": {
@@ -2281,6 +2556,16 @@
             "title": "Filename",
             "type": "string"
           },
+          "number": {
+            "default": "",
+            "title": "Number",
+            "type": "string"
+          },
+          "origin": {
+            "default": "苏州",
+            "title": "Origin",
+            "type": "string"
+          },
           "product_version": {
             "default": 0,
             "title": "Product Version",
@@ -2293,9 +2578,28 @@
           },
           "rows": {
             "items": {
-              "$ref": "#/components/schemas/OrderRow"
+              "$ref": "#/components/schemas/OrderDraftRow"
             },
             "title": "Rows",
+            "type": "array"
+          },
+          "sheet": {
+            "default": "",
+            "title": "Sheet",
+            "type": "string"
+          },
+          "source_rows": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Source Rows",
+            "type": "array"
+          },
+          "suppliers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Suppliers",
             "type": "array"
           },
           "warnings": {
@@ -2490,7 +2794,7 @@
       },
       "OrderRow": {
         "additionalProperties": false,
-        "description": "35 列订单行。数量必须为正整数，禁止静默截断。",
+        "description": "提交测算时的 35 列订单。数量必须为正整数，禁止静默截断。",
         "properties": {
           "arrival_time": {
             "default": "",
@@ -2616,6 +2920,7 @@
           },
           "qty": {
             "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
             "title": "Qty",
             "type": "integer"
           },
@@ -2685,9 +2990,9 @@
           "drug_sap",
           "zone_raw",
           "unit",
-          "qty",
           "hospital_city",
-          "hospital_name"
+          "hospital_name",
+          "qty"
         ],
         "title": "OrderRow",
         "type": "object"
@@ -2695,6 +3000,20 @@
       "OrderRowsUpdate": {
         "additionalProperties": false,
         "properties": {
+          "origin": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Origin"
+          },
           "revision": {
             "anyOf": [
               {
@@ -2709,11 +3028,28 @@
           },
           "rows": {
             "items": {
-              "$ref": "#/components/schemas/OrderRow"
+              "$ref": "#/components/schemas/OrderDraftRow"
             },
             "minItems": 1,
             "title": "Rows",
             "type": "array"
+          },
+          "suppliers": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Suppliers"
           }
         },
         "required": [
@@ -3431,49 +3767,6 @@
         "title": "PackingRules",
         "type": "object"
       },
-      "PlanEntry": {
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "number": {
-            "title": "Number",
-            "type": "string"
-          },
-          "report_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Report Id"
-          },
-          "revision": {
-            "title": "Revision",
-            "type": "integer"
-          },
-          "suppliers": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Suppliers",
-            "type": "array"
-          }
-        },
-        "required": [
-          "id",
-          "number",
-          "revision",
-          "suppliers",
-          "report_id"
-        ],
-        "title": "PlanEntry",
-        "type": "object"
-      },
       "PlanSelection": {
         "additionalProperties": false,
         "properties": {
@@ -3671,10 +3964,22 @@
             ],
             "title": "Geo"
           },
+          "keep_positions": {
+            "default": false,
+            "title": "Keep Positions",
+            "type": "boolean"
+          },
           "page": {
             "default": 0,
             "minimum": 0.0,
             "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "default": 20,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Page Size",
             "type": "integer"
           },
           "revision": {
@@ -4080,10 +4385,18 @@
       "ShipmentSelection": {
         "additionalProperties": false,
         "properties": {
-          "acknowledge_duplicate": {
-            "default": false,
-            "title": "Acknowledge Duplicate",
-            "type": "boolean"
+          "draft_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Id"
           },
           "revisions": {
             "additionalProperties": {
@@ -4108,11 +4421,23 @@
       "ShipmentSummary": {
         "additionalProperties": false,
         "properties": {
+          "batch_number": {
+            "default": "",
+            "title": "Batch Number",
+            "type": "string"
+          },
           "boxes": {
             "items": {
               "$ref": "#/components/schemas/Reservation"
             },
             "title": "Boxes",
+            "type": "array"
+          },
+          "carriers": {
+            "items": {
+              "$ref": "#/components/schemas/CarrierSummary"
+            },
+            "title": "Carriers",
             "type": "array"
           },
           "committed_at": {
@@ -4133,15 +4458,22 @@
             "title": "Destination",
             "type": "string"
           },
-          "duplicate": {
-            "default": false,
-            "title": "Duplicate",
-            "type": "boolean"
-          },
           "expired": {
             "default": false,
             "title": "Expired",
             "type": "boolean"
+          },
+          "filename": {
+            "default": "",
+            "title": "Filename",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
           },
           "order_ids": {
             "items": {
@@ -4391,6 +4723,11 @@
       "SimulationResponse": {
         "additionalProperties": false,
         "properties": {
+          "batch_number": {
+            "default": "",
+            "title": "Batch Number",
+            "type": "string"
+          },
           "committed": {
             "default": false,
             "title": "Committed",
@@ -4415,10 +4752,29 @@
             "title": "Created At",
             "type": "string"
           },
+          "default_positions": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Default Positions",
+            "type": "array"
+          },
           "expired": {
             "default": false,
             "title": "Expired",
             "type": "boolean"
+          },
+          "filename": {
+            "default": "",
+            "title": "Filename",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
           },
           "orders": {
             "items": {
@@ -4471,6 +4827,21 @@
             "default": 0,
             "title": "Selection Version",
             "type": "integer"
+          },
+          "shipment_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Shipment Ids"
           },
           "simulation_id": {
             "maxLength": 128,
@@ -4601,6 +4972,193 @@
         "title": "SupplierProposal",
         "type": "object"
       },
+      "Task": {
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "created": {
+            "title": "Created",
+            "type": "string"
+          },
+          "deferred_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deferred Count"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "included_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Included Count"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "purge_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purge At"
+          },
+          "reminder": {
+            "title": "Reminder",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sheet": {
+            "title": "Sheet",
+            "type": "string"
+          },
+          "shipped": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipped"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "suppliers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Suppliers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "filename",
+          "created",
+          "sheet",
+          "revision",
+          "status",
+          "origin",
+          "suppliers",
+          "job_id",
+          "message",
+          "can_edit",
+          "actions",
+          "reminder",
+          "purge_at",
+          "confirmed_at",
+          "shipped",
+          "amount",
+          "files"
+        ],
+        "title": "Task",
+        "type": "object"
+      },
       "ValidationBlocker": {
         "additionalProperties": false,
         "properties": {
@@ -4718,8 +5276,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/Task"
                   },
                   "title": "Response Batches Api V1 Batches Get",
                   "type": "array"
@@ -4730,6 +5287,122 @@
           }
         },
         "summary": "Batches",
+        "tags": [
+          "batches"
+        ]
+      }
+    },
+    "/api/v1/batches/{batch}": {
+      "get": {
+        "operationId": "task_api_v1_batches__batch__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch",
+            "required": true,
+            "schema": {
+              "title": "Batch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "result",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Result"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task",
+        "tags": [
+          "batches"
+        ]
+      }
+    },
+    "/api/v1/batches/{batch}/editor/{action}": {
+      "post": {
+        "operationId": "editor_api_v1_batches__batch__editor__action__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch",
+            "required": true,
+            "schema": {
+              "title": "Batch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "claim",
+                "renew",
+                "release",
+                "takeover"
+              ],
+              "title": "Action",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Editor Api V1 Batches  Batch  Editor  Action  Post",
+                  "type": "boolean"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Editor",
         "tags": [
           "batches"
         ]
@@ -4783,6 +5456,66 @@
           }
         },
         "summary": "Version",
+        "tags": [
+          "batches"
+        ]
+      }
+    },
+    "/api/v1/batches/{batch}/{action}": {
+      "post": {
+        "operationId": "change_task_api_v1_batches__batch___action__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch",
+            "required": true,
+            "schema": {
+              "title": "Batch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "abandon",
+                "restore",
+                "purge"
+              ],
+              "title": "Action",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Change Task Api V1 Batches  Batch   Action  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Task",
         "tags": [
           "batches"
         ]
@@ -6466,12 +7199,49 @@
         "parameters": [
           {
             "in": "query",
-            "name": "check_duplicate",
+            "name": "sheet",
             "required": false,
             "schema": {
-              "default": false,
-              "title": "Check Duplicate",
-              "type": "boolean"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sheet"
+            }
+          },
+          {
+            "in": "query",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "default": "苏州",
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Origin",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "supplier",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Supplier"
             }
           }
         ],
@@ -6820,31 +7590,6 @@
         ]
       }
     },
-    "/api/v1/plans": {
-      "get": {
-        "operationId": "list_plans_api_v1_plans_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PlanEntry"
-                  },
-                  "title": "Response List Plans Api V1 Plans Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "List Plans",
-        "tags": [
-          "simulations"
-        ]
-      }
-    },
     "/api/v1/preferences": {
       "get": {
         "operationId": "get_preferences_api_v1_preferences_get",
@@ -6954,65 +7699,6 @@
           }
         },
         "summary": "Recent Reports",
-        "tags": [
-          "simulations"
-        ]
-      }
-    },
-    "/api/v1/reports/{sid}/batches/{kind}": {
-      "post": {
-        "operationId": "related_batch_api_v1_reports__sid__batches__kind__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "sid",
-            "required": true,
-            "schema": {
-              "title": "Sid",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "kind",
-            "required": true,
-            "schema": {
-              "enum": [
-                "remaining",
-                "revision"
-              ],
-              "title": "Kind",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Related Batch Api V1 Reports  Sid  Batches  Kind  Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Related Batch",
         "tags": [
           "simulations"
         ]
@@ -7530,6 +8216,22 @@
               "title": "Deep",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "draft_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Draft Id"
+            }
           }
         ],
         "responses": {
@@ -7670,6 +8372,22 @@
               "default": false,
               "title": "Confirm Reset",
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "draft_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Draft Id"
             }
           }
         ],

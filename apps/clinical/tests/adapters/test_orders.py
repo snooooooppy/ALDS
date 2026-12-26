@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-import pytest
-
 from alds.adapters.spreadsheets.orders import parse_order_table
 from alds.adapters.spreadsheets.reader import Table
 from alds.domain import schema
-from alds.shared.errors import AppError
 
 
 def _table(header: list[str], row: dict[str, str]) -> Table:
@@ -45,7 +42,7 @@ def test_parse_separate_backup_fields() -> None:
     assert rows[0]["plan_id"] == "P1"
 
 
-def test_parse_order_rejects_fractional_quantity() -> None:
+def test_parse_order_preserves_fractional_quantity() -> None:
     header = list(schema.ORDER_COLUMNS)
     row = _base_row(
         header,
@@ -62,7 +59,4 @@ def test_parse_order_rejects_fractional_quantity() -> None:
         },
     )
 
-    with pytest.raises(AppError) as exc:
-        parse_order_table(_table(header, row))
-
-    assert exc.value.code == "ORDER_QTY_INVALID"
+    assert parse_order_table(_table(header, row))[0]["qty"] == "1.5"

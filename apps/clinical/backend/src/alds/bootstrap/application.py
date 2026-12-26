@@ -138,6 +138,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         Plans(journal).initialize()
         governance = Governance(journal)
         governance.initialize()
+        journal.initialize_tasks()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -228,10 +229,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             batch = request.headers.get("X-ALDS-Batch", "")
             if path.startswith(f"{API_PREFIX}/session") or path == f"{API_PREFIX}/batches":
                 batch = ""
+            demo = request.headers.get("X-ALDS-Sample", "")
+            if len(demo) > 128:
+                return _error("INVALID_SAMPLE", "示例标识无效", 400)
             try:
                 request.state.workspaces = await run_in_threadpool(
                     request.state.leases.enter_context,
-                    app.state.personal.lease(user.user_id, batch),
+                    app.state.personal.lease(user.user_id, batch, demo),
                 )
             except AppError as exc:
                 return _error(exc.code, exc.message, exc.status_code)
@@ -239,6 +243,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 PreferencesRepository(database.session_factory, user.user_id)
             )
         request.state.workspace = request.state.workspaces.current
+        if (
+            request.state.user
+            and request.headers.get("X-ALDS-Sample")
+            and request.state.workspace is request.state.workspaces.original
+            and not path.startswith(f"{API_PREFIX}/session")
+            and path != f"{API_PREFIX}/orders/sample"
+        ):
+            return _error("SAMPLE_ENDED", "示例已结束，请重新载入示例", 409)
         if public_auth:
             if (
                 not app.state.accounts
@@ -295,6 +307,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 request.state.workspace.orders.batch,
                 request.headers.get("X-ALDS-Revision"),
                 request.state.user.csrf,
+                request.headers.get("X-ALDS-Editor", ""),
             )
         marker = write_context.set(context)
         try:

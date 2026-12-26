@@ -5,8 +5,8 @@ import { BarChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent } from 'echarts/components';
 import { SVGRenderer } from 'echarts/renderers';
 import type { Shipment, OrderResult } from '@/services/api';
-import { ReferenceTotals } from './QuoteComparison';
-import { proposalOf } from './selectors';
+import { ReferenceTotals, type AnalysisScope } from './QuoteComparison';
+import { money as currency, proposalOf } from './selectors';
 
 register([BarChart, GridComponent, TooltipComponent, SVGRenderer]);
 const views = ['承运费用', '承运票数', '箱型用量'] as const;
@@ -35,10 +35,13 @@ function aggregate(batch: Shipment, orders: OrderResult[], view: View) {
 export default function CostAnalysis({
   batch,
   orders,
+  initialScope,
 }: {
+  initialScope: AnalysisScope;
   batch: Shipment;
   orders: OrderResult[];
 }) {
+  const [scope, setScope] = useState(initialScope);
   const [view, set] = useState<View>('承运费用');
   const ref = useRef<HTMLDivElement>(null);
   const { rows, missing } = useMemo(() => aggregate(batch, orders, view), [batch, orders, view]);
@@ -52,6 +55,7 @@ export default function CostAnalysis({
     [view, money],
   );
   useEffect(() => {
+    if (scope !== 'all') return;
     const el = ref.current;
     if (!el) return;
     const chart = init(el, null, { renderer: 'svg' });
@@ -95,7 +99,7 @@ export default function CostAnalysis({
       observer.disconnect();
       chart.dispose();
     };
-  }, [rows, format, money, view]);
+  }, [rows, format, money, view, scope]);
   return (
     <>
       <section className="cost-explanation">
@@ -104,25 +108,114 @@ export default function CostAnalysis({
           同一票货物按相同线路和温区比较，各家可使用不同箱型和箱数。本轮竞价取其他参选供应商的最低有效整票合同价。节省金额为备选价减去该票执行费用，负值表示超出。
         </p>
       </section>
-      <Segmented options={[...views]} value={view} onChange={set} />
-      <p>
-        {view === '承运费用'
-          ? '按当前承运方案汇总运费，金额受承运票数影响。'
-          : '按已勾选发运范围统计。'}
-        {missing > 0 && '缺少有效金额的 ' + missing + ' 票未计入。'}
-      </p>
-      {rows.length ? (
-        <div key={view} style={{ maxHeight: '50vh', overflow: 'auto' }}>
-          <div
-            role="img"
-            aria-label={view + ' ' + rows.map(([k, n]) => k + format(n)).join('，')}
-            ref={ref}
-            style={{ height: Math.max(220, rows.length * 42 + 58) }}
-          />
-        </div>
+      <Segmented
+        options={[
+          { value: 'all', label: '全部已选' },
+          { value: 'comparable', label: batch.cost.pool_count + ' 票可比' },
+          {
+            value: 'unavailable',
+            label: batch.order_ids.length - batch.cost.pool_count + ' 票不可比',
+          },
+        ]}
+        value={scope}
+        onChange={setScope}
+      />
+      {scope !== 'all' ? (
+        <QuoteRows batch={batch} orders={orders} comparable={scope === 'comparable'} />
       ) : (
-        <Empty description="暂无可用数据" />
+        <>
+          <br />
+          <Segmented options={[...views]} value={view} onChange={set} />
+          <p>
+            {view === '承运费用'
+              ? '按当前承运方案汇总运费，金额受承运票数影响。'
+              : '按已勾选发运范围统计。'}
+            {missing > 0 && '缺少有效金额的 ' + missing + ' 票未计入。'}
+          </p>
+          {rows.length ? (
+            <div key={view} style={{ maxHeight: '50vh', overflow: 'auto' }}>
+              <div
+                role="img"
+                aria-label={view + ' ' + rows.map(([k, n]) => k + format(n)).join('，')}
+                ref={ref}
+                style={{ height: Math.max(220, rows.length * 42 + 58) }}
+              />
+            </div>
+          ) : (
+            <Empty description="暂无可用数据" />
+          )}
+        </>
       )}
     </>
+  );
+}
+
+function QuoteRows({
+  batch,
+  orders,
+  comparable,
+}: {
+  batch: Shipment;
+  orders: OrderResult[];
+  comparable: boolean;
+}) {
+  const tickets = new Map(orders.map((order) => [order.order_id, order]));
+  const selected = new Set(batch.order_ids);
+  const rows = batch.cost.orders.filter(
+    (item) => selected.has(item.order_id) && (item.pool_alternative != null) === comparable,
+  );
+  if (!rows.length) return <Empty description="此分类暂无订单" />;
+  return (
+    <div className="quote-comparison">
+      <table>
+        <thead>
+          <tr>
+            <th>订单</th>
+            <th>执行费用</th>
+            <th>{comparable ? '最低备选合同价' : '不可比原因'}</th>
+            {comparable && <th>节省额</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((item) => {
+            const order = tickets.get(item.order_id);
+            const alternatives = item.quotes.filter(
+              (q) => q.in_pool && q.supplier_id !== order?.selected_supplier_id,
+            );
+            return (
+              <tr key={item.order_id}>
+                <td>
+                  {item.order_id}
+                  <small>
+                    {order && (proposalOf(order)?.supplier_name || order.selected_supplier_id)}
+                  </small>
+                </td>
+                <td>{currency(item.current)}</td>
+                {comparable ? (
+                  <>
+                    <td>
+                      {currency(item.pool_alternative)}
+                      <small>{item.pool_alternative_suppliers.join('、')}</small>
+                    </td>
+                    <td>{currency(item.pool_difference)}</td>
+                  </>
+                ) : (
+                  <td>
+                    {alternatives.length
+                      ? alternatives.map((q) => (
+                          <div key={q.supplier_id}>
+                            {!q.reason?.startsWith(q.supplier_id) && q.supplier_id + ' · '}
+                            {q.reason || '无有效整票报价'}
+                          </div>
+                        ))
+                      : '本轮无其他参选承运商'}
+                  </td>
+                )}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }

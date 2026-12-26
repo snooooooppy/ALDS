@@ -97,6 +97,10 @@ class SimulationSession:
     originals: dict[str, SavedOrder] = field(default_factory=dict)
     pending: dict[str, str] = field(default_factory=dict)
     saved_at: dict[str, str] = field(default_factory=dict)
+    batch_number: str = ""
+    filename: str = ""
+    sample: bool = False
+    files: list[str] = field(default_factory=list)
     plan_number: str | None = None
     positions: list[int] | None = None
     selection_version: int = 0
@@ -110,6 +114,8 @@ class SimulationSession:
     def __post_init__(self) -> None:
         # order_workspace deep-copies a ticket before any edit. Its published first
         # comparison can be retained by reference, including every carrier's offer.
+        if not self.baseline:
+            self.baseline = dict(self.result)
         if not self.recommendations:
             self.recommendations = {c["order_id"]: c for c in self.result["comparisons"]}
 

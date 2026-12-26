@@ -100,9 +100,9 @@ def test_confirming_subset_keeps_gaps_only_in_internal_report(client: TestClient
     assert len(problems) == 3
     assert problems[0][-4:] == ("订单行号", "药物SAP编码", "待维护项目", "发运状态")
     assert problems[1][0] == _order_id("PARTIAL", "02")
-    assert problems[1][-4:] == (3, "000250", "物料尺寸", "未发运")
+    assert problems[1][-4:] == (4, "000250", "物料尺寸", "未发运")
     assert "缺少产品尺寸" in problems[1][7] and "整票" in problems[1][9]
-    assert problems[2][-4:] == (5, "SAP1", "供应商报价", "未发运")
+    assert problems[2][-4:] == (6, "SAP1", "供应商报价", "未发运")
     assert "临汾市" in problems[2][7]
     booking = load_workbook(BytesIO(client.get(report + "/appointment").content))
     assert [r[1] for r in list(booking["原订单推荐信息"].values)[1:]] == ["SHIP"]
@@ -172,7 +172,7 @@ def test_manual_rate_does_not_release_a_ticket_without_a_route(client: TestClien
     problems = list(book["异常内容"].values)[1:]
     assert len(problems) == 1
     assert problems[0][0] == _order_id("P001", "01")
-    assert problems[0][-4:] == (1, "SAP1", "供应商报价", "未发运")
+    assert problems[0][-4:] == (2, "SAP1", "供应商报价", "未发运")
     assert "苏州 至 苏州" in problems[0][7]
     pool = book["竞价池比价"]
     assert pool.max_row == 2 and pool["A2"].value == oid

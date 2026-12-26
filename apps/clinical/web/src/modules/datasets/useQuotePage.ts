@@ -17,6 +17,7 @@ export type Page = {
 };
 type Params = {
   revision: string;
+  page_size: number;
   search: string;
   supplier: string;
   zone: string;
@@ -39,7 +40,7 @@ export function useQuotePage(params: Params | null, editing: string, workspace: 
   const enabled = !!params;
   const scope = JSON.stringify([params?.search, params?.zone, params?.supplier, params?.state]);
   const previous = useRef(scope);
-  const body = JSON.stringify({ ...params, ...criteria, page });
+  const body = JSON.stringify({ ...params, ...criteria, page, keep_positions: true });
   useEffect(() => {
     if (previous.current !== scope) {
       previous.current = scope;
@@ -121,6 +122,12 @@ export function useQuotePage(params: Params | null, editing: string, workspace: 
     result,
     loading: enabled && loading,
     failure: enabled ? failure : '',
+    acceptRevision: () => {
+      bulk.current?.abort();
+      select([]);
+      setResult(undefined);
+      setRetry((n) => n + 1);
+    },
     retry: () => setRetry((n) => n + 1),
     reset,
     grid: {

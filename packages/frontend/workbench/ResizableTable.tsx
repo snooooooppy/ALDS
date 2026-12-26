@@ -52,7 +52,7 @@ export function ResizeHeader({ children, ...props }: ComponentPropsWithRef<'th'>
           className="column-resizer"
           role="separator"
           aria-orientation="vertical"
-          title="拖动调整列宽，双击恢复整表默认列宽"
+          title="拖动或按左右键调整列宽，双击或按 Home 恢复默认布局"
           aria-label="调整列宽"
           tabIndex={0}
           onClick={(e) => e.stopPropagation()}
@@ -100,11 +100,22 @@ export function ResizeHeader({ children, ...props }: ComponentPropsWithRef<'th'>
 
 type Props = ComponentPropsWithoutRef<'table'> & {
   scopeKey?: string;
+  storageKey?: string;
   initialWidths?: (string | number | undefined)[];
 };
 
-export function ResizableTable({ scopeKey, initialWidths, children, style, ...props }: Props) {
-  const { widths, total, resize } = useColumnSizing(scopeKey);
+export function ResizableTable({
+  scopeKey,
+  storageKey,
+  initialWidths,
+  children,
+  style,
+  ...props
+}: Props) {
+  const { widths, total, resize } = useColumnSizing(
+    storageKey ? JSON.stringify([scopeKey, initialWidths?.length]) : scopeKey,
+    storageKey,
+  );
   const columns = widths ?? initialWidths;
   return (
     <ColumnResize.Provider value={resize}>

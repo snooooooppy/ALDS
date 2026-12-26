@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { exitSample } from './formal-workspace';
+
+test.beforeEach(exitSample);
 
 test('窄屏深色门户支持键盘进入和减少动态效果', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 700 });
@@ -37,6 +40,10 @@ test('passes the dispatch city and selected carriers to simulation settings', as
             zone_raw: '2-8℃',
             drug_sap: '01',
             drug_name: 'A',
+            hospital_city: '上海',
+            hospital_address: '',
+            arrival_time: '',
+            unit: '盒',
             hospital_name: '医院',
             submitter: '张',
           },
@@ -54,7 +61,7 @@ test('passes the dispatch city and selected carriers to simulation settings', as
   await expect(page.getByText('测试.xlsx')).toHaveCount(0);
   await page.route('**/v1/orders/import*', (route) => route.fulfill({ json: { imported: 1 } }));
   const choose = page.waitForEvent('filechooser');
-  await page.getByRole('link', { name: /订单明细核对/ }).click();
+  await page.getByRole('button', { name: /选择文件并导入/ }).click();
   await (
     await choose
   ).setFiles({ name: '本次上传.csv', mimeType: 'text/csv', buffer: Buffer.from('P1') });

@@ -5,6 +5,9 @@ from io import BytesIO
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
+from alds.application.simulation_adjustments import _manual_specs
+from alds.domain.adjustments import MANUAL_SOURCE_PRICE
+
 from .test_simulations import (
     _create,
     _limit_sap1,
@@ -32,6 +35,22 @@ def _selected(order: dict) -> list[dict]:
         if proposal["supplier_id"] == order["selected_supplier_id"]:
             return proposal["segments"]
     raise AssertionError("Missing selected supplier")
+
+
+def test_only_box_or_explicit_reset_clears_manual_rate_for_affected_zone() -> None:
+    lines = [
+        dict(unit_id=zone, zone_id=zone, boxes=[dict(box_id="B1", n=1)])
+        for zone in ("2-8℃", "15-25℃")
+    ]
+    rates = [
+        dict(zone_id="2-8℃", source=MANUAL_SOURCE_PRICE, unit_price="362.70"),
+        dict(zone_id="15-25℃", source=MANUAL_SOURCE_PRICE, unit_price="200.00"),
+    ]
+    for box, reset, rate in (("B1", False, "362.70"), ("B1", True, ""), ("B2", False, "")):
+        edit = dict(unit_id="2-8℃", box_id=box, box_count=2, reset_price=reset)
+        first, second = _manual_specs(dict(lines=lines), [edit], dict(segments=rates), {})
+        assert (first.box_id, first.n_boxes, first.unit_price) == (box, 2, rate)
+        assert (second.box_id, second.n_boxes, second.unit_price) == ("B1", 1, "200.00")
 
 
 def test_highlight_preview_discard_save_and_restore(client: TestClient) -> None:
@@ -97,9 +116,10 @@ def test_supplier_and_price_restore_independently(client: TestClient) -> None:
         .raise_for_status()
         .json()["order"]
     )
-    assert changed["current_amount"] == "158.50"
+    assert changed["current_amount"] == "400.00"
     original = {"box_id": "B1", "box_count": "1"}
-    assert _selected(changed)[0]["manual_changes"] == {**original, "unit_price": "200.00"}
+    assert _selected(changed)[0]["manual_changes"] == original
+    assert not _selected(changed)[0]["manual_price"]
     cleared = (
         client.patch(
             path, json={"expected_revision": 3, "segments": [{**segment, "reset_price": True}]}

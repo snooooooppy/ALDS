@@ -607,3 +607,133 @@
 .review-rail:hover::-webkit-slider-thumb {
   background: #346893;
 }
+
+.verification .review-lock {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  color: #52657e;
+}
+.verification .workflow-filename:is(:hover, :focus) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.review-line {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.review-line small {
+  font-size: 11px;
+}
+.verification .ticket-breakdown {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.ticket-breakdown .plain {
+  padding: 3px 5px;
+  border-radius: 5px;
+  font-weight: 600;
+}
+.ticket-breakdown [aria-pressed='true'] {
+  background: #e2effc;
+  box-shadow: inset 0 0 0 1px #9bc5ed;
+}
+.ticket-breakdown .review-ready {
+  color: #087953;
+}
+.ticket-breakdown .review-deferred,
+.review-deferred,
+.review-warning {
+  color: #985012;
+}
+.ticket-breakdown .review-invalid,
+.review-invalid {
+  color: #b62f22;
+}
+.issue-drawer details {
+  border-top: 1px solid #d8e4ef;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.issue-drawer summary {
+  cursor: pointer;
+  color: #18263c;
+  font-weight: 600;
+}
+.issue-drawer section {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  padding: 12px 10px;
+  border-left: 2px solid #bddcf2;
+  margin: 10px 0 0 5px;
+  background: #f7fafd;
+}
+.issue-drawer section div {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.issue-drawer p,
+.review-settings p {
+  color: #52657e;
+  margin: 10px 0;
+}
+.issue-drawer .plain {
+  color: #005d96;
+  border: none;
+  background: none;
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+}
+.review-settings {
+  margin: 15px 0;
+}
+.review-settings label,
+.review-settings fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.review-settings fieldset {
+  padding: 10px 0;
+  margin-top: 15px;
+  border: none;
+}
+.review-settings select,
+.issue-drawer select {
+  padding: 6px 12px;
+}
+.review-decision {
+  overflow: auto;
+  max-height: 55dvh;
+  overflow-wrap: anywhere;
+}
+.review-decision p {
+  margin: 8px 0;
+}
+.verification .portal-footer .primary:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+@media (max-width: 650px) {
+  .verification .review-lock {
+    flex: 1 1 140px;
+    font-size: 12px;
+  }
+  .verification .review-grid {
+    flex-basis: 205px;
+    min-height: 205px;
+  }
+}

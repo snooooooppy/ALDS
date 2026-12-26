@@ -17,6 +17,7 @@ it('断线或重新排队时停止更新，恢复后继续原票序', () => {
   expect(screen.getAllByRole('listitem')).toHaveLength(1);
   const before = screen.getByRole('list').textContent;
   expect(before).toContain('B');
+  expect(before).not.toMatch(/\[\d+\/\d+\]/);
   expect(screen.queryByRole('button')).toBeNull();
   rerender(<PackingLog plans={plans} active={false} />);
   expect(screen.queryByRole('list')).toBeNull();

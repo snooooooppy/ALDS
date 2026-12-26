@@ -8,7 +8,7 @@ export type DatasetStatus = Schemas['DatasetStatus'];
 export type DatasetStatusResponse = Schemas['DatasetStatusResponse'];
 export type DatasetPreview = Schemas['DatasetPreview'];
 export type ImportResult = Schemas['ImportResult'];
-export type OrderRow = Schemas['OrderRow'];
+export type OrderRow = Schemas['OrderDraftRow'];
 export type OrderListResponse = Schemas['OrderListResponse'];
 export type OrderImportResult = Schemas['OrderImportResult'];
 export type PreferencesResponse = Schemas['PreferencesResponse'];
@@ -126,11 +126,20 @@ export function getOrders(): Promise<OrderListResponse> {
   return request<OrderListResponse>(API_PREFIX + '/orders');
 }
 
-export function importOrders(file: File, check = true): Promise<OrderImportResult> {
+export function importOrders(
+  file: File,
+  sheet?: string,
+  origin?: string,
+  suppliers?: string[],
+): Promise<OrderImportResult> {
   const form = new FormData();
   form.append('file', file);
+  const query = new URLSearchParams();
+  if (sheet) query.set('sheet', sheet);
+  if (origin) query.set('origin', origin);
+  for (const supplier of suppliers ?? []) query.append('supplier', supplier);
   return request<OrderImportResult>(
-    API_PREFIX + '/orders/import' + (account.id && check ? '?check_duplicate=true' : ''),
+    API_PREFIX + '/orders/import' + (query.size ? '?' + query : ''),
     { method: 'POST', body: form },
   );
 }
@@ -147,10 +156,15 @@ export function orderTemplateUrl(): string {
   return API_PREFIX + '/orders/template';
 }
 
-export async function saveOrders(rows: OrderRow[], revision?: number): Promise<OrderListResponse> {
+export async function saveOrders(
+  rows: OrderRow[],
+  revision?: number,
+  origin?: string,
+  suppliers?: string[],
+): Promise<OrderListResponse> {
   const saved = await request<OrderListResponse>(API_PREFIX + '/orders', {
     method: 'PUT',
-    body: { rows, revision },
+    body: { rows, revision, origin, suppliers },
   });
   selection.revision = saved.revision;
   return saved;
@@ -198,7 +212,7 @@ export function previewAdjustment(
   orderId: string,
   body: AdjustmentBody,
 ): Promise<AdjustmentResult> {
-  return request<AdjustmentResult>(`${orderPath(simulationId, orderId)}/preview?persist=false`, {
+  return request<AdjustmentResult>(`${orderPath(simulationId, orderId)}/preview?persist=true`, {
     method: 'POST',
     body,
   });
@@ -251,7 +265,9 @@ const jobs = API_PREFIX + '/packing-jobs/';
 export const packingApi = {
   start: (sid: string, order: OrderResult, deep: boolean) =>
     request<Schemas['PackingJobCreated']>(
-      orderPath(sid, order.order_id) + `/packing-jobs?revision=${order.revision}&deep=${deep}`,
+      orderPath(sid, order.order_id) +
+        `/packing-jobs?revision=${order.revision}&deep=${deep}` +
+        (order.draft_id ? '&draft_id=' + encodeURIComponent(order.draft_id) : ''),
       { method: 'POST' },
     ),
   cancel: (id: string) => request<void>(jobs + id, { method: 'DELETE' }),
@@ -270,20 +286,14 @@ export const packingApi = {
 };
 
 export type Shipment = Schemas['ShipmentSummary'];
-export function shipment(
-  sid: string,
-  orders: OrderResult[],
-  confirm = false,
-  version = 0,
-  acknowledge = false,
-) {
+export function shipment(sid: string, orders: OrderResult[], confirm = false, version = 0) {
   return request<Shipment>(API_PREFIX + '/simulations/' + sid + '/shipment?confirm=' + confirm, {
     method: 'POST',
     headers: confirm ? { 'Idempotency-Key': sid } : {},
     body: {
       revisions: Object.fromEntries(orders.map((o) => [o.order_id, o.revision])),
       selection_version: version,
-      acknowledge_duplicate: acknowledge,
+      draft_id: orders.find((order) => order.draft_id)?.draft_id,
     },
     timeoutMs: LONG_TIMEOUT_MS,
   });
@@ -296,11 +306,14 @@ export async function reports(before: string | null, signal: AbortSignal) {
   );
   return { batches: data, next: headers.get('X-Reports-Before') };
 }
-export const reportUrl = (sid: string, kind: 'appointment' | 'simulation') =>
+export const reportUrl = (sid: string, kind: 'appointment' | 'simulation' | 'remaining' | 'zip') =>
   API_PREFIX + '/reports/' + sid + '/' + kind;
 export const restoreRecommendation = (sid: string, o: OrderResult) =>
   request<AdjustmentResult>(
-    orderPath(sid, o.order_id) + '/recalculate?confirm_reset=true&revision=' + o.revision,
+    orderPath(sid, o.order_id) +
+      '/recalculate?confirm_reset=true&revision=' +
+      o.revision +
+      (o.draft_id ? '&draft_id=' + encodeURIComponent(o.draft_id) : ''),
     {
       method: 'POST',
       timeoutMs: SIMULATION_TIMEOUT_MS,

@@ -5,7 +5,15 @@ import { PackingScene } from './PackingScene';
 import delivery from './delivery.webp';
 import './portal.css';
 
-export function PortalPage({ account, error }: { account?: React.ReactNode; error?: string }) {
+export function PortalPage({
+  account,
+  error,
+  maintain = true,
+}: {
+  maintain?: boolean;
+  account?: React.ReactNode;
+  error?: string;
+}) {
   const ready = useCommercialReady();
   return (
     <div className="logistics-hub">
@@ -18,9 +26,11 @@ export function PortalPage({ account, error }: { account?: React.ReactNode; erro
           </div>
           <ReleaseNotes />
           {account}
-          <a className="master-link" href="/clinical/master-data">
-            临床主数据
-          </a>
+          {maintain && (
+            <a className="master-link" href="/clinical/master-data">
+              临床主数据
+            </a>
+          )}
         </div>
       </header>
       {error && <p role="alert">{error}</p>}

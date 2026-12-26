@@ -11,9 +11,14 @@ from fastapi import APIRouter, Body, Depends, File, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
-from alds.adapters.persistence.collaboration import write_context
+from alds.adapters.persistence.collaboration import encode, write_context
 from alds.adapters.spreadsheets.templates import build_template
-from alds.api.dependencies import get_dataset_service, get_maintenance_service, get_order_session
+from alds.api.dependencies import (
+    get_dataset_service,
+    get_maintenance_service,
+    get_order_session,
+    require_maintenance,
+)
 from alds.api.schemas.datasets import (
     DatasetKind,
     DatasetPreview,
@@ -25,9 +30,9 @@ from alds.api.schemas.simulations import CalculationSettings, DurationLimit
 from alds.application import master_center as center
 from alds.application import quote_pages
 from alds.application.datasets import DatasetService
-from alds.application.master_data import OrderIssue, duration_impact
+from alds.application.master_data import OrderIssue, duration_impact, lost_routes
 from alds.application.orders import OrderSession
-from alds.domain.master import normalized_row
+from alds.domain.master import business_key, normalized_row
 from alds.shared.errors import AppError
 
 router = APIRouter()
@@ -151,7 +156,7 @@ def import_dataset(
 def preview_dataset(
     kind: DatasetKind,
     offset: int = Query(default=0, ge=0),
-    service: DatasetService = Depends(get_dataset_service),
+    service: DatasetService = Depends(get_maintenance_service),
 ) -> DatasetPreview:
     result = service.preview(kind, offset)
     return DatasetPreview(
@@ -200,7 +205,7 @@ def edit_row(
 
 @router.get("/datasets/{kind}/export")
 def export_master(
-    kind: DatasetKind, service: DatasetService = Depends(get_dataset_service)
+    kind: DatasetKind, service: DatasetService = Depends(get_maintenance_service)
 ) -> Response:
     return Response(
         service.export(kind),
@@ -247,7 +252,7 @@ def delete_row(
 
 @router.get("/master")
 def master_center(
-    request: Request, service: DatasetService = Depends(get_dataset_service)
+    request: Request, service: DatasetService = Depends(get_maintenance_service)
 ) -> dict[str, object]:
     revision, data, settings, options = center.load(service.repository)
     meta: dict[str, object] = {}
@@ -302,7 +307,7 @@ def preview_duration(
     quote_changes: quote_pages.QuoteChanges | None = Body(None),
     service: DatasetService = Depends(get_maintenance_service),
 ) -> dict[str, object]:
-    current, data, _, _ = center.load(service.repository)
+    current, data, settings, _ = center.load(service.repository)
     if revision != current:
         raise AppError("STALE_DATA", "主数据已变化，请刷新后重新核对", 409)
     if quote_changes is not None:
@@ -310,7 +315,18 @@ def preview_duration(
         quotes = quote_changes.apply(data["quotes"])
     models = data["geo"] if geo is None else [normalized_row("geo", r) for r in geo]
     rows = data["quotes"] if quotes is None else [normalized_row("quotes", r) for r in quotes]
-    return duration_impact(models, rows, limit.model_dump(mode="json"))
+    new_limit = limit.model_dump(mode="json")
+    previous_limit = settings.get("rules", {}).get("duration_limit")
+    lost = lost_routes(data, {"geo": models, "quotes": rows}, previous_limit, new_limit)
+    summary = duration_impact(models, rows, new_limit)
+    previous_warnings = duration_impact(
+        data["geo"], data["quotes"], previous_limit or {"enabled": False, "rules": []}
+    )["warnings"]
+    return dict(
+        **summary,
+        lost=lost,
+        new_warnings=[w for w in summary["warnings"] if w not in previous_warnings],
+    )
 
 
 @router.get("/master/logs")
@@ -362,14 +378,27 @@ def save_center(
     return master_center(request, service)
 
 
-@router.post("/master/{tab}/preview")
-def preview_center(tab: center.Tab, file: UploadFile = File(...)) -> list[center.Row]:
-    return center.preview(tab, file.filename or "", file.file.read())
+@router.post("/master/{tab}/preview", dependencies=[Depends(require_maintenance)])
+def preview_center(
+    request: Request, tab: center.Tab, file: UploadFile = File(...)
+) -> list[center.Row]:
+    rows = center.preview(tab, file.filename or "", file.file.read())
+    if write_context.get():
+        with request.app.state.calculations.connect() as db:
+            parked = {
+                r[0]
+                for r in db.execute("SELECT identity FROM disabled_master WHERE kind=?", (tab,))
+            }
+        for row in rows:
+            key = encode(business_key(tab, row))
+            if key in parked:
+                row["_disabled"] = key
+    return rows
 
 
 @router.get("/master/{tab}/template")
 def center_template(
-    tab: center.Tab, service: DatasetService = Depends(get_dataset_service)
+    tab: center.Tab, service: DatasetService = Depends(get_maintenance_service)
 ) -> Response:
     labels = center.COLUMNS[tab]
     return Response(

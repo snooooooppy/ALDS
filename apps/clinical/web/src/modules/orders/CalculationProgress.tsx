@@ -1,5 +1,5 @@
 import { PackingLog } from './PackingLog';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Modal } from 'antd';
 import { PackingBlueprint } from './PackingBlueprint';
 import './calculation-progress.css';
@@ -13,7 +13,19 @@ export function CalculationProgress({
   plans,
   supplierCount,
   rowCount,
+  controls,
+  number,
+  filename,
+  included,
+  deferred,
+  created,
 }: {
+  controls?: ReactNode;
+  number?: string;
+  filename?: string;
+  included?: number | null;
+  deferred?: number | null;
+  created?: number;
   phase: string;
   stage: number;
   ticketCount: number;
@@ -23,14 +35,19 @@ export function CalculationProgress({
 }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
-    const start = Date.now();
+    const start = created ? created * 1000 : Date.now();
     const timer = window.setInterval(
-      () => setSeconds(Math.floor((Date.now() - start) / 1000)),
+      () => setSeconds(Math.max(0, Math.floor((Date.now() - start) / 1000))),
       1000,
     );
     return () => window.clearInterval(timer);
-  }, []);
-  const packing = stage === 2 && !/重新连接|取消/.test(phase);
+  }, [created]);
+  const packing = stage === 2 && !/重新连接|取消|状态待核实|执行中断/.test(phase);
+  const title = phase.includes('汇总')
+    ? '正在汇总结果'
+    : /逐票比较|票比价|已完成比价/.test(phase)
+      ? '正在逐票比价'
+      : '智能装箱计算中';
   return (
     <Modal
       open
@@ -44,19 +61,19 @@ export function CalculationProgress({
       className="calculation-progress"
     >
       <div className="calculation-heading">
-        <span>ALDS · SPATIAL SOLVER</span>
+        <span>{number || 'ALDS · SPATIAL SOLVER'}</span>
+        <b title={filename}>{filename}</b>
         <time>已用 {seconds} 秒</time>
       </div>
+      {controls && <div className="calculation-controls">{controls}</div>}
       <div className="calculation-live">
         <PackingBlueprint active={packing} />
         <div className="calculation-details">
-          <h2>
-            {packing ? '智能装箱计算中' : /取消|重新连接|排队中/.test(phase) ? phase : steps[stage]}
-          </h2>
+          <h2>{packing ? title : /取消|重新连接|排队中/.test(phase) ? phase : steps[stage]}</h2>
           <p>逐票演算三维堆叠方案，校验温区与箱型约束，比较各承运商的整票运费。</p>
           <dl className="calculation-stats">
             <div>
-              <dt>批次订单</dt>
+              <dt>原单</dt>
               <dd>{ticketCount} 票</dd>
             </div>
             <div>
@@ -68,6 +85,11 @@ export function CalculationProgress({
               <dd>{supplierCount} 家</dd>
             </div>
           </dl>
+          {included != null && (
+            <p className="calculation-range">
+              本次纳入 {included} 票，暂缓 {deferred ?? ticketCount - included} 票
+            </p>
+          )}
           <div className="calculation-log" role="status">
             <span key={phase}>{phase}</span>
           </div>

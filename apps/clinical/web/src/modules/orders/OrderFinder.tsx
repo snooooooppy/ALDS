@@ -9,10 +9,9 @@ import {
 import { useMemo, useState } from 'react';
 import { ORDER_COLUMNS } from '@/config/orderColumns';
 import type { OrderRow } from '@/services/api';
-import { type Key, type Draft } from './review';
+import { changedKeys, type Key, type Draft } from './review';
 
 type Cell = { index: number; key: Key };
-const changedFields = new WeakMap<Draft, { original: OrderRow; keys: Key[] }>();
 
 // Navigate the original indices so a paste never jumps over rows hidden by a filter.
 export function OrderFinder({
@@ -22,6 +21,7 @@ export function OrderFinder({
   jump,
   busy,
   undo,
+  pasted,
 }: {
   rows: Draft[];
   errors: { index: number; key: Key }[];
@@ -29,22 +29,14 @@ export function OrderFinder({
   jump: (i: number, key: Key) => void;
   busy: boolean;
   undo?: () => void;
+  pasted?: boolean;
 }) {
   const [text, find] = useState('');
   const [position, move] = useState({ kind: '', index: -1 });
   const changes = useMemo(() => {
     const changes: Cell[] = [];
     rows.forEach((row, index) => {
-      const before = original[index];
-      let change = changedFields.get(row);
-      if (change?.original !== before) {
-        const keys = ORDER_COLUMNS.filter(
-          ({ key }) => (row[key] ?? '') !== String(before[key] ?? ''),
-        ).map(({ key }) => key);
-        change = { original: before, keys };
-        changedFields.set(row, change);
-      }
-      for (const key of change.keys) changes.push({ index, key });
+      for (const key of changedKeys(row, original[index])) changes.push({ index, key });
     });
     return changes;
   }, [rows, original]);
@@ -138,7 +130,7 @@ export function OrderFinder({
       {undo && (
         <button className="workflow-button subtle" disabled={busy} onClick={undo}>
           <UndoOutlined aria-hidden />
-          撤销粘贴
+          {pasted ? '撤销粘贴' : '撤销修改'}
         </button>
       )}
     </div>

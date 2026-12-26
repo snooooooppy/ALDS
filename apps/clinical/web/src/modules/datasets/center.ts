@@ -156,7 +156,14 @@ export const active = (data: Tables) => [
   ),
 ];
 export const suppliers = (data: Tables) =>
-  [...new Set(data.geo.map((r) => r.supplier_id?.trim()).filter(Boolean))].sort();
+  [
+    ...new Set(
+      data.geo
+        .filter((b) => b.enabled !== '0')
+        .map((r) => r.supplier_id?.trim())
+        .filter(Boolean),
+    ),
+  ].sort();
 
 export function identity(tab: Tab, row: Row) {
   return JSON.stringify(

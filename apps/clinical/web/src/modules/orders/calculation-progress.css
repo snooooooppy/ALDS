@@ -153,14 +153,6 @@
   white-space: nowrap;
   color: #07559c;
 }
-.packing-log b {
-  font-weight: 500;
-  color: #065aba;
-}
-.packing-log b:before {
-  content: '› ';
-  font-weight: 700;
-}
 .packing-log span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -331,5 +323,75 @@
   .calculation-track {
     margin-top: 14px;
     gap: 3px;
+  }
+}
+
+.calculation-heading b {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.calculation-controls {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.calculation-details .calculation-range {
+  margin: 0 0 6px;
+  color: #07559c;
+  font-weight: 600;
+}
+.calculation-progress .ant-modal-body {
+  max-height: calc(100dvh - 80px);
+  overflow: auto;
+}
+@media (max-height: 580px) {
+  .calculation-live {
+    margin-top: 6px;
+  }
+  .calculation-stats {
+    margin-block: 5px;
+  }
+  .calculation-controls {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: white;
+  }
+  .calculation-live {
+    grid-template-columns: 32% minmax(0, 1fr);
+    gap: 12px;
+  }
+  .calculation-live .packing-stack {
+    height: clamp(100px, 31dvh, 150px);
+  }
+  .calculation-details > h2 + p,
+  .packing-blueprint span:first-child {
+    display: none;
+  }
+  .calculation-details h2 {
+    font-size: 16px;
+  }
+  .calculation-stats div {
+    padding: 4px 8px;
+  }
+  .calculation-stats dd {
+    font-size: 14px;
+  }
+  .calculation-controls,
+  .calculation-track {
+    margin-top: 4px;
+  }
+}
+@media (max-height: 580px) and (max-width: 530px) {
+  .calculation-live {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: stretch;
   }
 }

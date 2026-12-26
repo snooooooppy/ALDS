@@ -271,6 +271,11 @@ class SimulationRequest(ApiModel):
 
 class SimulationResponse(ApiModel):
     plan_number: str | None = None
+    batch_number: str = ""
+    filename: str = ""
+    default_positions: list[int] = Field(default_factory=list)
+    shipment_ids: list[str] | None = None
+    files: list[str] = Field(default_factory=list)
     positions: list[int] | None = None
     selection_version: int = 0
     simulation_id: Identifier
@@ -337,7 +342,7 @@ class PlanSelection(ApiModel):
 
 class ShipmentSelection(ApiModel):
     selection_version: int = Field(default=0, ge=0)
-    acknowledge_duplicate: bool = False
+    draft_id: Identifier | None = None
     revisions: dict[str, int]
 
 
@@ -347,11 +352,21 @@ class Reservation(ApiModel):
     count: int
 
 
+class CarrierSummary(ApiModel):
+    supplier: str
+    count: int
+    boxes: int
+    amount: Money
+
+
 class ShipmentSummary(ApiModel):
+    batch_number: str = ""
+    filename: str = ""
+    carriers: list[CarrierSummary] = Field(default_factory=list)
+    files: list[str] = Field(default_factory=list)
     expired: bool = False
     report_id: str | None = None
     remaining: int = 0
-    duplicate: bool = False
     simulation_id: str
     origin: str
     destination: str

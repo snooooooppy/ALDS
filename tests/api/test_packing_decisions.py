@@ -189,14 +189,14 @@ def test_preview_never_presents_a_stale_layout_for_a_rejected_offer(client: Test
     from .test_adjustment_constraints import _simulate as create
 
     _seed(client)
-    base, path, order = create(client, ["A", "B"])
+    base, path, order = create(client, ["A", "B", "C"])
     client.patch(
         path, json={"expected_revision": 0, "segments": [_box(order["order_id"], "2-8℃")]}
     ).raise_for_status()
     service = client.app.state.workspaces.original.simulations
     session = service._store.get(base.rsplit("/", 1)[-1])
     proposal = next(
-        p for p in session.result["comparisons"][0]["proposals"] if p["supplier_id"] == "B"
+        p for p in session.result["comparisons"][0]["proposals"] if p["supplier_id"] == "C"
     )
     assert not proposal["under_constraint"]
     result = verify_proposal(session.context, session.result["units"], proposal)
@@ -205,7 +205,7 @@ def test_preview_never_presents_a_stale_layout_for_a_rejected_offer(client: Test
     client.post(base + "/commit").raise_for_status()
     report = client.get(base + "/exports/simulation").raise_for_status()
     sheet = load_workbook(BytesIO(report.content))["竞价池比价"]
-    rejected = next(row for row in sheet.values if row[1] == "B")
+    rejected = next(row for row in sheet.values if row[1] == "C")
     assert rejected[7] == proposal["constraint_reason_cn"]
     # No old recommendation, boxes, prices or proof against the rejected specification.
     assert all(rejected[index] is None for index in (3, 4, 6, 11, 12, 13))
@@ -221,3 +221,34 @@ def test_obsolete_recommendation_switches_are_rejected(client: TestClient, extra
         "/api/v1/simulations", json={"parameters": {"suppliers": ["S1"], **extra}}
     )
     assert response.status_code == 422
+
+
+def test_one_carrier_must_cover_every_temperature_for_the_ticket(client: TestClient) -> None:
+    combinations = [("A", "2-8℃"), ("B", "15-25℃"), ("C", "2-8℃"), ("C", "15-25℃")]
+    _replace_master(
+        client,
+        pv=[
+            ["SAP1", "药品一", "2-8℃", "100", "100", "100"],
+            ["SAP2", "药品二", "15-25℃", "100", "100", "100"],
+        ],
+        geo=[[supplier, "B1", "200", "200", "200", zone] for supplier, zone in combinations],
+        quotes=[
+            [supplier, "苏州", "北京", zone, "B1", "100.00", "24"]
+            for supplier, zone in combinations
+        ],
+    )
+    cold = _order_row("A", "01", "3")
+    ambient = dict(cold, 运输温区="15-25℃", 药物SAP编码="SAP2")
+    _load(client, [cold, ambient])
+    lines = client.get("/api/v1/orders").json()["rows"]
+    payload = dict(rows=lines, origin="苏州", suppliers=["A", "B"])
+    url = "/api/v1/datasets/review"
+    issues = client.post(url, json=payload).raise_for_status().json()
+    assert [item["row"] for item in issues] == [1, 2]
+    assert all("同一供应商" in item["message"] for item in issues)
+    lines[0]["drug_sap"] = "缺少尺寸"
+    both = client.post(url, json=payload).raise_for_status().json()
+    assert {item["master"] for item in both} == {"pv", "quotes"}
+    lines[0]["drug_sap"] = "SAP1"
+    payload["suppliers"].append("C")
+    assert not client.post(url, json=payload).raise_for_status().json()

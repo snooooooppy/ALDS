@@ -66,6 +66,10 @@ def test_personal_workspaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         login(a, "alice")
         login(b, "bob")
         _seed_datasets(a)
+        assert b.get(API + "/master").status_code == 403
+        assert b.post(API + "/master/quotes/preview").status_code == 403
+        assert b.get(API + "/datasets/quotes/export").status_code == 403
+        assert b.delete(API + "/datasets/quotes").status_code == 403
         assert b.get(API + "/master/logs").status_code == 403
         assert b.put(API + "/master", json={}).status_code == 403
         publish = {"action": "publish", "sap_code": "SAP1", "revision": 1, "product_version": 0}
@@ -109,6 +113,7 @@ def test_personal_workspaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         report = API + "/reports/" + archived + "/simulation"
         before = b.get(report).raise_for_status().content
         assert a.get(report).status_code == 404
+        upload(b, "P102")
         sim = run_result("second")
         path = API + "/simulations/" + sim["simulation_id"]
         order = path + "/orders/" + quote(sim["orders"][0]["order_id"], safe="")
@@ -149,7 +154,7 @@ def test_personal_workspaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         a.put(
             API + "/master", json={"data": master["data"], "revision": master["revision"]}
         ).raise_for_status()
-        assert b.post(path + "/commit").json()["code"] == "SIMULATION_EXPIRED"
+        assert not b.get(path).raise_for_status().json()["expired"]
         with pytest.raises(ValueError, match="管理员"):
             accounts.manage("disable", "admin")
         a.post(API + "/session/logout").raise_for_status()
@@ -168,6 +173,7 @@ def test_personal_workspaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
             return answer
 
         monkeypatch.setattr(simulations, "run_scope", disable_during_solve)
+        upload(b, "P102")
         job = run_request("disable")
         assert not queue.finish(job, "succeeded", result=solve(queue, job))
         assert queue.get(job["owner"], job["id"])["status"] == "cancelled"

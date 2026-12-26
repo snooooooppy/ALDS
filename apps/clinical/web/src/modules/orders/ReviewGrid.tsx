@@ -12,7 +12,11 @@ import {
   useImperativeHandle,
   type Ref,
 } from 'react';
-import { Table, type TableColumnsType } from 'antd';
+import { Table, Tooltip, type TableColumnsType } from 'antd';
+import { account } from '@/services/httpClient';
+import { storageKey } from '@alds/workbench/storage';
+import { statuses as statusLabels } from './reviewIssues';
+import type { Ticket } from './reviewIssues';
 import { AgGridReact } from 'ag-grid-react';
 import {
   ClientSideRowModelModule,
@@ -62,7 +66,11 @@ const defaults: ColDef<OrderRow> = {
   suppressKeyboardEvent: ({ event }) => event.target instanceof HTMLInputElement,
 };
 type Target = { index: number; key: Key };
-export type ReviewHandle = { focusCell: (index: number, key: Key) => void };
+export type ReviewHandle = {
+  focusCell: (index: number, key: Key) => void;
+  resetWidths: () => void;
+};
+export type Sort = { key: Key | 'line'; order: 'ascend' | 'descend' };
 export type Filters = Partial<Record<Key, string[]>>;
 type Indexed = { sourceIndex: number; draft: Draft };
 const compare = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
@@ -73,9 +81,18 @@ function value(row: Indexed, key: Key) {
   return (row.draft[key] ?? '').trim();
 }
 
-type FilterProps = { filters: Filters; setFilters: (filters: Filters) => void };
+type FilterProps = {
+  filters: Filters;
+  setFilters: (filters: Filters) => void;
+  sort?: Sort;
+  setSort: (value?: Sort) => void;
+};
 type Props = FilterProps & {
   cells: Map<string, string>;
+  category?: Set<number>;
+  statuses: Ticket[];
+  sourceRows?: number[];
+  restore?: Target;
   rows: Draft[];
   original: OrderRow[];
   hidden: string[];
@@ -86,7 +103,8 @@ type Props = FilterProps & {
 };
 const EditorContext = createContext<{
   cells: Map<string, string>;
-  endEdit: () => void;
+  sourceRows?: number[];
+  statuses: Ticket[];
   rows: Draft[];
   fields: Key[];
   busy: boolean;
@@ -96,8 +114,21 @@ const EditorContext = createContext<{
 
 const VisibleRows = createContext<number[]>([]);
 
+function LineNumber({ node }: ICellRendererParams<OrderRow>) {
+  const { sourceRows, statuses } = useContext(EditorContext)!;
+  const i = Number(node.id);
+  const status = statuses[i]?.status;
+  return (
+    <span className="review-line">
+      {sourceRows?.[i] ?? i + 1}
+      {status && status !== 'ready' && (
+        <small className={'review-' + status}>{statusLabels[status]}</small>
+      )}
+    </span>
+  );
+}
 function OrderCell({ node, column, data }: ICellRendererParams<OrderRow>) {
-  const { rows, fields, busy, update, focusCell, endEdit, cells } = useContext(EditorContext)!;
+  const { rows, fields, busy, update, focusCell, sourceRows, cells } = useContext(EditorContext)!;
   const visible = useContext(VisibleRows);
   const { showToast } = useToast();
   const before = useRef('');
@@ -118,12 +149,12 @@ function OrderCell({ node, column, data }: ICellRendererParams<OrderRow>) {
     copy[i] = { ...rows[i], [key]: v };
     update(copy);
   }
-  return (
+  const input = (
     <input
       data-field={key}
       data-index={i}
       disabled={busy}
-      aria-label={'第 ' + (i + 1) + ' 行' + label}
+      aria-label={'第 ' + (sourceRows?.[i] ?? i + 1) + ' 行' + label}
       title={problem ?? label + ' · ' + value}
       aria-description={problem}
       className={[
@@ -141,11 +172,10 @@ function OrderCell({ node, column, data }: ICellRendererParams<OrderRow>) {
         before.current = value;
         e.currentTarget.select();
       }}
-      onBlur={endEdit}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
         if (e.key === 'Escape') {
-          set(before.current);
+          if (value !== before.current) set(before.current);
           e.currentTarget.blur();
           return;
         }
@@ -177,6 +207,26 @@ function OrderCell({ node, column, data }: ICellRendererParams<OrderRow>) {
       }}
     />
   );
+  return (
+    <Tooltip
+      title={
+        !problem && key !== 'drug_name' ? null : (
+          <div style={{ userSelect: 'text', overflowWrap: 'anywhere' }}>
+            {problem}
+            {key === 'drug_name' && (
+              <div>
+                {value} · SAP {rows[i].drug_sap}
+              </div>
+            )}
+          </div>
+        )
+      }
+      trigger={['hover', 'focus']}
+      mouseEnterDelay={0.2}
+    >
+      {input}
+    </Tooltip>
+  );
 }
 export function ReviewGrid({
   rows,
@@ -188,7 +238,13 @@ export function ReviewGrid({
   ref,
   filters,
   setFilters,
+  sort,
+  setSort,
   cells,
+  category,
+  restore,
+  sourceRows,
+  statuses,
 }: Props) {
   const grid = useRef<AgGridReact<OrderRow>>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -197,39 +253,66 @@ export function ReviewGrid({
     () => [...core, ...defaultHidden].filter((k) => !hidden.includes(k)),
     [hidden],
   );
-  function focusCell(index: number, key: Key) {
+  function focusCell(index: number, key: Key, restoring = false) {
     const target = { index, key };
     pending.current = target;
-    // Row and column renderers may mount in different frames after a long jump.
+    // The grid can recycle the first input while restoring a sorted, filtered range.
+    let previous: HTMLInputElement | null = null;
     function reveal(attempt: number) {
       const api = grid.current?.api;
-      if (!api || api.isDestroyed() || pending.current !== target) return;
+      if (pending.current !== target || !root.current) return;
+      if (!api || api.isDestroyed()) {
+        if (attempt < 20) requestAnimationFrame(() => reveal(attempt + 1));
+        return;
+      }
       const input = root.current?.querySelector<HTMLInputElement>(
         `input[data-index="${index}"][data-field="${key}"]`,
       );
-      if (attempt === 0 || !input) {
+      if (attempt === 0 || !input || (restoring && previous !== input)) {
         const position = api.getRowNode(String(index))?.rowIndex;
         if (position != null) api.ensureIndexVisible(position);
         api.ensureColumnVisible(key);
+      }
+      if (restoring && input && previous !== input && attempt < 20) {
+        previous = input;
+        requestAnimationFrame(() => reveal(attempt + 1));
+        return;
       }
       if (input) {
         input.focus({ preventScroll: true });
         const rect = input.getBoundingClientRect();
         if (rect.top < 60 || rect.bottom > window.innerHeight - 70)
           input.scrollIntoView({ block: 'center', inline: 'nearest' });
-        pending.current = null;
-      } else if (attempt < 12) requestAnimationFrame(() => reveal(attempt + 1));
+        if (restoring && attempt < 20) {
+          requestAnimationFrame(() => {
+            if (pending.current !== target) return;
+            if (!input.isConnected && document.activeElement === document.body) reveal(attempt + 1);
+            else pending.current = null;
+          });
+        } else pending.current = null;
+      } else if (attempt < 20) requestAnimationFrame(() => reveal(attempt + 1));
     }
     requestAnimationFrame(() => reveal(0));
   }
-  useImperativeHandle(ref, () => ({ focusCell }));
+  const columnKey = storageKey('clinical', 'order-widths.' + (account.id || 'local'));
+  const [reset, setReset] = useState(0);
+  useImperativeHandle(ref, () => ({
+    focusCell,
+    resetWidths: () => {
+      for (const key of Object.keys(localStorage))
+        if (key.startsWith(columnKey + ':columns:')) localStorage.removeItem(key);
+      setReset((v) => v + 1);
+    },
+  }));
 
-  // Inputs and validation follow the live draft. Only the table's sort/filter data
-  // stays at the start of an edit. Paste, undo and external replacements bypass it.
+  // Keep filtered rows stable while editing. Saving replaces original and re-applies filters.
+  useLayoutEffect(() => {
+    if (restore) focusCell(restore.index, restore.key, true);
+  }, [restore]);
   const [editing, hold] = useState<{ draft: Draft[]; displayed: Draft[] }>();
   const displayed = editing?.draft === rows ? editing.displayed : rows;
   function updateDraft(next: Draft[], pasted?: boolean) {
-    hold(pasted ? undefined : { draft: next, displayed });
+    hold({ draft: next, displayed });
     update(next, pasted);
   }
   return (
@@ -240,15 +323,21 @@ export function ReviewGrid({
         update: updateDraft,
         busy,
         focusCell,
-        endEdit: () => hold(undefined),
+        sourceRows,
+        statuses,
         cells,
       }}
     >
       <ReviewTable
+        key={reset}
         grid={grid}
+        columnKey={columnKey}
+        sort={sort}
+        setSort={setSort}
         root={root}
         fields={fields}
         rows={displayed}
+        category={category}
         original={original}
         filters={filters}
         setFilters={setFilters}
@@ -258,13 +347,18 @@ export function ReviewGrid({
   );
 }
 
-type TableProps = Pick<Props, 'original' | 'rows' | 'filters' | 'setFilters' | 'zones'> & {
+type TableProps = Pick<
+  Props,
+  'original' | 'rows' | 'filters' | 'setFilters' | 'zones' | 'category' | 'sort' | 'setSort'
+> & {
+  columnKey: string;
   grid: RefObject<AgGridReact<OrderRow> | null>;
   root: RefObject<HTMLDivElement | null>;
   fields: Key[];
 };
 
 const ReviewTable = memo(function ReviewTable({
+  columnKey,
   grid,
   root,
   fields,
@@ -272,17 +366,23 @@ const ReviewTable = memo(function ReviewTable({
   original,
   filters,
   setFilters,
+  sort,
+  setSort,
   zones,
+  category,
 }: TableProps) {
-  const { widths: manual, resize: resizeColumns } = useColumnSizing(fields.join(','));
+  const { widths: manual, resize: resizeColumns } = useColumnSizing(fields.join(','), columnKey);
   const [size, resize] = useState({ width: 0, height: 0 });
   const lineWidth = Math.min(manual?.[0] ?? 60, Math.max(60, size.width - 64));
   const indexed = useMemo(
     () => original.map((row, sourceIndex) => ({ ...row, sourceIndex })),
     [original],
   );
-  const records = useMemo(() => rows.map((draft, sourceIndex) => ({ draft, sourceIndex })), [rows]);
-  const filtered = Object.values(filters).some((v) => v.length);
+  const records = useMemo(() => {
+    const indexed = rows.map((draft, sourceIndex) => ({ draft, sourceIndex }));
+    return category ? indexed.filter((record) => category.has(record.sourceIndex)) : indexed;
+  }, [rows, category]);
+  const filtered = !!category || Object.values(filters).some((v) => v.length);
   useLayoutEffect(() => {
     const node = root.current!;
     const observer = new ResizeObserver(() =>
@@ -304,7 +404,7 @@ const ReviewTable = memo(function ReviewTable({
         base[i] +
           Math.floor((extra * (i + 1)) / fields.length) -
           Math.floor((extra * i) / fields.length),
-      fixed: key === 'submitter' || key === 'plan_id',
+      fixed: key === 'center_id' || key === 'plan_id',
     }));
     // Keep the Ant header and the AG Grid body in agreement when a wider
     // pinned section would otherwise make AG Grid unpin columns on its own.
@@ -324,7 +424,7 @@ const ReviewTable = memo(function ReviewTable({
         pinned: 'left',
         width: lineWidth,
         resizable: false,
-        valueGetter: (p) => Number(p.node?.id) + 1,
+        cellRenderer: LineNumber,
       },
       ...layout.map(({ key, width, fixed }): ColDef<OrderRow> => ({
         field: key,
@@ -344,7 +444,7 @@ const ReviewTable = memo(function ReviewTable({
         key: 'line',
         fixed: 'start',
         width: lineWidth,
-        defaultSortOrder: 'ascend',
+        sortOrder: !sort ? 'ascend' : sort.key === 'line' ? sort.order : null,
         sorter: (a, b) => a.sourceIndex - b.sourceIndex,
       },
       ...layout.map(({ key, width, fixed }, index): TableColumnsType<Indexed>[number] => {
@@ -373,6 +473,7 @@ const ReviewTable = memo(function ReviewTable({
           defaultFilteredValue: [],
           filteredValue: filters[key] ?? null,
           onFilter: (v, row) => value(row, key) === v,
+          sortOrder: sort?.key === key ? sort.order : null,
           sorter: (a, b, direction) => {
             const x = value(a, key),
               y = value(b, key);
@@ -384,7 +485,7 @@ const ReviewTable = memo(function ReviewTable({
         };
       }),
     ],
-    [layout, records, filters, lineWidth],
+    [layout, records, filters, lineWidth, sort],
   );
   const rail = useRef<HTMLInputElement>(null);
   const totalWidth = layout.reduce((n, c) => n + c.width, lineWidth);
@@ -415,7 +516,13 @@ const ReviewTable = memo(function ReviewTable({
             y: tableHeight,
             scrollToFirstRowOnChange: false,
           }}
-          onChange={(_, values, __, extra) => {
+          onChange={(_, values, sorter, extra) => {
+            if (extra.action === 'sort' && !Array.isArray(sorter))
+              setSort(
+                sorter.order
+                  ? { key: sorter.columnKey as Sort['key'], order: sorter.order }
+                  : undefined,
+              );
             if (extra.action === 'filter') {
               const next: Filters = {};
               for (const key of fields) {

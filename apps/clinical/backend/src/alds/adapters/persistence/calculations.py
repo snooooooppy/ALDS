@@ -5,14 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from time import time
 from uuid import uuid4
 
 from sqlalchemy import text
 
-from alds.adapters.persistence.collaboration import Journal, Row, Write, encode
+from alds.adapters.persistence.collaboration import Journal, Row, Write, check_editor, encode
 from alds.ops.backup import backup_database
 from alds.shared.errors import AppError
 
@@ -43,11 +43,11 @@ DDL = [
        UPDATE calculation_job SET status='cancelling'
        WHERE owner=NEW.id AND status='running'; END""",
 ]
-STALE = (
-    "(j.master!=(SELECT value FROM schema_meta WHERE key='master_head') OR b.revision!=j.revision)"
-)
+# A submitted revision and master are immutable. Later publications do not invalidate them.
+STALE = "j.status='expired'"
 FIELDS = f"""j.id,j.batch,j.revision,j.master,j.engine,j.status,j.created,j.started,
-j.finished,j.attempt,j.message,b.number,
+j.finished,j.attempt,j.message,b.number,j.included_count,j.deferred_count,
+json_array_length(j.params,'$.suppliers') supplier_count,
 EXISTS(SELECT 1 FROM shipment_report WHERE sid=j.id) confirmed,
 (SELECT number FROM shipment_plan WHERE sid=j.id) plan_number,
 {STALE} stale,
@@ -90,7 +90,9 @@ class Calculations:
         finally:
             db.close()
 
-    def submit(self, w: Write, key: str, params: Row) -> str:
+    def submit(
+        self, w: Write, key: str, params: Row, validate: Callable[[], tuple[int, int]]
+    ) -> str:
         params = {**params, "suppliers": sorted(set(params["suppliers"]))}
         digest = hashlib.sha256(
             json.dumps([w.batch, w.revision, w.master, params], sort_keys=True).encode()
@@ -106,6 +108,7 @@ class Calculations:
                 if prior["digest"] != digest:
                     raise AppError("REQUEST_CONFLICT", "同一提交编号不能更换测算输入", 409)
                 return str(prior["id"])
+            check_editor(db, w.owner, w.batch)
             current = db.execute(
                 """SELECT b.revision,(SELECT value FROM schema_meta WHERE key='master_head') master
                 FROM order_batch b JOIN clinical_account a ON b.owner=a.id
@@ -125,11 +128,17 @@ class Calculations:
             ).fetchone()
             jid = str(prior["id"]) if prior else uuid4().hex
             if not prior:
+                check_editor(db, w.owner, w.batch, orders=True)
                 self._capacity(db, w.owner)
+                included, deferred = validate()
+                db.execute(
+                    """UPDATE order_batch SET origin=?,suppliers=? WHERE id=?""",
+                    (params["default_origin_city"], encode(params["suppliers"]), w.batch),
+                )
                 db.execute(
                     """INSERT INTO calculation_job
-                    (id,owner,batch,revision,master,engine,params,digest,status,created)
-                    VALUES(?,?,?,?,?,?,?,?,'queued',?)""",
+                    (id,owner,batch,revision,master,engine,params,digest,status,created,included_count,deferred_count)
+                    VALUES(?,?,?,?,?,?,?,?,'queued',?,?,?)""",
                     (
                         jid,
                         w.owner,
@@ -140,6 +149,8 @@ class Calculations:
                         encode(params),
                         digest,
                         time(),
+                        included,
+                        deferred,
                     ),
                 )
             db.execute("INSERT INTO calculation_request VALUES(?,?,?)", (w.owner, key, jid))
@@ -184,11 +195,12 @@ class Calculations:
     def change(self, owner: int, jid: str, retry: bool) -> None:
         with self.connect(True) as db:
             job = db.execute(
-                "SELECT status,engine,digest FROM calculation_job WHERE owner=? AND id=?",
+                "SELECT status,engine,digest,batch FROM calculation_job WHERE owner=? AND id=?",
                 (owner, jid),
             ).fetchone()
             if not job:
                 raise AppError("JOB_NOT_FOUND", "测算任务不存在", 404)
+            check_editor(db, owner, job["batch"])
             status = job["status"]
             if retry:
                 if status != "interrupted" or job["engine"] != ENGINE:
@@ -196,9 +208,10 @@ class Calculations:
                         "RESTART_UNAVAILABLE", "仅可恢复引擎兼容的中断任务，请重新测算", 409
                     )
                 if db.execute(
-                    """SELECT 1 FROM calculation_job WHERE owner=? AND digest=?
-                    AND status IN ('queued','running','cancelling')""",
-                    (owner, job["digest"]),
+                    """SELECT 1 FROM calculation_job WHERE owner=? AND batch=?
+                    AND status IN ('queued','running','cancelling',
+                                   'succeeded','expired','ended')""",
+                    (owner, job["batch"]),
                 ).fetchone():
                     raise AppError("JOB_ACTIVE", "相同输入的测算正在处理中", 409)
                 self._capacity(db, owner)
@@ -208,7 +221,7 @@ class Calculations:
                     (SELECT 1 FROM clinical_account WHERE id=? AND enabled)""",
                     (jid, owner),
                 )
-            elif status == "queued":
+            elif status in ("queued", "interrupted"):
                 db.execute(
                     "UPDATE calculation_job SET status='cancelled',finished=? WHERE id=?",
                     (time(), jid),
@@ -287,6 +300,15 @@ class Calculations:
                 status, message = "timeout", "执行超过 15 分钟，请缩小批次"
             elif status == "engine_error":
                 status = "queued" if current["retries"] == 0 else "failed"
+            if (
+                status == "succeeded"
+                and db.execute(
+                    "SELECT 1 FROM calculation_job WHERE batch=? "
+                    "AND status IN ('succeeded','ended','expired')",
+                    (job["batch"],),
+                ).fetchone()
+            ):
+                status, message = "failed", "该任务已有成功结果，请打开原结果"
             if status == "queued":
                 db.execute(
                     """UPDATE calculation_job SET retries=retries+1,status='queued',
@@ -308,12 +330,12 @@ class Calculations:
             if not db.execute(
                 """SELECT 1 FROM calculation_job j
                 JOIN clinical_account a ON a.id=j.owner AND a.enabled
-                JOIN order_batch b ON b.id=j.batch AND b.revision=j.revision
-                WHERE j.owner=? AND j.batch=? AND j.id=? AND j.status='succeeded'
-                AND j.master=(SELECT value FROM schema_meta WHERE key='master_head')""",
+                JOIN order_batch b ON b.id=j.batch AND b.status='active'
+                WHERE j.owner=? AND j.batch=? AND j.id=? AND j.status='succeeded'""",
                 (owner, batch, jid),
             ).fetchone():
                 raise AppError("SIMULATION_EXPIRED", "测算依据已更新或账号已停用", 409)
+            check_editor(db, owner, batch)
             yield
 
     def result(self, owner: int, batch: str, jid: str) -> Row:

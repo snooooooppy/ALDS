@@ -47,7 +47,7 @@ def test_temporary_size_includes_all_sibling_lines_and_traces_internal_export(
     master = client.get(MASTER).json()
     original = _import(client, "CN03-302003", MISSING, MISSING)
     (item,) = original["dimension_items"]
-    assert item["line_numbers"] == [2, 3] and item["ticket_count"] == 2 and item["known"]
+    assert item["line_numbers"] == [3, 4] and item["ticket_count"] == 2 and item["known"]
     assert client.post(RUN, json=PARAMS).status_code == 422
     saved = client.put(EDIT, json=_request(original)).raise_for_status().json()
     assert saved["dimension_items"][0]["temporary"]
@@ -74,7 +74,7 @@ def test_temporary_size_includes_all_sibling_lines_and_traces_internal_export(
         BytesIO(client.get(sid + "/exports/simulation").raise_for_status().content)
     )
     traced = [r for r in book["异常内容"].values if r[2] == "已临时补录"]
-    assert [r[11] for r in traced] == [2, 3]
+    assert [r[11] for r in traced] == [3, 4]
     assert all(
         "120.25 × 50 × 30" in r[7] and r[12] == MISSING and r[14] == "已发运" for r in traced
     )

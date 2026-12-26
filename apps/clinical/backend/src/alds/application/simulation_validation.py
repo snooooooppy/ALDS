@@ -123,7 +123,7 @@ def _check_capacity(
 def verify_changes(
     session: SimulationSession, work: dict[str, Any], oid: str, rec: OrderRecalc | None
 ) -> None:
-    # A changed packing constraint also requires rechecking the other invited plans.
+    # A changed packing constraint may rescue an initially unverified rival.
     repriced = rec is not None and not rec.manual_quote
     comparison = next(c for c in work["comparisons"] if c["order_id"] == oid)
     units = [u for u in work["units"] if u["order_id"] == oid]
@@ -139,7 +139,20 @@ def verify_changes(
     if repriced:
         contracts = {p["supplier_id"]: p for p in prior["proposals"]}
         contracts.update(session.result.get("_before_manual", {}).get(oid, {}))
-    for p in proposals:
+    initial = {p["supplier_id"]: p for p in session.recommendations[oid]["proposals"]}
+    for index, p in enumerate(proposals):
+        original = initial.get(p["supplier_id"])
+        if (
+            p is not selected
+            and original
+            and original.get("complete")
+            and original.get("under_constraint", True)
+            and original.get("total_amount") is not None
+        ):
+            # Repricing execution boxes cannot invalidate another carrier's
+            # independently packed initial offer or silently substitute its bill.
+            proposals[index] = dict(original, is_selected=False)
+            continue
         if p is not selected and (not repriced or not p.get("under_constraint", True)):
             continue
         reuse = rec is None and p.get("packing_status") == "FEASIBLE"
@@ -172,4 +185,9 @@ def verify_changes(
                 constraint_reason_cn=exc.message,
             )
     comparison["selected_complete"] = bool(selected.get("complete"))
-    update_quotes(session.context, units, session.rate_index, comparison, previous=prior)
+    previous = (
+        prior
+        if prior.get("selected_supplier") == comparison["selected_supplier"]
+        else session.recommendations[oid]
+    )
+    update_quotes(session.context, units, session.rate_index, comparison, previous=previous)

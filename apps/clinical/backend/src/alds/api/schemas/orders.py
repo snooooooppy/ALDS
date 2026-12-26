@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from alds.shared.contracts import ApiModel, Identifier
+from alds.shared.contracts import ApiModel, Identifier, OrderDraftRow
 from alds.shared.contracts import OrderRow as OrderRow
 
 
@@ -19,14 +19,18 @@ class OrderImportRequest(ApiModel):
 
 class OrderImportResult(ApiModel):
     batch_id: str | None = None
-    orders: list[OrderRow]
+    sheet: str = ""
+    source_rows: list[int] = Field(default_factory=list)
+    orders: list[OrderDraftRow]
     imported: int = Field(ge=0)
     warnings: list[str] = Field(default_factory=list)
 
 
 class OrderRowsUpdate(ApiModel):
     revision: int | None = None
-    rows: list[OrderRow] = Field(min_length=1)
+    origin: Identifier | None = None
+    suppliers: list[Identifier] | None = None
+    rows: list[OrderDraftRow] = Field(min_length=1)
 
 
 class DimensionItem(ApiModel):
@@ -45,12 +49,17 @@ class DimensionItem(ApiModel):
 
 
 class OrderListResponse(ApiModel):
+    number: str = ""
     product_version: int = 0
     dimension_items: list[DimensionItem] = Field(default_factory=list)
     filename: str = ""
     revision: int = 0
     warnings: list[str] = Field(default_factory=list)
-    rows: list[OrderRow]
+    sheet: str = ""
+    source_rows: list[int] = Field(default_factory=list)
+    origin: str = "苏州"
+    suppliers: list[str] = Field(default_factory=list)
+    rows: list[OrderDraftRow]
 
 
 class OrderPatch(ApiModel):

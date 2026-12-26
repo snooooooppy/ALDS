@@ -30,7 +30,7 @@ def dimension_items(
     items = []
     for sap, indexes in _index(rows).items():
         product = by_code.get(sap, {})
-        if has_dimensions(product):
+        if not sap or len(sap) > 128 or has_dimensions(product):
             continue
         units = {rows[i]["unit"].strip() for i in indexes}
         tickets = {
@@ -45,7 +45,7 @@ def dimension_items(
                 name=product.get("name") or rows[indexes[0]]["drug_name"],
                 temperature=product.get("temperature", ""),
                 unit="、".join(sorted(units)),
-                conflict=len(units) != 1,
+                conflict=len(units) != 1 or "" in units,
                 line_numbers=[i + 1 for i in indexes],
                 ticket_count=len(tickets),
                 known=bool(product),

@@ -412,7 +412,7 @@ class DatasetRepository:
                             ),
                             dict(kind=kind, ident=identity),
                         )
-                    if audit_source in ("disable", "restore"):
+                    if audit_source in ("disable", "restore", "online", "clear"):
                         for item in before:
                             identity = encode(business_key(kind, item))
                             if identity not in keys:

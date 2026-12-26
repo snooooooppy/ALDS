@@ -27,6 +27,11 @@ def view(session: SimulationSession) -> dict[str, Any]:
         "simulation_id": session.simulation_id,
         "created_at": session.created_at,
         "plan_number": session.plan_number,
+        "batch_number": session.batch_number,
+        "filename": session.filename,
+        "shipment_ids": session.shipment_ids,
+        "files": session.files,
+        "default_positions": default_positions(session),
         "positions": session.positions,
         "selection_version": session.selection_version,
         "parameters": session.parameters.payload(),
@@ -35,7 +40,7 @@ def view(session: SimulationSession) -> dict[str, Any]:
             _order_payload(comparison, session)
             for comparison in session.result.get("comparisons") or []
         ],
-        "cost_summary": cost(session.result, session.order_ids),
+        "cost_summary": cost(session.result, session.shipment_ids or session.order_ids),
         "expired": session.expired,
         "committed": session.committed,
         "committed_at": session.committed_at,
@@ -220,21 +225,36 @@ def _order_payload(comparison: dict[str, Any], session: SimulationSession) -> di
     }
 
 
-def selected_ids(session: SimulationSession) -> set[str]:
-    positions = set(session.positions or [])
-    selected = set()
-    for item in session.result["comparisons"]:
-        oid = item["order_id"]
-        if session.source_order[oid] not in positions:
-            continue
-        offer = next(
-            (p for p in item["proposals"] if p["supplier_id"] == item.get("selected_supplier")),
-            None,
+def _can_ship(item: dict[str, Any]) -> bool:
+    offer = next(
+        (p for p in item["proposals"] if p["supplier_id"] == item.get("selected_supplier")),
+        None,
+    )
+    if not offer or not offer.get("under_constraint", True) or offer.get("total_amount") is None:
+        return False
+    return bool(offer.get("complete") or CC.manual_ok(offer))
+
+
+def default_positions(session: SimulationSession) -> list[int]:
+    # Never auto-include a later manual release. Recommendations are the immutable first run.
+    return [
+        i
+        for i, oid in enumerate(session.order_ids, 1)
+        if oid in session.recommendations and _can_ship(session.recommendations[oid])
+    ]
+
+
+def selected_ids(session: SimulationSession, positions: list[int] | None = None) -> set[str]:
+    if positions is None:
+        positions = (
+            session.positions if session.positions is not None else default_positions(session)
         )
-        status = _status(item, offer)
-        if status["complete"] or status["manual_released"]:
-            selected.add(oid)
-    return selected
+    chosen = set(positions)
+    return {
+        item["order_id"]
+        for item in session.result["comparisons"]
+        if session.source_order[item["order_id"]] in chosen and _can_ship(item)
+    }
 
 
 def _status(comparison: dict[str, Any], selected: dict[str, Any] | None) -> dict[str, Any]:

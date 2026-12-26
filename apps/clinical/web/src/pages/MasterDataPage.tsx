@@ -1,13 +1,14 @@
 import { ask, notice } from '@/shared/components/decision';
+import { useLeaveGuard } from '@/shared/hooks/useLeaveGuard';
 import { useQuotePage } from '@/modules/datasets/useQuotePage';
 import { MasterRecovery } from '@/modules/datasets/MasterRecovery';
 import { account, request } from '@/services/httpClient';
 import { useEffect, useRef, useState, useMemo } from 'react';
-import { Form } from 'antd';
-import { checkImpact, impactText } from '@/modules/datasets/impact';
+import { Form, Modal } from 'antd';
+import { checkImpact } from '@/modules/datasets/impact';
 import { CalculationForm } from '@/modules/datasets/CalculationForm';
 import { buildRules, settingsDraft, type SettingsDraft } from '@/modules/orders/packingRules';
-import { Link, useLocation, useBlocker } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ErrorState, LoadingState, PackingLoader } from '@/shared/components/AsyncState';
 import { DownloadLink } from '@/shared/components/DownloadLink';
 import { useToast } from '@/shared/hooks/useToast';
@@ -33,7 +34,38 @@ import {
 } from '@/modules/datasets/center';
 import './master.css';
 
+function confirmImpact(warnings: string[], lines: string[]) {
+  return new Promise<boolean>((resolve) => {
+    Modal.confirm({
+      title: '确认本次主数据修改的影响',
+      content: (
+        <>
+          {warnings.map((w) => (
+            <p key={w}>{w}</p>
+          ))}
+          {lines.length > 0 && (
+            <details>
+              <summary>查看影响明细</summary>
+              <ul style={{ maxHeight: '35vh', overflow: 'auto' }}>
+                {lines.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </>
+      ),
+      okText: '确认保存',
+      cancelText: '返回检查',
+      centered: true,
+      onOk: () => resolve(true),
+      onCancel: () => resolve(false),
+    });
+  });
+}
+
 export function MasterDataPage() {
+  const [generation, resetEditor] = useState(0);
   const [base, setBase] = useState<Snapshot>(),
     [error, setError] = useState('');
   async function load() {
@@ -49,17 +81,40 @@ export function MasterDataPage() {
   }, []);
   if (error) return <ErrorState message={error} onRetry={() => void load()} />;
   return base ? (
-    <Editor key={base.revision} base={base} saved={setBase} />
+    <Editor
+      key={generation}
+      base={base}
+      saved={(data, restore) => {
+        setBase(data);
+        if (restore) resetEditor((n) => n + 1);
+      }}
+    />
   ) : (
     <LoadingState label="正在加载主数据…" />
   );
 }
-function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void }) {
+function Editor({
+  base,
+  saved,
+}: {
+  base: Snapshot;
+  saved: (s: Snapshot, restore?: boolean) => void;
+}) {
   const location = useLocation();
+  const navigate = useNavigate();
+  const [locate, setLocate] = useState<string>();
+  const source = useRef((location.state as { from?: string } | null)?.from);
+  const returnTo =
+    source.current === '/order-verification' ? '/order-verification' : '/data-preparation';
   const hash = location.hash.slice(1),
     calculation = hash === 'calculation',
     tab = kinds.find((t) => t === hash) ?? 'quotes';
   const { showToast } = useToast();
+  const pageKey = 'alds:clinical:master.pageSize.' + (account.id || 'local');
+  const [pageSize, setPageSize] = useState(() => {
+    const size = Number(localStorage.getItem(pageKey));
+    return [20, 50, 100].includes(size) ? size : 20;
+  });
   const [form] = Form.useForm<SettingsDraft>();
   const initial = useMemo(() => settingsDraft(base.settings), [base.settings]);
   const [settingsDirty, setSettingsDirty] = useState(false);
@@ -97,6 +152,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
   const imported = useRef(new WeakSet<Row>());
   const [history, showHistory] = useState(false);
   const [removed, setRemoved] = useState<{
+    parked: boolean;
     tab: typeof tab;
     items: { row: Row; index: number }[];
   }>();
@@ -119,34 +175,32 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
   const tableCount = dirty.size + [...original.keys()].filter((id) => !present.has(id)).length;
   const count = tableCount + Number(settingsDirty);
   const unsaved = !!count || !!batch;
-  const blocker = useBlocker(busy || unsaved);
-  const prompting = useRef(false);
-  useEffect(() => {
-    if (blocker.state !== 'blocked' || prompting.current) return;
-    if (busy || batch) {
-      blocker.reset();
+  const tabDirty = (kind: typeof tab) =>
+    data[kind].some((row) => dirty.has(row.id)) ||
+    baseline[kind].some((row) => !present.has(row.id));
+  useLeaveGuard(
+    unsaved,
+    () => save(),
+    () => revert(),
+    busy || !!batch,
+  );
+  async function undoCurrent() {
+    if (
+      !(await ask(
+        '撤销' + (calculation ? '高级测算设置' : tabs[tab]) + '的未保存修改？其他页签将保留。',
+      ))
+    )
       return;
+    if (calculation) {
+      form.resetFields();
+      setSettingsDirty(false);
+    } else {
+      setData({ ...data, [tab]: baseline[tab] });
+      if (tab === 'quotes') quotes.reset();
+      if (removed?.tab === tab) setRemoved(undefined);
     }
-    prompting.current = true;
-    void ask(
-      blocker.location.pathname === location.pathname
-        ? '还有未保存的修改。切换后修改仍留在本页，继续吗？'
-        : '离开将丢弃未保存的修改，确认离开？',
-    ).then((ok) => {
-      prompting.current = false;
-      if (ok) blocker.proceed();
-      else blocker.reset();
-    });
-  }, [blocker, busy, batch, location.pathname]);
-  useEffect(() => {
-    if (!unsaved) return;
-    function warn(e: BeforeUnloadEvent) {
-      e.preventDefault();
-      e.returnValue = true;
-    }
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [unsaved]);
+    setFailure('');
+  }
   function reset() {
     find('');
     choose('');
@@ -155,7 +209,8 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
   }
   useEffect(() => {
     reset();
-  }, [tab, calculation]);
+    if (locate && tab === locate) filterState('errors');
+  }, [tab, calculation, locate]);
   const errors = useMemo(
     () => issues(tab, data[tab], data, { saved: baseline }),
     [tab, data, baseline],
@@ -179,6 +234,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
     quoting
       ? {
           revision: base.revision,
+          page_size: pageSize,
           search,
           supplier,
           zone,
@@ -192,6 +248,17 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
     base.workspace,
   );
   const page = quotes.result;
+  useEffect(() => {
+    if (tab !== locate || quotes.loading) return;
+    const id = window.setTimeout(() => {
+      const field = document.querySelector<HTMLElement>('.mc-table [aria-invalid=true]');
+      if (field) {
+        field.focus();
+        field.scrollIntoView({ block: 'center', inline: 'center' });
+      }
+    }, 150);
+    return () => clearTimeout(id);
+  }, [tab, locate, quotes.loading, page]);
   const modified = new Map(data.quotes.map((r) => [r.id, r]));
   const pageRows = new Map(page?.rows.map((r) => [r.id, r]));
   const shown = quoting
@@ -221,21 +288,40 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
   const searchText = search.toLowerCase().replace(/\s/g, '');
   const visible = quoting
     ? shown
-    : data[tab].filter(
-        (r) =>
-          r.id === editing ||
-          ((!state || (state === 'errors' ? errors.has(r.id) : blocked.has(r.id))) &&
-            (!supplier || r.supplier_id === supplier) &&
-            (!zone || (tab === 'zones' ? r.enabled : r.temperature) === zone) &&
-            (!searchText ||
-              Object.entries(r)
-                .filter(([k]) => k !== 'id')
-                .map(([, v]) => v)
-                .join(' ')
-                .toLowerCase()
-                .replace(/\s/g, '')
-                .includes(searchText))),
-      );
+    : data[tab].filter((current) => {
+        const r = original.get(current.id) ?? current;
+        if (state === 'errors') return errors.has(current.id);
+        return (
+          (!state || blocked.has(r.id)) &&
+          (!supplier || r.supplier_id === supplier) &&
+          (!zone || (tab === 'zones' ? r.enabled : r.temperature) === zone) &&
+          (!searchText ||
+            Object.entries(r)
+              .filter(([k]) => k !== 'id')
+              .map(([, v]) => v)
+              .join(' ')
+              .toLowerCase()
+              .replace(/\s/g, '')
+              .includes(searchText))
+        );
+      });
+  function paste(rows: Row[], patches: Row[]) {
+    const values = new Map(rows.map((r, i) => [r.id, patches[i]]));
+    update(
+      include(rows).map((row) => {
+        const patch = values.get(row.id);
+        if (!patch) return row;
+        const next = { ...row, ...patch };
+        if (
+          tab === 'quotes' &&
+          patch.box_id === undefined &&
+          (row.temperature !== next.temperature || row.supplier_id !== next.supplier_id)
+        )
+          next.box_id = '';
+        return next;
+      }),
+    );
+  }
   function update(rows: Row[]) {
     setFailure('');
     setData({ ...data, [tab]: rows });
@@ -256,32 +342,50 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
     );
   }
   async function remove(rows: Row[]) {
+    const parked = !!account.id && rows.some((r) => r.id.startsWith(tab));
+    if (parked && rows.some((r) => !r.id.startsWith(tab)))
+      return notice('请分别选择已保存记录和新增行。');
+    if (parked && (tab === 'zones' || tab === 'geo')) {
+      if (await ask('停用所选 ' + rows.length + ' 条记录？保存全部更改后生效。'))
+        edit(rows, 'enabled', '0');
+      return;
+    }
     const warning = referenceWarning(tab, rows, data, paged ? base.quote_refs : undefined, known);
     if (warning) return notice(warning);
     if (
       (rows.length > 1 || original.has(rows[0].id) || rows[0].id.startsWith('quotes')) &&
-      !(await ask('确认删除 ' + rows.length + ' 条' + tabs[tab] + '记录？保存全部更改后生效。'))
+      !(await ask(
+        '确认' +
+          (parked ? '停用' : '删除') +
+          rows.length +
+          ' 条' +
+          tabs[tab] +
+          '记录？保存全部更改后生效。',
+      ))
     )
       return;
     const selected = new Set(rows.map((r) => r.id));
     const current = include(rows);
     const items = current.flatMap((row, index) => (selected.has(row.id) ? [{ row, index }] : []));
-    setRemoved({ tab, items });
+    setRemoved({ tab, items, parked });
     focusRow('');
     quotes.grid.select([]);
     update(current.filter((row) => !selected.has(row.id)));
   }
   async function save() {
+    if (!count || busy || batch) return false;
     if (tableCount)
       for (const k of kinds) {
         const n = issues(k, data[k], data, { saved: baseline }).size;
         if (n) {
-          if (k === tab) {
-            reset();
-            filterState('errors');
-          }
+          reset();
+          quotes.reset();
+          filterState('errors');
+          setLocate(k);
+          if (k !== tab || calculation)
+            void navigate('#' + k, { replace: true, state: location.state });
           setFailure(tabs[k] + '有 ' + n + ' 行需要修正，请核对标红的单元格。');
-          return;
+          return false;
         }
       }
     setOperation('save');
@@ -302,6 +406,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
               )
           )
             details.open = true;
+          void navigate('#calculation', { replace: true, state: location.state });
           throw new Error('请检查高级测算设置中标红的字段。');
         }
         const values = form.getFieldsValue(true) as SettingsDraft;
@@ -312,27 +417,18 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
           rules: buildRules(values),
         };
       }
-      if (tableCount) {
-        const warning = dimensionLossWarning(base.data.pv, data.pv);
-        if (warning && !(await ask(warning + '确定覆盖并保存吗？'))) return;
-      }
+      const warnings: string[] = [];
+      let lost: string[] = [];
+      const loss = dimensionLossWarning(base.data.pv, data.pv);
+      if (loss) warnings.push(loss);
       const limit = (settings ?? base.settings).rules?.duration_limit;
-      if (
-        limit?.enabled &&
-        (settingsDirty || impact.geo || impact.quotes || impact.quote_changes)
-      ) {
-        const summary = await checkImpact(impact, limit);
-        if (
-          (summary.blocked || summary.warnings.length) &&
-          !(await ask(
-            impactText(summary) +
-              '。' +
-              [...summary.warnings, ...summary.examples].slice(0, 3).join('。') +
-              '。确定仍要保存吗？',
-          ))
-        )
-          return;
+      if (settingsDirty || impact.geo || impact.quotes || impact.quote_changes) {
+        const summary = await checkImpact(impact, limit ?? { enabled: false, rules: [] });
+        lost = summary.lost ?? [];
+        if (lost.length) warnings.push('新增 ' + lost.length + ' 条线路无可用箱型。');
+        warnings.push(...(summary.new_warnings || []));
       }
+      if (warnings.length && !(await confirmImpact(warnings, lost))) return false;
       const result = await snapshot(
         base,
         tableCount ? data : undefined,
@@ -341,12 +437,27 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
         paged ? changes : undefined,
       );
       setSettingsDirty(false);
+      // Keep active filters across a normal save, reset selection against the new revision.
+      focusRow('');
       setData(result.data);
+      setKnown(result.data.quotes);
+      setComplete(result.quote_count === undefined);
+      quotes.acceptRevision();
+      imported.current = new WeakSet<Row>();
+      if (state === 'errors') filterState('');
       saved(result);
       setRemoved(undefined);
-      showToast('主数据已保存，请重新执行测算', 'success');
+      setLocate(undefined);
+      const filtering =
+        search || supplier || zone || state || Object.keys(quotes.grid.criteria.filters).length;
+      showToast(
+        '主数据已保存，将用于后续测算' + (filtering ? '。已按当前筛选更新列表。' : ''),
+        'success',
+      );
+      return true;
     } catch (e) {
       setFailure(e instanceof Error ? e.message : String(e));
+      return false;
     } finally {
       setOperation(null);
     }
@@ -398,15 +509,23 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
                 quotes: '单价最多三位小数。报价须匹配有效箱型并填写线路时效，才能参与比价。',
                 zones: '温区编码由系统生成。温度范围重叠的温区不会自动混装。',
               }[tab]}
-            保存后请重新执行测算。
+            更改仅用于后续测算。
           </p>
         </div>
         <div className="mc-tools">
+          <Link className="portal-btn" to={returnTo}>
+            {returnTo === '/data-preparation' ? '返回工作台' : '返回来源页'}
+          </Link>
+          {(calculation ? settingsDirty : tabDirty(tab)) && (
+            <button className="portal-btn" onClick={() => void undoCurrent()}>
+              撤销当前页签
+            </button>
+          )}
           {account.id && account.maintain && !base.sample && (
             <MasterRecovery
               initial={calculation ? 'settings' : tab}
               disabled={unsaved || busy}
-              saved={saved}
+              saved={(data) => saved(data, true)}
             />
           )}
           <button className="portal-btn" onClick={() => showHistory(true)}>
@@ -461,7 +580,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
                 if (await ask('撤销所有未保存的更改？')) revert();
               }}
             >
-              撤销全部
+              撤销全部更改
             </button>
           )}
           <button
@@ -478,7 +597,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
       </div>
       {removed && !batch && (
         <div className="notice" role="status">
-          已标记删除 {removed.items.length} 条{tabs[removed.tab]}记录{' '}
+          已标记{removed.parked ? '停用' : '删除'} {removed.items.length} 条{tabs[removed.tab]}记录{' '}
           <button
             className="plain"
             disabled={busy}
@@ -490,7 +609,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
               setFailure('');
             }}
           >
-            撤销删除
+            撤销{removed.parked ? '停用' : '删除'}
           </button>
         </div>
       )}
@@ -501,14 +620,20 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
             <Link
               key={t}
               to={'#' + t}
+              state={location.state}
               aria-current={!calculation && tab === t ? 'page' : undefined}
             >
               <Icon name={t} />
               {tabs[t]}
+              {tabDirty(t) && ' *'}
               <b>{t === 'quotes' ? totalQuotes : data[t].length}</b>
             </Link>
           ))}
-          <Link to="#calculation" aria-current={calculation ? 'page' : undefined}>
+          <Link
+            to="#calculation"
+            state={location.state}
+            aria-current={calculation ? 'page' : undefined}
+          >
             高级测算设置{settingsDirty && <b>未保存</b>}
           </Link>
         </nav>
@@ -519,6 +644,7 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
             initial={initial}
             data={data}
             options={data.geo
+              .filter((b) => b.enabled !== '0')
               .map((r) => ({ supplier: r.supplier_id, box: r.box_id, temperature: r.temperature }))
               .filter((b) => b.box && b.supplier && b.temperature)}
             suppliers={carriers}
@@ -602,12 +728,15 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
                         }
                       }}
                     >
-                      撤销全部
+                      撤销全部更改
                     </button>
                   </>
                 ) : tab === 'quotes' && !data.geo.length ? (
                   <>
-                    新增报价前请先<Link to="#geo">维护箱型规格 →</Link>
+                    新增报价前请先
+                    <Link to="#geo" state={location.state}>
+                      维护箱型规格 →
+                    </Link>
                   </>
                 ) : (
                   '点击单元格直接编辑'
@@ -627,9 +756,18 @@ function Editor({ base, saved }: { base: Snapshot; saved: (s: Snapshot) => void 
               remote={quoting ? quotes.grid : undefined}
               loading={quotes.loading}
               key={[tab, state, quoting ? 'paged' : data[tab].length].join(':')}
-              scope={JSON.stringify([search, supplier, zone])}
+              scope={JSON.stringify([base.revision, search, supplier, zone])}
               tab={tab}
               rows={visible}
+              original={original}
+              paste={paste}
+              pageSize={pageSize}
+              resizePage={(size) => {
+                localStorage.setItem(pageKey, String(size));
+                focusRow('');
+                setPageSize(size);
+                quotes.reset();
+              }}
               data={data}
               errors={errors}
               blocked={blocked}
