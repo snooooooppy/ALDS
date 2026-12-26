@@ -1,4 +1,4 @@
-.dispatch-main:has(.preparation) {
+.landing-preparation .dispatch-main {
   width: min(1232px, 100% - 80px);
   padding-block: clamp(10px, 3dvh, 40px) 24px;
 }
@@ -437,7 +437,7 @@ button.dispatch-next {
   margin-top: 10px;
 }
 @media (max-width: 1100px) {
-  .dispatch-main:has(.preparation) {
+  .landing-preparation .dispatch-main {
     width: calc(100% - 40px);
   }
   .preparation .dispatch-panel {
@@ -456,7 +456,7 @@ button.dispatch-next {
 }
 
 @media (min-width: 961px) and (max-height: 790px) {
-  .dispatch-main:has(.preparation) {
+  .landing-preparation .dispatch-main {
     padding-block: 10px 18px;
   }
   .prep-scene {
@@ -495,12 +495,12 @@ button.dispatch-next {
   .prep-scene {
     width: 40%;
   }
-  .dispatch-main:has(.preparation) {
+  .landing-preparation .dispatch-main {
     padding-top: 10px;
   }
 }
 @media (max-width: 640px) {
-  .dispatch-main:has(.preparation) {
+  .landing-preparation .dispatch-main {
     width: calc(100% - 28px);
     padding-top: 0;
   }
