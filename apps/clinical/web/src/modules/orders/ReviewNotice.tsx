@@ -1,6 +1,6 @@
 import { DownloadOutlined } from '@ant-design/icons';
-import { Drawer } from 'antd';
-import { useState } from 'react';
+import { Button, Drawer } from 'antd';
+import { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { ORDER_COLUMNS } from '@/config/orderColumns';
 import { PackingLoader } from '@/shared/components/AsyncState';
@@ -20,7 +20,7 @@ type Props = {
   dimensionLabel?: string;
   dirty?: boolean;
   badConfig?: boolean;
-  onDimensions: (sap?: string) => void;
+  onDimensions: (sap?: string, index?: number) => void;
   maintain: boolean;
   onMaintenance: (index: number, key: Key) => void;
   filter?: Ticket['status'];
@@ -46,12 +46,63 @@ export function ReviewNotice({
   select,
 }: Props) {
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const restoreTrigger = useRef(true);
   const [reason, setReason] = useState('');
+  const activeTicket = useRef<Ticket | undefined>(undefined);
   const [limit, setLimit] = useState(30);
   const { total, checking, failure, retry, affected, eligible, invalid, deferred, issues } = review;
   const matches = reason
     ? affected.filter((t) => [...t.problems.values()].some((g) => reasonLabel(g[0]) === reason))
     : affected;
+  const counts = open ? reasonCounts(affected) : [];
+  const warnings = affected.filter((t) => t.status === 'warning').length;
+  const summary = [
+    invalid.length && '需修正 ' + invalid.length + ' 票',
+    deferred.length && '暂缓 ' + deferred.length + ' 票',
+    warnings && '提醒 ' + warnings + ' 票',
+  ]
+    .filter(Boolean)
+    .join('，');
+  const targets = new Map<keyof typeof masters, (typeof issues)[number]>();
+  for (const ticket of open && maintain ? matches : []) {
+    for (const [issue] of ticket.problems.values()) {
+      if (issue.master && (!reason || reasonLabel(issue) === reason) && !targets.has(issue.master))
+        targets.set(issue.master, issue);
+    }
+  }
+  function maintainFrom(master: keyof typeof masters) {
+    const ticket = activeTicket.current;
+    const context =
+      ticket && matches.includes(ticket)
+        ? [...ticket.problems.values()].find(
+            ([issue]) => issue.master === master && (!reason || reasonLabel(issue) === reason),
+          )?.[0]
+        : undefined;
+    const target = context ?? targets.get(master);
+    if (target) onMaintenance(target.index, target.key);
+  }
+  function leave() {
+    restoreTrigger.current = false;
+    setOpen(false);
+  }
+  const checklist = download && (
+    <button
+      className="plain order-action"
+      title="下载全部订单的待维护信息，包括尚未保存的修改"
+      disabled={busy || downloading}
+      aria-busy={downloading}
+      onClick={download}
+    >
+      {downloading ? (
+        <PackingLoader label="正在生成清单…" />
+      ) : (
+        <>
+          <DownloadOutlined aria-hidden /> 下载待维护清单
+        </>
+      )}
+    </button>
+  );
   const category = (status: Ticket['status'], count: number) => (
     <button
       className={'plain review-' + status}
@@ -90,22 +141,23 @@ export function ReviewNotice({
             共 {total} 票，{category('ready', eligible.length)}
             {invalid.length > 0 && <>，{category('invalid', invalid.length)}</>}
             {deferred.length > 0 && <>，{category('deferred', deferred.length)}</>}
-            {affected.some((t) => t.status === 'warning') && (
-              <>，{category('warning', affected.filter((t) => t.status === 'warning').length)}</>
-            )}
+            {warnings > 0 && <>（其中{category('warning', warnings)}）</>}
           </div>
         )}
         {affected.length > 0 && (
           <button
             className="plain"
+            ref={trigger}
             disabled={busy}
             onClick={() => {
+              activeTicket.current = undefined;
+              restoreTrigger.current = true;
               setOpen(true);
               setLimit(30);
               setReason('');
             }}
           >
-            查看问题
+            查看问题清单
           </button>
         )}
         {dimensionLabel && (
@@ -113,44 +165,44 @@ export function ReviewNotice({
             {dimensionLabel}
           </button>
         )}
-        {download && (
-          <button
-            className="plain order-action"
-            title="下载全部订单的待维护信息，包括尚未保存的修改"
-            disabled={busy || downloading}
-            aria-busy={downloading}
-            onClick={download}
-          >
-            {downloading ? (
-              <PackingLoader label="正在生成清单…" />
-            ) : (
-              <>
-                <DownloadOutlined aria-hidden />
-                下载待维护清单
-              </>
-            )}
-          </button>
-        )}
+        {checklist}
       </div>
       <Drawer
         open={open}
+        destroyOnHidden
         onClose={() => setOpen(false)}
-        title={
-          '核对问题 · ' +
-          affected.length +
-          ' 票 / ' +
-          new Set(issues.map((i) => i.index)).size +
-          ' 行 / ' +
-          issues.length +
-          ' 项'
-        }
-        size={520}
+        afterOpenChange={(visible) => {
+          if (!visible && restoreTrigger.current) trigger.current?.focus();
+        }}
+        title={summary + '，共 ' + issues.length + ' 处问题'}
+        size={540}
+        rootClassName="order-problems"
+        className="issue-drawer"
         focusable={{ focusTriggerAfterClose: false }}
+        footer={
+          <div className="problem-footer">
+            {maintain &&
+              [...targets.keys()].map((master) => (
+                <Link
+                  key={master}
+                  to={'/master-data#' + master}
+                  state={{ from: '/order-verification' }}
+                  onClick={() => maintainFrom(master)}
+                >
+                  维护{masters[master]} ↗
+                </Link>
+              ))}
+            <Button type="primary" onClick={() => setOpen(false)}>
+              返回核对
+            </Button>
+          </div>
+        }
       >
-        <div className="issue-drawer">
-          <label>
-            按原因筛选{' '}
+        <div className="problem-body">
+          <p>点击行号返回原单，修改后重新核对整票。</p>
+          <div className="problem-tools">
             <select
+              aria-label="按原因筛选"
               className="compact-select"
               value={reason}
               onChange={(e) => {
@@ -158,78 +210,97 @@ export function ReviewNotice({
                 setLimit(30);
               }}
             >
-              <option value="">全部问题（{affected.length} 票）</option>
-              {reasonCounts(affected).map(([label, n]) => (
+              <option value="">全部原因</option>
+              {counts.map(([label, n]) => (
                 <option key={label} value={label}>
                   {label}（{n} 票）
                 </option>
               ))}
             </select>
-          </label>
-          <p>各原因涉及的订单可能重叠。点击行号定位原单。</p>
-          {matches.slice(0, limit).map((ticket, i) => (
-            <details key={ticket.id} open={matches.length <= 3 || i === 0}>
-              <summary>
-                <b className={'review-' + ticket.status}>{statuses[ticket.status]}</b>
-                {ticket.id
-                  .split('|')
-                  .map((x) => x || '未填写')
-                  .join(' · ')}
-                （{ticket.rows.length} 行）
-              </summary>
-              {[...ticket.problems.entries()].map(([code, group]) => {
-                const { message, key, master, index } = group[0];
-                const label = labels[key] ?? ORDER_COLUMNS.find((c) => c.key === key)?.label;
-                return (
-                  <section key={code}>
-                    <b>{message}</b>
-                    {group.map((item) => {
-                      const row = rows[item.index];
-                      return (
-                        <div key={item.index}>
-                          <button
-                            type="button"
-                            className="plain issue-target"
-                            onClick={() => {
-                              setOpen(false);
-                              jump(item.index, key);
-                            }}
-                          >
-                            第 {sourceRows?.[item.index] ?? item.index + 1} 行「{label}」
-                          </button>
-                          <span>
-                            {row[key] || '空白'}
-                            {key !== 'drug_sap' && row.drug_sap ? ' · ' + row.drug_sap : ''} ·{' '}
-                            {row.drug_name}
-                          </span>
-                        </div>
-                      );
-                    })}
-                    {master === 'pv' && (
-                      <button
-                        className="plain"
-                        onClick={() => {
-                          setOpen(false);
-                          onDimensions(rows[index].drug_sap.trim());
-                        }}
-                      >
-                        {dirty ? '保存订单并补录尺寸' : '补录尺寸'}
-                      </button>
-                    )}
-                    {master && maintain && (
-                      <Link
-                        to={'/master-data#' + master}
-                        state={{ from: '/order-verification' }}
-                        onClick={() => onMaintenance(index, key)}
-                      >
-                        维护{masters[master]} ↗
-                      </Link>
-                    )}
-                  </section>
-                );
-              })}
-            </details>
-          ))}
+            {checklist}
+          </div>
+          {counts.reduce((sum, [, n]) => sum + n, 0) > affected.length && (
+            <p>同一票可能涉及多个原因。</p>
+          )}
+          {matches.slice(0, limit).map((ticket, i) => {
+            const groups = [...ticket.problems.entries()].filter(
+              ([, group]) => !reason || reasonLabel(group[0]) === reason,
+            );
+            const lines = new Set(groups.flatMap(([, group]) => group.map((issue) => issue.index)));
+            return (
+              <details
+                key={ticket.id}
+                open={matches.length <= 3 || i === 0}
+                onFocusCapture={() => {
+                  activeTicket.current = ticket;
+                }}
+                onPointerDown={() => {
+                  activeTicket.current = ticket;
+                }}
+              >
+                <summary>
+                  <strong>
+                    {ticket.id
+                      .split('|')
+                      .map((x) => x || '未填写')
+                      .join(' · ')}
+                  </strong>
+                  <span className={'review-' + ticket.status}>{statuses[ticket.status]}</span>
+                  <span>{lines.size} 行有问题</span>
+                </summary>
+                {groups.map(([code, group]) => {
+                  const { message, key, severity, master } = group[0];
+                  const materials =
+                    master === 'pv' && group.length > 1
+                      ? new Set(group.map(({ index }) => rows[index].drug_sap.trim())).size
+                      : 0;
+                  const label = labels[key] ?? ORDER_COLUMNS.find((c) => c.key === key)?.label;
+                  return (
+                    <section key={code}>
+                      <b className={'review-' + severity}>
+                        {materials ? '缺少 ' + materials + ' 个物料的包装尺寸' : message}
+                      </b>
+                      {group.map((item) => {
+                        const row = rows[item.index];
+                        const line = sourceRows?.[item.index] ?? item.index + 1;
+                        return (
+                          <div className="problem-line" key={item.index}>
+                            <button
+                              type="button"
+                              className="plain issue-target"
+                              onClick={() => {
+                                leave();
+                                jump(item.index, key);
+                              }}
+                            >
+                              第 {line} 行「{label}」
+                            </button>
+                            <span title={item.message}>
+                              {row[key] || '空白'}
+                              {key === 'drug_sap' && row.drug_name ? ' · ' + row.drug_name : ''}
+                            </span>
+                            {item.master === 'pv' && (
+                              <button
+                                type="button"
+                                className="plain"
+                                disabled={busy}
+                                onClick={() => {
+                                  leave();
+                                  onDimensions(row.drug_sap.trim(), item.index);
+                                }}
+                              >
+                                {dirty ? '保存订单并补录尺寸' : '补录尺寸'}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </section>
+                  );
+                })}
+              </details>
+            );
+          })}
           {matches.length > limit && (
             <button className="plain" onClick={() => setLimit(limit + 30)}>
               再显示 30 票

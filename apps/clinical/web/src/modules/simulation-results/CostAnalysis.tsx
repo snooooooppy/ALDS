@@ -5,7 +5,7 @@ import { BarChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent } from 'echarts/components';
 import { SVGRenderer } from 'echarts/renderers';
 import type { Shipment, OrderResult } from '@/services/api';
-import { ReferenceTotals, type AnalysisScope } from './QuoteComparison';
+import { ShipmentTotals, ReferenceTotals, type AnalysisScope } from './QuoteComparison';
 import { money as currency, proposalOf } from './selectors';
 
 register([BarChart, GridComponent, TooltipComponent, SVGRenderer]);
@@ -19,6 +19,13 @@ function aggregate(batch: Shipment, orders: OrderResult[], view: View) {
   let missing = 0;
   if (view === '箱型用量') {
     for (const b of batch.boxes) add(b.supplier + ' · ' + b.box, b.count);
+  } else if (batch.carriers?.length) {
+    // Use the same totals as the confirmation and the archived shipment.
+    for (const carrier of batch.carriers)
+      add(
+        carrier.supplier,
+        view === '承运票数' ? carrier.count : Math.round(Number(carrier.amount) * 1000),
+      );
   } else
     for (const order of orders) {
       if (!selected.has(order.order_id)) continue;
@@ -26,7 +33,7 @@ function aggregate(batch: Shipment, orders: OrderResult[], view: View) {
       const c = costs.get(order.order_id);
       if (view === '承运票数') add(supplier, 1);
       else if (c?.current == null) missing++;
-      else add(supplier, Math.round(Number(c.current) * 100));
+      else add(supplier, Math.round(Number(c.current) * 1000));
     }
   const rows = [...totals].sort((a, b) => b[1] - a[1]);
   return { rows, missing };
@@ -36,7 +43,13 @@ export default function CostAnalysis({
   batch,
   orders,
   initialScope,
+  preview,
+  dirty,
+  locked,
 }: {
+  preview?: boolean;
+  dirty?: boolean;
+  locked?: boolean;
   initialScope: AnalysisScope;
   batch: Shipment;
   orders: OrderResult[];
@@ -47,11 +60,7 @@ export default function CostAnalysis({
   const { rows, missing } = useMemo(() => aggregate(batch, orders, view), [batch, orders, view]);
   const money = view === '承运费用';
   const format = useCallback(
-    (v: number) =>
-      money
-        ? '¥' +
-          (v / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-        : v + (view === '承运票数' ? ' 票' : ' 箱'),
+    (v: number) => (money ? currency(String(v / 1000)) : v + (view === '承运票数' ? ' 票' : ' 箱')),
     [view, money],
   );
   useEffect(() => {
@@ -60,35 +69,53 @@ export default function CostAnalysis({
     if (!el) return;
     const chart = init(el, null, { renderer: 'svg' });
     chart.setOption({
-      animation: false,
-      grid: { left: 12, right: 120, top: 12, bottom: 28, containLabel: true },
-      tooltip: { trigger: 'axis', renderMode: 'richText', valueFormatter: format },
-      xAxis: {
-        type: 'value',
-        axisLabel: { formatter: (v: number) => (money ? v / 100 : v) },
-        splitLine: { lineStyle: { color: '#edf1f6' } },
-      },
-      yAxis: {
-        type: 'category',
-        inverse: true,
-        data: rows.map(([label]) => label),
-        axisTick: { show: false },
-        axisLine: { show: false },
-        axisLabel: { width: 140, overflow: 'truncate' },
-      },
-      series: [
-        {
-          type: 'bar',
-          barMaxWidth: 24,
-          itemStyle: {
-            color: '#346aa3',
-            borderRadius: [0, 4, 4, 0],
+      baseOption: {
+        animation: false,
+        textStyle: {
+          fontFamily: 'system-ui, "PingFang SC", "Microsoft YaHei", sans-serif',
+          fontSize: 13,
+          color: '#506680',
+        },
+        grid: { left: 12, right: 120, top: 12, bottom: 28, containLabel: true },
+        tooltip: { trigger: 'axis', renderMode: 'richText', valueFormatter: format },
+        xAxis: {
+          type: 'value',
+          minInterval: money ? 0 : 1,
+          axisLabel: { formatter: (v: number) => (money ? v / 1000 : v) },
+          splitLine: { lineStyle: { color: '#edf1f6' } },
+        },
+        yAxis: {
+          type: 'category',
+          inverse: true,
+          data: rows.map(([label]) => label),
+          axisTick: { show: false },
+          axisLine: { show: false },
+          axisLabel: { width: 140, overflow: 'truncate' },
+        },
+        series: [
+          {
+            type: 'bar',
+            barMaxWidth: 16,
+            itemStyle: {
+              color: '#1478ad',
+              borderRadius: [0, 4, 4, 0],
+            },
+            data: rows.map(([, n]) => n),
+            label: {
+              show: true,
+              position: 'right',
+              formatter: ({ value }: { value: number }) => format(value),
+            },
           },
-          data: rows.map(([, n]) => n),
-          label: {
-            show: true,
-            position: 'right',
-            formatter: ({ value }: { value: number }) => format(value),
+        ],
+      },
+      media: [
+        {
+          query: { maxWidth: 510 },
+          option: {
+            grid: { left: 0, right: 100, bottom: 12 },
+            xAxis: { axisLabel: { show: false }, splitNumber: 3 },
+            yAxis: { axisLabel: { width: 70, overflow: 'truncate' } },
           },
         },
       ],
@@ -102,12 +129,17 @@ export default function CostAnalysis({
   }, [rows, format, money, view, scope]);
   return (
     <>
-      <section className="cost-explanation">
-        <ReferenceTotals cost={batch.cost} />
-        <p>
-          同一票货物按相同线路和温区比较，各家可使用不同箱型和箱数。本轮竞价取其他参选供应商的最低有效整票合同价。节省金额为备选价减去该票执行费用，负值表示超出。
-        </p>
-      </section>
+      <p className="cost-state">
+        {batch.batch_number && <>任务 {batch.batch_number} · </>}
+        {locked
+          ? '已确认发运'
+          : preview
+            ? '调整预览，尚未保存'
+            : dirty
+              ? '发运范围未保存'
+              : '当前发运范围'}
+      </p>
+      <ShipmentTotals batch={batch} label={locked ? '已确认发运' : '已勾选订单'} />
       <Segmented
         options={[
           { value: 'all', label: '全部已选' },
@@ -124,9 +156,17 @@ export default function CostAnalysis({
         <QuoteRows batch={batch} orders={orders} comparable={scope === 'comparable'} />
       ) : (
         <>
-          <br />
-          <Segmented options={[...views]} value={view} onChange={set} />
-          <p>
+          <div className="cost-view">
+            <b>
+              {view === '承运费用'
+                ? '各承运商费用'
+                : view === '承运票数'
+                  ? '各承运商票数'
+                  : '各承运商箱型用量'}
+            </b>
+            <Segmented options={[...views]} value={view} onChange={set} />
+          </div>
+          <p className="cost-description">
             {view === '承运费用'
               ? '按当前承运方案汇总运费，金额受承运票数影响。'
               : '按已勾选发运范围统计。'}
@@ -138,7 +178,7 @@ export default function CostAnalysis({
                 role="img"
                 aria-label={view + ' ' + rows.map(([k, n]) => k + format(n)).join('，')}
                 ref={ref}
-                style={{ height: Math.max(220, rows.length * 42 + 58) }}
+                style={{ height: Math.max(146, rows.length * 42 + 58) }}
               />
             </div>
           ) : (
@@ -146,6 +186,15 @@ export default function CostAnalysis({
           )}
         </>
       )}
+      <section className="cost-explanation">
+        <ReferenceTotals cost={batch.cost} />
+        <details>
+          <summary>查看计算口径</summary>
+          <p>
+            同一票货物按相同线路和温区比较，各家可使用不同箱型和箱数。本轮竞价取其他参选供应商的最低有效整票合同价。节省金额为备选价减去该票执行费用，负值表示超出。不可比订单计入执行总费用。
+          </p>
+        </details>
+      </section>
     </>
   );
 }

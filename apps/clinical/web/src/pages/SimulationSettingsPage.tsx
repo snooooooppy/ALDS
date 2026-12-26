@@ -10,6 +10,7 @@ import {
   FileTextOutlined,
   LockOutlined,
   SaveOutlined,
+  UndoOutlined,
   TruckOutlined,
 } from '@ant-design/icons';
 import { adoptLegacyKey, storageKey } from '@alds/workbench/storage';
@@ -45,6 +46,7 @@ import {
 import { LoadingState, ErrorState, PackingLoader } from '@/shared/components/AsyncState';
 import { useToast } from '@/shared/hooks/useToast';
 import { useLeaveGuard } from '@/shared/hooks/useLeaveGuard';
+import './order-review.css';
 
 const ReviewGrid = lazy(async () => ({
   default: (await import('@/modules/orders/ReviewGrid')).ReviewGrid,
@@ -125,7 +127,17 @@ export function SimulationSettingsPage() {
   const [sort, setSort] = useState<Sort>();
   const [filters, setFilters] = useState<Filters>({});
   const [category, setCategory] = useState<Category>();
-  const [restore, setRestore] = useState<ReturnState>();
+  const [restore, setRestore] = useState<Pick<ReturnState, 'index' | 'key' | 'category'>>();
+  const dimensionOrigin = useRef<number | undefined>(undefined);
+  function closeDimensions() {
+    setSizes(undefined);
+    const index = dimensionOrigin.current;
+    dimensionOrigin.current = undefined;
+    if (index == null || !rows[index]) return;
+    if (!matchesFilters(rows[index], filters)) setFilters({});
+    setHidden((keys) => keys.filter((key) => key !== 'drug_sap'));
+    setRestore({ index, key: 'drug_sap', category });
+  }
   const busy = !!action || calculation.active;
   const expiredSuppliers = suppliers.filter((s) => !data?.suppliers.includes(s));
   const badConfig = !suppliers.length || !!expiredSuppliers.length;
@@ -524,7 +536,12 @@ export function SimulationSettingsPage() {
               '暂无可测算订单'
             ) : (
               <>
-                {dirty ? '保存并开始测算' : '开始执行测算'} <ArrowRightOutlined aria-hidden />
+                {dirty ? '保存并开始测算' : '开始执行测算'}
+                {ready &&
+                  !review.checking &&
+                  !review.failure &&
+                  ' ' + review.eligible.length + ' 票'}
+                <ArrowRightOutlined aria-hidden />
               </>
             )}
           </button>
@@ -562,6 +579,15 @@ export function SimulationSettingsPage() {
             <button className="workflow-button subtle" onClick={clearFilters}>
               <DeleteOutlined aria-hidden />
               清除筛选
+            </button>
+          )}
+          {sort && (
+            <button
+              className="workflow-button subtle"
+              onClick={() => setSort(undefined)}
+              disabled={busy}
+            >
+              <UndoOutlined aria-hidden /> 恢复原单顺序
             </button>
           )}
           <button className="workflow-button" disabled={busy} onClick={() => setColumns(true)}>
@@ -604,11 +630,12 @@ export function SimulationSettingsPage() {
               dimensionLabel={
                 needsSizes || temporaryCount || items.length
                   ? (dirty ? '保存订单并' : '') +
-                    (needsSizes ? '补录尺寸' : '临时尺寸') +
+                    (needsSizes ? '补录尺寸' : dirty ? '查看临时尺寸' : '临时尺寸') +
                     (temporaryCount ? ' · 已补 ' + temporaryCount + ' 个物料' : '')
                   : undefined
               }
-              onDimensions={(sap = '') => {
+              onDimensions={(sap = '', index) => {
+                dimensionOrigin.current = index;
                 if (dirty) void save(false, sap);
                 else if (items.length) setSizes(sap);
                 else reload();
@@ -685,9 +712,10 @@ export function SimulationSettingsPage() {
           maintain={canMaintain}
           workspace={data.workspace_id}
           zones={data.temperatures}
-          onClose={() => setSizes(undefined)}
+          onClose={closeDimensions}
           onSaved={(saved, message, next) => {
-            setSizes(next);
+            if (next) setSizes(next);
+            else closeDimensions();
             setError('');
             accept(saved);
             showToast(message, 'success');

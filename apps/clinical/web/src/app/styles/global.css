@@ -1,12 +1,16 @@
 :root {
-  --bg: #f4f6fa;
+  --bg: #f4f8fc;
+  --selection-blue: #007fbf;
+  --table-head: #f5f9fd;
+  --surface: #fff;
+  --clinical-font: system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --card: #fff;
-  --line: #e1e7f0;
-  --ink: #1d2939;
-  --ink2: #667085;
+  --line: #dce6f1;
+  --ink: #112d4e;
+  --ink2: #506680;
   --ink3: #98a2b3;
-  --brand: #2f5597;
-  --soft: #eaf0fb;
+  --brand: #006ba6;
+  --soft: #eaf5fc;
   --ok: #16835a;
   --okbg: #eaf7f0;
   --warn: #a96708;
@@ -21,10 +25,8 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font:
-    13.5px/1.65 'Microsoft YaHei',
-    '微软雅黑',
-    sans-serif;
+  font: 14px/1.55 var(--clinical-font);
+  font-variant-numeric: tabular-nums;
 }
 button,
 input,
@@ -915,20 +917,38 @@ a.btn {
   white-space: nowrap;
 }
 
-:is(.mc-table, .result-table) input[type='checkbox'] {
+input.selection-cell {
   display: block;
+  flex: none;
   width: 16px;
   height: 16px;
   margin: auto;
-  accent-color: var(--brand);
+  accent-color: var(--selection-blue);
   position: relative;
   cursor: pointer;
 }
-:is(.mc-table, .result-table) input[type='checkbox']::before {
+input.selection-cell::before {
   content: '';
   position: absolute;
-  inset: -4px;
+  inset: -8px;
 }
-:is(.mc-table, .result-table) input[type='checkbox']:disabled {
-  cursor: default;
+input.selection-cell:disabled {
+  cursor: not-allowed;
+}
+@media (pointer: coarse) {
+  input.selection-cell::before {
+    inset: -14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing *,
+  .landing *::before,
+  .landing *::after,
+  .ant-modal-root *,
+  dialog * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

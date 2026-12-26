@@ -1,6 +1,7 @@
-import type { CostSummary } from '@/services/api';
+import type { CostSummary, Shipment } from '@/services/api';
 import { PackingLoader } from '@/shared/components/AsyncState';
-import { comparisons, money } from './selectors';
+import { amountDifference, comparisons, money } from './selectors';
+import './shipment.css';
 
 export type AnalysisScope = 'all' | 'comparable' | 'unavailable';
 
@@ -10,6 +11,7 @@ export function CostStrip({
   loading,
   selected,
   boxes,
+  locked = false,
   preview,
   failure,
   analyze,
@@ -20,6 +22,7 @@ export function CostStrip({
   loading: boolean;
   selected: number;
   boxes?: number;
+  locked?: boolean;
   preview: boolean;
   failure: boolean;
   analyze: (scope: AnalysisScope) => void;
@@ -29,9 +32,14 @@ export function CostStrip({
   const ready = !loading && !failure;
   const comparable = pool.count ?? 0;
   return (
-    <div className="cost-strip" aria-busy={loading} aria-label="已勾选订单费用">
+    <div
+      className="cost-strip"
+      aria-busy={loading}
+      aria-label={locked ? '已确认发运费用' : '已勾选订单费用'}
+    >
       <div>
-        当前方案费用{preview && <em>预览</em>}
+        {locked ? '确认发运费用' : '当前方案费用'}
+        {preview && <em>预览</em>}
         <b>
           {loading ? (
             <PackingLoader className="cost-progress" label="正在汇总" />
@@ -43,7 +51,7 @@ export function CostStrip({
         </b>
         {ready && (
           <small>
-            已选 {selected} 票，共 {boxes ?? '—'} 箱
+            {locked ? '已确认' : '已选'} {selected} 票，共 {boxes ?? '—'} 箱
           </small>
         )}
         {failure && (
@@ -75,7 +83,27 @@ export function CostStrip({
   );
 }
 
+export function ShipmentTotals({ batch, label }: { batch: Shipment; label: string }) {
+  return (
+    <dl className="shipment-totals">
+      <div>
+        <dt>{label}</dt>
+        <dd>{batch.order_ids.length} 票</dd>
+      </div>
+      <div>
+        <dt>预约箱数</dt>
+        <dd>{batch.boxes.reduce((sum, b) => sum + b.count, 0)} 箱</dd>
+      </div>
+      <div>
+        <dt>执行总费用</dt>
+        <dd>{money(batch.cost.current)}</dd>
+      </div>
+    </dl>
+  );
+}
+
 export function ReferenceTotals({ cost }: { cost: CostSummary }) {
+  const comparableCost = amountDifference(cost.pool_alternative, cost.pool_difference);
   return (
     <div className="reference-totals">
       {comparisons(cost).map((m) => (
@@ -85,10 +113,11 @@ export function ReferenceTotals({ cost }: { cost: CostSummary }) {
             {m.reference != null && (
               <small>
                 {m.source}合计 {money(m.reference)}
+                {comparableCost != null && <> · 可比执行费用 {money(comparableCost)}</>}
               </small>
             )}
           </span>
-          <b>{m.text}</b>
+          <b className={m.tone}>{m.text}</b>
         </div>
       ))}
       <small>仅统计有有效备选报价的已勾选订单。</small>

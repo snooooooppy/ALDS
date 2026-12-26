@@ -3,20 +3,21 @@ import './workflow.css';
 
 type Props = {
   step: 'review' | 'results';
+  title?: string;
   meta?: ReactNode;
   summary?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
 };
 
-export function WorkflowPage({ step, meta, summary, footer, children }: Props) {
+export function WorkflowPage({ step, title, meta, summary, footer, children }: Props) {
   const review = step === 'review';
   return (
     <section className={review ? 'portal-page verification' : 'portal-page decision'}>
       <div className="workflow-body">
         <header className={review ? 'workflow-header file-info' : 'workflow-header result-bar'}>
           <div className="workflow-intro">
-            <h1>{review ? '订单明细核对' : '装箱与比价测算结果'}</h1>
+            <h1>{title ?? (review ? '订单明细核对' : '装箱与比价测算结果')}</h1>
             {meta && (
               <div className={review ? 'workflow-meta' : 'workflow-meta run-info'}>{meta}</div>
             )}

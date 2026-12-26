@@ -400,7 +400,7 @@ test('resolves conflicts, confirms updates, checks import history and edits filt
   const drawer = page.getByRole('dialog', { name: '批量导入预览' });
   await upload([first, second, first.replace('120', '125')]);
   await expect(drawer.getByText('文件内同一业务键内容冲突')).toHaveCount(2);
-  await drawer.getByLabel('删除第3行').click();
+  await drawer.getByLabel('从本次导入移除 第3行').click();
   await drawer.getByRole('button', { name: /应用到编辑表格（2 条）/ }).click();
   await save.click();
   await expect(save).toHaveText('保存全部更改');
@@ -747,7 +747,7 @@ test('filters on close, sorts quantities numerically and pastes by displayed row
   await expect(page.getByLabel('第 3 行申请人', { exact: true })).not.toHaveValue('次行');
 });
 
-test('opens and restores the 672px packing viewer', async ({ page }) => {
+test('宽屏核验同时展示画布与承运方案，支持全屏和窄屏还原', async ({ page }) => {
   // Exercise a single verified layout, including aliases for older clients.
   await page.route('**/packing-jobs/*/plans/*/bins/*', async (route) => {
     const response = await route.fetch();
@@ -764,7 +764,9 @@ test('opens and restores the 672px packing viewer', async ({ page }) => {
   await runSample(page);
   await page.getByRole('button', { name: '3D 预览' }).first().click({ timeout: 20000 });
   const dialog = page.getByRole('dialog', { name: '3D 装箱预览' });
-  await expect(dialog).toHaveCSS('width', '672px');
+  await expect(dialog).toHaveCSS('width', '1120px');
+  await expect(dialog.locator('.pv-plan').first()).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole('button', { name: '俯视' })).toBeInViewport({ ratio: 1 });
   const modes = dialog.getByRole('group', { name: '摆放方式' });
   await expect(modes.getByText('暂无其他可行摆法')).toBeVisible();
   await expect(modes.getByRole('button', { name: '摆放方式 1/1' })).toBeDisabled();
@@ -775,7 +777,7 @@ test('opens and restores the 672px packing viewer', async ({ page }) => {
   await dialog.getByRole('button', { name: '全屏' }).click();
   await expect(dialog).toHaveCSS('width', page.viewportSize()!.width + 'px');
   await dialog.getByRole('button', { name: '还原', exact: true }).click();
-  await expect(dialog).toHaveCSS('width', '672px');
+  await expect(dialog).toHaveCSS('width', '1120px');
   await page.setViewportSize({ width: 600, height: 800 });
   await expect(dialog).toHaveCSS('width', '600px');
 });
@@ -876,7 +878,7 @@ test('shows merged groups, switches whole offers and reprices box selections', a
   await expect(first.locator('.order-cost small')).toHaveText('省 ¥18.20');
   await expect(first.locator('.box-detail th')).toHaveText([
     'SAP 编码',
-    '药品名称与温区',
+    '药品名称 / 温区',
     '数量',
     '推荐箱型',
     '箱数',

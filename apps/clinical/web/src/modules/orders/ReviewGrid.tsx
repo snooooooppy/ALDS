@@ -4,6 +4,7 @@ import {
   createContext,
   memo,
   type RefObject,
+  type ComponentPropsWithRef,
   useState,
   useLayoutEffect,
   useContext,
@@ -39,10 +40,10 @@ const theme = themeQuartz.withParams({
   fontFamily: 'inherit',
   fontSize: 13,
   headerFontSize: 13,
-  foregroundColor: '#18263c',
-  headerBackgroundColor: '#f5f8fc',
-  borderColor: '#e3eaf2',
-  accentColor: '#2879b6',
+  foregroundColor: '#112d4e',
+  headerBackgroundColor: '#f5f9fd',
+  borderColor: '#dce6f1',
+  accentColor: '#006ba6',
   wrapperBorder: false,
   wrapperBorderRadius: 0,
   cellHorizontalPadding: 7,
@@ -70,7 +71,7 @@ export type ReviewHandle = {
   focusCell: (index: number, key: Key) => void;
   resetWidths: () => void;
 };
-export type Sort = { key: Key | 'line'; order: 'ascend' | 'descend' };
+export type Sort = { key: Key; order: 'ascend' | 'descend' };
 export type Filters = Partial<Record<Key, string[]>>;
 type Indexed = { sourceIndex: number; draft: Draft };
 const compare = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
@@ -305,10 +306,15 @@ export function ReviewGrid({
     },
   }));
 
-  // Keep filtered rows stable while editing. Saving replaces original and re-applies filters.
+  // A later recheck can temporarily hide the same restoration request. Do not steal focus again.
+  const restored = useRef<Target | undefined>(undefined);
   useLayoutEffect(() => {
-    if (restore) focusCell(restore.index, restore.key, true);
+    if (restore && restored.current !== restore) {
+      restored.current = restore;
+      focusCell(restore.index, restore.key, true);
+    }
   }, [restore]);
+  // Keep filtered rows stable while editing. Saving replaces original and re-applies filters.
   const [editing, hold] = useState<{ draft: Draft[]; displayed: Draft[] }>();
   const displayed = editing?.draft === rows ? editing.displayed : rows;
   function updateDraft(next: Draft[], pasted?: boolean) {
@@ -357,6 +363,14 @@ type TableProps = Pick<
   fields: Key[];
 };
 
+function OrderHeader(props: ComponentPropsWithRef<'th'>) {
+  return props.className?.includes('order-line-column') ? (
+    <th {...props} />
+  ) : (
+    <ResizeHeader {...props} />
+  );
+}
+
 const ReviewTable = memo(function ReviewTable({
   columnKey,
   grid,
@@ -373,7 +387,7 @@ const ReviewTable = memo(function ReviewTable({
 }: TableProps) {
   const { widths: manual, resize: resizeColumns } = useColumnSizing(fields.join(','), columnKey);
   const [size, resize] = useState({ width: 0, height: 0 });
-  const lineWidth = Math.min(manual?.[0] ?? 60, Math.max(60, size.width - 64));
+  const lineWidth = 60;
   const indexed = useMemo(
     () => original.map((row, sourceIndex) => ({ ...row, sourceIndex })),
     [original],
@@ -444,8 +458,7 @@ const ReviewTable = memo(function ReviewTable({
         key: 'line',
         fixed: 'start',
         width: lineWidth,
-        sortOrder: !sort ? 'ascend' : sort.key === 'line' ? sort.order : null,
-        sorter: (a, b) => a.sourceIndex - b.sourceIndex,
+        className: 'order-line-column',
       },
       ...layout.map(({ key, width, fixed }, index): TableColumnsType<Indexed>[number] => {
         const choices = new Set(records.map((row) => value(row, key)));
@@ -534,7 +547,7 @@ const ReviewTable = memo(function ReviewTable({
             if (extra.currentDataSource.length) grid.current?.api?.ensureIndexVisible(0, 'top');
           }}
           components={{
-            header: { cell: ResizeHeader },
+            header: { cell: OrderHeader },
             body: (data, { onScroll, ref: bodyRef }) => {
               const visible = data.map((d) => d.sourceIndex);
               return (
@@ -557,7 +570,7 @@ const ReviewTable = memo(function ReviewTable({
                       localeText={{ noRowsToShow: '没有符合列筛选条件的订单，请清除筛选' }}
                       columnDefs={columns}
                       defaultColDef={defaults}
-                      rowHeight={42}
+                      rowHeight={44}
                       headerHeight={0}
                       suppressHorizontalScroll
                       onGridReady={() => {

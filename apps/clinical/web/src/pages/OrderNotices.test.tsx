@@ -55,13 +55,13 @@ function show(Page: typeof SimulationSettingsPage | typeof SimulationResultsPage
 
 it('全部暂缓时禁止测算，按票展开问题并允许补录或下载', async () => {
   show(SimulationSettingsPage);
-  const button = await screen.findByRole('button', { name: '查看问题' });
+  const button = await screen.findByRole('button', { name: '查看问题清单' });
   expect(screen.getByText('暂无可测算订单')).toBeDisabled();
   expect(screen.getByText('补录尺寸')).toBeEnabled();
   expect(screen.getByText('下载待维护清单')).toBeEnabled();
   fireEvent.click(button);
   expect(await screen.findByText('产品缺少包装尺寸')).toBeVisible();
-  expect(screen.getByText(/核对问题 · 1 票 . 1 行 . 1 项/)).toBeVisible();
+  expect(screen.getByText('暂缓 1 票，共 1 处问题')).toBeVisible();
   expect(screen.getByRole('button', { name: '第 1 行「SAP 编码」' })).toBeEnabled();
 });
 

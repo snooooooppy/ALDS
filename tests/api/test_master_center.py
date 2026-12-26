@@ -203,3 +203,22 @@ def test_initial_readiness_tracks_box_dimensions_and_matching_quotes(client: Tes
     first["enabled"] = "0"
     assert client.put(URL, json=initial).is_success
     assert blocked() == {"pv": 2, "geo": 0, "quotes": 3050 + matches}
+
+    def box_status() -> dict:
+        statuses = client.get("/api/v1/datasets").json()["datasets"]
+        return next(item for item in statuses if item["kind"] == "geo")
+
+    status = box_status()
+    assert status["disabled_count"] == 1
+    assert status["available_count"] == status["row_count"] - 1
+    changed = client.get(URL).json()
+    changed["data"]["geo"][0]["inner_w_mm"] = "0"
+    assert client.put(URL, json=changed).is_success
+    assert box_status()["blocked_count"] == 0
+    changed = client.get(URL).json()
+    changed["data"]["geo"][0]["enabled"] = "1"
+    assert client.put(URL, json=changed).is_success
+    restored = box_status()
+    assert restored["disabled_count"] == 0
+    assert restored["blocked_count"] == 1
+    assert restored["available_count"] == status["available_count"]

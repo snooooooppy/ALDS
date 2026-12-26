@@ -45,7 +45,9 @@ export function describeReview(
     issues.push(issue);
     const ticket = byRow[issue.index];
     if (priority[issue.severity] > priority[ticket.status]) ticket.status = issue.severity;
-    const key = issue.key + ':' + issue.message;
+    // Product-size messages include the individual SAP code. Group the reason per ticket
+    // while keeping the source message and index on each affected row.
+    const key = issue.master === 'pv' ? 'missing-size' : issue.key + ':' + issue.message;
     const problem = ticket.problems.get(key);
     if (problem) problem.push(issue);
     else ticket.problems.set(key, [issue]);
@@ -143,10 +145,14 @@ export function reasonLabel(issue: Issue) {
   return '包装单位冲突';
 }
 
-export function reasonCounts(tickets: Ticket[]) {
+export function reasonCounts(tickets: Ticket[], severity?: Severity) {
   const counts = new Map<string, number>();
   for (const ticket of tickets) {
-    const reasons = new Set([...ticket.problems.values()].map((group) => reasonLabel(group[0])));
+    const reasons = new Set(
+      [...ticket.problems.values()]
+        .filter(([issue]) => !severity || issue.severity === severity)
+        .map(([issue]) => reasonLabel(issue)),
+    );
     for (const reason of reasons) counts.set(reason, (counts.get(reason) ?? 0) + 1);
   }
   return [...counts.entries()];

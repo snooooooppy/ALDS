@@ -5,12 +5,16 @@ import type { RemoteGrid } from './useQuotePage';
 import { ColumnResize, useColumnSizing } from '@alds/workbench/column-sizing';
 import { ResizeHeader } from '@alds/workbench/resizable-table';
 import { Table, Pagination, type TableColumnsType } from 'antd';
-import { useState } from 'react';
+import { useState, type ComponentPropsWithRef } from 'react';
+import { SelectionCell } from '@/shared/components/SelectionCell';
 import { useHeaderFilters, type ColumnReader } from '@alds/workbench/table';
 import { zoneStyle } from '@/config/warehouse';
 import type { ImportChange } from './importDraft';
 import {
   active,
+  calculationStatus,
+  enabledLabel,
+  removalAction,
   columns,
   keys,
   numeric,
@@ -53,9 +57,15 @@ export function Icon({ name }: { name: keyof typeof paths }) {
   );
 }
 
+function MasterHeader(props: ComponentPropsWithRef<'th'>) {
+  return props.className?.includes('mc-fixed') ? <th {...props} /> : <ResizeHeader {...props} />;
+}
+
 type Props = {
   tab: Tab;
   scope?: string;
+  readOnly?: boolean;
+  links?: Map<string, number>;
   original?: Map<string, Row>;
   pageSize?: number;
   resizePage?: (size: number) => void;
@@ -81,6 +91,12 @@ function BulkActions({
   bulkEdit,
   remove,
 }: Pick<Props, 'tab' | 'data' | 'rows' | 'bulkEdit' | 'remove'> & { clear: () => void }) {
+  const personal = !!account.id;
+  const saved = rows.some((row) => row.id.startsWith(tab));
+  const canRemove =
+    !personal ||
+    !saved ||
+    ((tab === 'pv' || tab === 'quotes') && rows.every((row) => row.id.startsWith(tab)));
   const fields = Object.keys(columns[tab]).filter(
     (k) => k !== 'volume' && k !== 'zone_id' && !keys[tab].includes(k),
   );
@@ -137,7 +153,7 @@ function BulkActions({
                 ' 条记录的「' +
                 columns[tab][key] +
                 '」改为「' +
-                value.trim() +
+                (key === 'enabled' ? (value === '1' ? '启用' : '停用') : value.trim()) +
                 '」？',
             )
           ) {
@@ -148,9 +164,11 @@ function BulkActions({
       >
         批量修改
       </button>
-      <button className="plain mc-danger" onClick={() => remove(rows)}>
-        {account.id && rows.some((r) => r.id.startsWith(tab)) ? '批量停用' : '批量删除'}
-      </button>
+      {canRemove && (
+        <button className="plain mc-danger" onClick={() => remove(rows)}>
+          {!saved ? '批量删除新增行' : personal ? '批量停用' : '批量删除'}
+        </button>
+      )}
       <button className="plain" onClick={clear}>
         取消选择
       </button>
@@ -160,6 +178,8 @@ function BulkActions({
 
 export function CenterGrid({
   tab,
+  readOnly = false,
+  links,
   scope,
   remote,
   loading,
@@ -177,12 +197,19 @@ export function CenterGrid({
   bulkEdit,
   preview,
 }: Props) {
+  const personal = !!account.id;
+  const showActions =
+    !readOnly &&
+    (!!preview ||
+      !personal ||
+      (tab !== 'geo' && tab !== 'zones') ||
+      source.some((r) => removalAction(tab, r, personal)));
   const {
     widths: manual,
     total: tableWidth,
     resize: resizeColumns,
   } = useColumnSizing(
-    (preview ? 'import.' : '') + tab,
+    (preview ? 'import.' : '') + tab + (readOnly ? '.read' : showActions ? '.actions' : '.fields'),
     'alds:clinical:master.' + (account.id || 'local'),
   );
   const sized = (cols: TableColumnsType<Row>) =>
@@ -190,10 +217,15 @@ export function CenterGrid({
   const [page, setPage] = useState(0);
   const [selection, select] = useState(new Set<string>());
   // Re-evaluate the visible order on an explicit sort/filter, never on cell blur.
-  const [positions, setPositions] = useState(original);
+  const status = (r: Row) => calculationStatus(tab, r, errors, blocked);
+  const [positions, setPositions] = useState<Map<string, Row>>();
   const [previousScope, setPreviousScope] = useState(scope);
   function resetPage(reason?: 'sort' | 'filter' | 'reset') {
-    setPositions(new Map(source.map((r) => [r.id, r])));
+    setPositions(
+      reason === 'reset'
+        ? undefined
+        : new Map(source.map((r) => [r.id, { ...r, status: status(r) }])),
+    );
     setPage(0);
     if (reason !== 'sort') select(new Set());
   }
@@ -206,19 +238,19 @@ export function CenterGrid({
     carriers = suppliers(data);
   const serials = new Map(source.map((row, i) => [row.id, i + 1]));
   const serial = (row: Row) => remote?.result?.indices[row.id] ?? serials.get(row.id)!;
-  const status = (r: Row) => (errors.has(r.id) ? '待修正' : (blocked.get(r.id) ?? '可用'));
+
   // Keep the active editor in place until blur, even when it changes a filtered field.
   const [editing, setEditing] = useState<{ id: string; values: Row } | null>(null);
   function cellValue(r: Row, k: string) {
-    if (k === 'index') return String(serial(r));
-    if (k === 'status') return status(r);
+    if (k === 'status') return r.status ?? status(r);
     if (k === 'action') return preview?.get(r.id)?.action ?? '';
     if (k === 'volume') return volume(r, tab).replaceAll(',', '').replace('—', '');
-    if (k === 'enabled') return r.enabled === '1' ? '启用' : '停用';
+    if (k === 'references') return String(links?.get(r.temperature?.trim()) ?? 0);
+    if (k === 'enabled') return enabledLabel(r);
     return r[k] ?? '';
   }
   const readers: Record<string, ColumnReader<Row>> = {};
-  for (const key of [...Object.keys(labels), 'index', 'status', 'action']) {
+  for (const key of [...Object.keys(labels), 'status', 'action', 'references']) {
     readers[key] = (r) =>
       !original && editing?.id === r.id
         ? editing.values[key]
@@ -231,12 +263,7 @@ export function CenterGrid({
     resetPage,
     remote && {
       ...remote,
-      choices: {
-        ...meta?.choices,
-        get index() {
-          return Array.from({ length: meta?.count ?? 0 }, (_, i) => String(i + 1));
-        },
-      },
+      choices: meta?.choices ?? {},
     },
   );
   const rows = table.rows;
@@ -255,7 +282,7 @@ export function CenterGrid({
   const total = Math.max(1, Math.ceil(rowCount / pageSize)),
     current = meta?.page ?? Math.min(page, total - 1);
   const visible = remote ? rows : rows.slice(current * pageSize, (current + 1) * pageSize);
-  const controls = useMasterCells(tab, visible, paste, scope);
+  const controls = useMasterCells(tab, visible, readOnly ? undefined : paste, scope);
   function field(r: Row, k: string, index: number) {
     const v = r[k] ?? '',
       set = (value: string) => change(r, k, value);
@@ -264,6 +291,7 @@ export function CenterGrid({
       'aria-label': labels[k] + ' 第' + index + '行',
       'aria-invalid': !!errors.get(r.id)?.[k],
     };
+    if (readOnly) return <span>{cellValue(r, k) || '—'}</span>;
     const tone = v === '干冰' ? 'cold' : zoneStyle(v) || 'neutral';
     if (k === 'zone_id') return <output>{v || '自动生成'}</output>;
     if (k === 'volume') return <output>{volume(r, tab)}</output>;
@@ -274,10 +302,13 @@ export function CenterGrid({
           role="switch"
           aria-checked={v === '1'}
           {...props}
+          aria-label={[r.supplier_id, r.box_id, r.temperature, props['aria-label']]
+            .filter(Boolean)
+            .join(' ')}
           onClick={() => set(v === '1' ? '0' : '1')}
         >
           <i />
-          {v === '1' ? '启用' : '停用'}
+          {enabledLabel(r, original?.get(r.id))}
         </button>
       );
     if (
@@ -345,7 +376,7 @@ export function CenterGrid({
     key: k,
     title: table.header(k, title),
     className: numeric(k) ? 'num' : k,
-    width: k === 'temperature' ? 134 : undefined,
+    width: k === 'temperature' ? 134 : k === 'enabled' ? 132 : k === 'volume' ? 146 : undefined,
     onCell: (r) => ({ className: errors.get(r.id)?.[k] ? 'invalid' : '' }),
     render: (_, r) => {
       const err = errors.get(r.id)?.[k];
@@ -353,26 +384,55 @@ export function CenterGrid({
       return (
         <>
           {field(r, k, serial(r))}
-          {before !== undefined && <small className="mc-before">原值 {before || '空'}</small>}
+          {before !== undefined && (
+            <small className="mc-before">
+              原值 {k === 'enabled' ? enabledLabel({ enabled: before }) : before || '空'}
+            </small>
+          )}
           {err && <small>{err}</small>}
         </>
       );
     },
   }));
+  if (tab === 'zones' && links)
+    fields.push({
+      key: 'references',
+      className: 'num',
+      title: table.header('references', '关联记录'),
+      width: 132,
+      render: (_, r) => (
+        <span title="引用该温区的箱型、物料和报价记录数">{cellValue(r, 'references')} 条</span>
+      ),
+    });
   if (tab !== 'zones')
     fields.push({
       title: table.header('status', '测算状态'),
       key: 'status',
+      className: 'mc-status',
       width: 132,
       render: (_, r) => {
-        const reason = blocked.get(r.id);
-        if (errors.has(r.id)) return <small className="mc-danger">待修正</small>;
-        return reason ? (
-          <small className="mc-pending" title="当前不能参与自动装箱或比价">
-            {reason}
+        const text = status(r);
+        const tone =
+          text === '不参与'
+            ? 'muted'
+            : text === '待修正'
+              ? 'danger'
+              : text === '可用'
+                ? 'available'
+                : 'pending';
+        return (
+          <small
+            className={'mc-' + tone}
+            title={
+              text === '不参与'
+                ? '该箱型已关闭，不参加测算'
+                : text === '可用'
+                  ? '具备候选资格，实际使用还需满足报价和线路规则'
+                  : text
+            }
+          >
+            {text}
           </small>
-        ) : (
-          <small>可用</small>
         );
       },
     });
@@ -383,20 +443,18 @@ export function CenterGrid({
       width: 84,
       render: (_, r) => <b>{preview.get(r.id)?.action}</b>,
     });
-  else
+  else if (!readOnly)
     fields.unshift({
       key: 'selection',
+      className: 'mc-fixed mc-select',
       width: 40,
       title: (
-        <input
-          type="checkbox"
+        <SelectionCell
           aria-label="全选筛选结果"
-          title={'全选筛选结果，共 ' + rowCount + ' 条'}
+          title={rows.length ? '全选筛选结果，共 ' + rowCount + ' 条' : '没有可选择的记录'}
           disabled={!rows.length}
           checked={!!rows.length && selected.length === rowCount}
-          ref={(el) => {
-            if (el) el.indeterminate = selected.length > 0 && selected.length < rowCount;
-          }}
+          indeterminate={selected.length > 0 && selected.length < rowCount}
           onChange={(e) =>
             !e.target.checked
               ? clear()
@@ -407,8 +465,7 @@ export function CenterGrid({
         />
       ),
       render: (_, r) => (
-        <input
-          type="checkbox"
+        <SelectionCell
           aria-label={'选择第' + serial(r) + '行'}
           checked={selectedIds.has(r.id)}
           onChange={(e) => {
@@ -426,7 +483,7 @@ export function CenterGrid({
     });
   return (
     <>
-      {!!selected.length && (
+      {!readOnly && !!selected.length && (
         <BulkActions
           tab={tab}
           data={data}
@@ -446,7 +503,7 @@ export function CenterGrid({
       >
         <ColumnResize.Provider value={resizeColumns}>
           <Table<Row>
-            components={{ header: { cell: ResizeHeader } }}
+            components={{ header: { cell: MasterHeader } }}
             style={tableWidth ? { width: tableWidth, minWidth: 0 } : undefined}
             rowKey="id"
             onRow={(r) => ({
@@ -476,41 +533,42 @@ export function CenterGrid({
             }}
             columns={sized([
               {
-                title: table.header('index', '#', '行号'),
+                title: '行',
                 key: 'index',
-                width: 60,
+                className: 'mc-fixed mc-index',
+                width: 48,
                 render: (_, r) => serial(r),
               },
               ...fields,
-              {
-                title: '操作',
-                key: 'actions',
-                width: 60,
-                render: (_, r) => (
-                  <button
-                    title={
-                      preview
-                        ? '从导入中移除'
-                        : account.id && r.id.startsWith(tab)
-                          ? '停用'
-                          : '删除'
-                    }
-                    aria-label={
-                      (account.id && !preview && r.id.startsWith(tab) ? '停用第' : '删除第') +
-                      serial(r) +
-                      '行'
-                    }
-                    className="mc-delete"
-                    onClick={() => remove([r])}
-                  >
-                    {account.id && !preview && r.id.startsWith(tab) ? (
-                      '停用'
-                    ) : (
-                      <Icon name="trash" />
-                    )}
-                  </button>
-                ),
-              },
+              ...(showActions
+                ? [
+                    {
+                      title: '操作',
+                      key: 'actions',
+                      className: 'mc-fixed mc-action',
+                      width: 72,
+                      render: (_: unknown, r: Row) => {
+                        const action = removalAction(tab, r, personal, !!preview);
+                        if (!action) return null;
+                        const label =
+                          action === '停用' || action === '删除'
+                            ? action + '第' + serial(r) + '行'
+                            : action + ' 第' + serial(r) + '行';
+                        return (
+                          <button
+                            type="button"
+                            className="mc-delete"
+                            title={action}
+                            aria-label={label}
+                            onClick={() => remove([r])}
+                          >
+                            {action === '停用' ? action : <Icon name="trash" />}
+                          </button>
+                        );
+                      },
+                    },
+                  ]
+                : []),
             ])}
           />
         </ColumnResize.Provider>

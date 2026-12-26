@@ -151,7 +151,7 @@ export function useCalculation() {
   function background() {
     if (job) sessionStorage.setItem('alds:clinical:watch.' + account.id + '.' + job.id, '1');
     void client.invalidateQueries({ queryKey: ['tasks'] });
-    showToast('可在工作台的进行中任务查看' + (job ? ' · ' + job.number : ''));
+    showToast('可在工作台的「进行中的任务」查看' + (job ? ' · ' + job.number : ''));
     void navigate('/data-preparation');
   }
   const cancelling = job?.status === 'cancelling' || phase.includes('正在取消');
@@ -172,7 +172,16 @@ export function useCalculation() {
       </>
     ) : (
       <>
-        <Button onClick={background} disabled={pending}>
+        <span className="calculation-hint">转入后台后，可在工作台的「进行中的任务」查看进度。</span>
+        <Button
+          type="text"
+          danger
+          onClick={() => setConfirmCancel(true)}
+          disabled={pending || cancelling}
+        >
+          {cancelling ? '正在取消' : '取消测算'}
+        </Button>
+        <Button type={interrupted ? 'default' : 'primary'} onClick={background} disabled={pending}>
           转入后台
         </Button>
         {interrupted && (
@@ -180,9 +189,6 @@ export function useCalculation() {
             按原输入恢复
           </Button>
         )}
-        <Button danger onClick={() => setConfirmCancel(true)} disabled={pending || cancelling}>
-          {cancelling ? '正在取消' : '取消测算'}
-        </Button>
       </>
     )
   ) : null;
@@ -196,7 +202,11 @@ export function useCalculation() {
     observe,
     controls,
     phase: display,
-    stage: opening ? 3 : phase.includes('排队中') || unknown || interrupted ? 1 : 2,
+    stage: opening
+      ? 3
+      : phase.includes('排队中') || (!phase && job?.status === 'queued') || unknown || interrupted
+        ? 1
+        : 2,
     active: !!job || unknown,
     error,
     setError,

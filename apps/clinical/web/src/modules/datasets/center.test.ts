@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   blank,
+  calculationStatus,
+  enabledLabel,
+  removalAction,
   identity,
   dimensionLossWarning,
   issues,
@@ -235,4 +238,31 @@ it('预览阻止覆盖已停用的报价和箱型，允许改为新业务键', (
   expect(changed.changes.get(quote.id)?.action).toBe('新增');
   const inactive = reviewImport('geo', [box], { ...data, geo: [{ ...box, enabled: '0' }] });
   expect(inactive.changes.get(box.id)?.action).toBe('冲突');
+});
+
+it('箱型停用仍保留校验，待补计数和资格按当前开关重新计算', () => {
+  const status = (r: Row) =>
+    calculationStatus('geo', r, issues('geo', [r], data), pending('geo', [r], data));
+  const disabled = { ...box, enabled: '0', inner_l_mm: '0' };
+  expect(enabledLabel(disabled, box)).toBe('待停用');
+  expect(enabledLabel(disabled, disabled)).toBe('已停用');
+  expect(enabledLabel(box, disabled)).toBe('待启用');
+  expect(enabledLabel(box, box)).toBe('已启用');
+  expect(pending('geo', [disabled], data).size).toBe(0);
+  expect(status(disabled)).toBe('不参与');
+  expect(status({ ...disabled, enabled: '1' })).toBe('待补尺寸');
+  const invalid = { ...disabled, inner_l_mm: 'abc' };
+  expect(issues('geo', [invalid], data).size).toBe(1);
+  expect(status(invalid)).toBe('不参与');
+  expect(status({ ...invalid, enabled: '1' })).toBe('待修正');
+  expect(status(box)).toBe('可用');
+});
+it('按登录模式、表类型及新增和导入上下文区分移除能力', () => {
+  for (const tab of ['zones', 'geo', 'pv', 'quotes'] as const) {
+    const row = { id: tab + '0' };
+    expect(removalAction(tab, row, true)).toBe(['pv', 'quotes'].includes(tab) ? '停用' : null);
+    expect(removalAction(tab, row, false)).toBe('删除');
+    expect(removalAction(tab, blank(tab), true)).toBe('删除新增行');
+    expect(removalAction(tab, row, true, true)).toBe('从本次导入移除');
+  }
 });

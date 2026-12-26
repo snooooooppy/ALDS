@@ -3,7 +3,8 @@
   min-width: 0;
   padding: 0;
   margin: 0;
-  color: #26384e;
+  color: var(--ink);
+  font-size: 14px;
 }
 .mc-head,
 .mc-tools,
@@ -25,10 +26,10 @@
 }
 .mc-head {
   justify-content: space-between;
-  margin-bottom: 22px;
+  margin-bottom: 16px;
 }
 .mc h1 {
-  font-size: 21px;
+  font-size: 20px;
   line-height: 1.5;
   margin: 0;
   color: var(--ink);
@@ -43,7 +44,7 @@
   vertical-align: middle;
   background: #fff6de;
   color: #935600;
-  font-size: 12px;
+  font-size: 13px;
   padding: 2px 8px;
   border-radius: 5px;
 }
@@ -95,7 +96,7 @@
   padding: 17px 1px;
 }
 .mc-card nav b {
-  font-size: 12px;
+  font-size: 13px;
   line-height: 20px;
   padding: 0 7px;
   background: #f0f4f8;
@@ -125,7 +126,7 @@
 .mc-filter label,
 .mc-filter select {
   border: 1px solid #d5dfea;
-  border-radius: 7px;
+  border-radius: 6px;
   padding: 0 11px;
   height: 34px;
   background: white;
@@ -153,7 +154,7 @@
 .mc-filter span,
 .mc dialog .mc-filter label {
   margin-left: auto;
-  font-size: 12px;
+  font-size: 13px;
 }
 .mc-filter span i {
   height: 13px;
@@ -162,7 +163,8 @@
 }
 .mc-scroll {
   overflow: auto;
-  max-height: max(360px, calc(100dvh - 364px));
+  max-height: max(260px, calc(100dvh - 402px));
+  scroll-padding-block-start: 48px;
   border-block: 1px solid var(--line);
 }
 .mc-table {
@@ -185,30 +187,30 @@
 }
 .mc-table th {
   padding: 11px 20px;
-  background: #f4f8fc;
+  background: var(--table-head);
   color: #52657e;
   position: sticky;
   top: 0;
   z-index: 1;
-  font-size: 12px;
+  font-size: 13px;
   white-space: nowrap;
   font-weight: 600;
 }
 .mc-table tr:last-child td {
   border-bottom: 0;
 }
-.mc-table th:first-child,
-.mc-table td:first-child,
-.mc-table th:last-child,
-.mc-table td:last-child {
-  width: 62px;
+.mc-table .mc-fixed {
   text-align: center;
-  padding: 0 6px;
-  color: #8394a9;
+  padding-inline: 4px;
+  color: var(--ink2);
 }
-.mc-table th:last-child,
-.mc-table td:last-child {
-  width: 72px;
+.mc-table .mc-fixed.mc-select input.selection-cell {
+  display: block;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  margin: auto;
+  accent-color: var(--selection-blue);
 }
 .mc-table .supplier_id {
   width: 14%;
@@ -217,8 +219,15 @@
   width: 11%;
 }
 .mc-table.geo {
-  min-width: 1120px;
+  min-width: 1220px;
 }
+.mc-table.geo:has(.mc-action) :is(.supplier_id, .box_id) {
+  width: auto;
+}
+.mc-table.geo:has(.mc-action):not(:has(.mc-select)) {
+  min-width: 1270px;
+}
+
 .mc-table.quotes {
   min-width: 1200px;
 }
@@ -247,7 +256,7 @@
   padding-right: 9px;
   color: #52657e;
 }
-.mc-table input,
+.mc-table input:not([type='checkbox']),
 .mc-table select {
   font: inherit;
   font-variant-numeric: tabular-nums;
@@ -274,6 +283,13 @@
   color: var(--ink2);
   overflow-wrap: anywhere;
 }
+.mc-table small.mc-available,
+.mc-log-create {
+  color: #06754d;
+}
+.mc-table small.mc-muted {
+  color: var(--ink2);
+}
 .mc-table .mc-pending,
 .mc-table .mc-before {
   color: #965400;
@@ -291,7 +307,7 @@
 }
 .mc-bulk input {
   border: 1px solid #d5dfea;
-  border-radius: 7px;
+  border-radius: 6px;
   padding: 0 11px;
   height: 34px;
   font: inherit;
@@ -313,7 +329,7 @@
 .mc-table .zone {
   width: auto;
   max-width: 100%;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 550;
   height: 28px;
   padding: 2px 7px;
@@ -346,7 +362,7 @@
   padding: 6px;
   border: none;
   background: transparent;
-  color: #71859e;
+  color: var(--ink2);
   font: inherit;
 }
 .mc-table .mc-delete:hover {
@@ -355,8 +371,9 @@
   border-radius: 6px;
 }
 .mc-table button[role='switch'] {
-  font-size: 12px;
+  font-size: 13px;
   padding: 4px;
+  min-height: 32px;
   white-space: nowrap;
 }
 .mc-table button i {
@@ -383,9 +400,9 @@
 }
 .mc-pager {
   justify-content: flex-end;
-  padding: 12px 20px;
+  padding: 12px 18px;
   color: var(--ink2);
-  font-size: 12px;
+  font-size: 13px;
 }
 .mc-pager > span {
   margin-right: auto;
@@ -466,7 +483,7 @@ body:has(.mc dialog[open]) {
   }
   .mc .portal-btn {
     padding: 5px 8px;
-    font-size: 12px;
+    font-size: 13px;
   }
   .mc-filter select {
     min-width: 110px;
@@ -494,16 +511,111 @@ body:has(.mc dialog[open]) {
   }
 }
 .mc-calculation {
-  padding: 8px 24px 24px;
+  padding: 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(290px, 1fr);
+  gap: 32px;
+  align-items: start;
 }
 .mc-duration {
   padding: 16px 0;
   border-block: 1px solid #dce5ef;
 }
-.mc-duration strong {
-  margin-left: 10px;
-  vertical-align: middle;
+.mc-duration-head {
+  gap: 10px;
+  flex-wrap: wrap;
 }
+.mc-duration-head strong {
+  width: 166px;
+}
+.mc-duration-head + p.hint {
+  margin: 8px 0 4px 176px;
+}
+.mc-duration-head + p.hint:has(+ .mc-condition) {
+  margin-bottom: 16px;
+}
+.mc-duration-head strong,
+.mc-calculation .ant-form-item-label > label {
+  font-weight: 600;
+  color: var(--ink);
+}
+.mc-calculation .parameter-fields {
+  display: block;
+  margin: 0;
+}
+.mc-edit-settings {
+  min-width: 0;
+}
+.mc-calculation h2 {
+  font-size: 16px;
+  margin: 0;
+  color: var(--ink);
+}
+.mc-calculation .parameter-fields > .ant-form-item {
+  margin: 0;
+  padding: 20px 0;
+}
+.mc-calculation .parameter-fields > .ant-form-item + .ant-form-item {
+  border-top: 1px solid var(--line);
+}
+.mc-calculation .parameter-fields .ant-form-item-row {
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  align-items: start;
+}
+.mc-calculation .parameter-fields .ant-form-item-label {
+  padding: 6px 0;
+}
+.mc-calculation .parameter-fields .ant-form-item-extra {
+  color: var(--ink2);
+  margin-top: 8px;
+  font-size: 13px;
+  min-height: 0;
+}
+.mc-calculation .parameter-fields .ant-select {
+  max-width: 340px;
+}
+.mc-calculation .parameter-fields .ant-input-number-group-addon {
+  background: transparent;
+  border: 0;
+  color: var(--ink2);
+}
+.mc-rule-guide {
+  background: var(--table-head);
+  border-radius: 12px;
+  padding: 24px;
+}
+.mc-rule-guide h3 {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 22px 0 6px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.mc-rule-guide svg {
+  color: var(--brand);
+}
+.mc .mc-rule-guide p {
+  font-size: 14px;
+  margin: 0 0 0 26px;
+  line-height: 1.75;
+}
+.mc-calculation details.adv summary {
+  color: var(--ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+.mc-calculation details.adv summary span {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink2);
+  margin-left: 8px;
+}
+.mc-calculation details.adv[open] summary {
+  margin-bottom: 16px;
+}
+
 .mc-duration-head,
 .mc-rule-index {
   display: flex;
@@ -606,7 +718,7 @@ body:has(.mc dialog[open]) {
 }
 .mc-history th,
 .mc-history td {
-  padding: 12px 20px;
+  padding: 12px 18px;
   line-height: 1.65;
   overflow-wrap: anywhere;
   border-bottom: 1px solid var(--line);
@@ -614,16 +726,16 @@ body:has(.mc dialog[open]) {
 .mc-history th {
   position: sticky;
   top: 0;
-  background: #f4f8fc;
+  background: var(--table-head);
 }
 .mc-history th:first-child {
   width: 215px;
 }
 .mc-history th:nth-child(2) {
-  width: 34%;
+  width: 29%;
 }
 .mc-history th:nth-child(3) {
-  width: 114px;
+  width: 124px;
 }
 .mc-history small {
   display: block;
@@ -683,4 +795,235 @@ body:has(.mc dialog[open]) {
   border: 1px solid var(--line);
   background: white;
   border-radius: 4px;
+}
+
+.mc > .mc-head {
+  background: var(--bg);
+  padding-block: 6px;
+}
+.mc > .mc-head .mc-tools {
+  flex: auto;
+  gap: 8px;
+}
+.mc > .mc-head .mc-tools .primary {
+  margin-left: auto;
+}
+.mc > .mc-head .mc-tools .portal-btn:not(.primary) {
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  padding-inline: 8px;
+}
+.mc > .mc-head .mc-tools .portal-btn:not(.primary):enabled:hover,
+.mc > .mc-head .mc-tools a:hover {
+  background: var(--soft);
+  color: var(--brand);
+}
+.mc .mc-card:has(.mc-bulk) > .mc-scroll {
+  max-height: max(240px, calc(100dvh - 458px));
+}
+.mc-scroll .mc-table :is(td, th).mc-fixed {
+  text-align: center;
+  padding-inline: 4px;
+}
+.mc-scroll .mc-table .ant-table {
+  font-size: 14px;
+  color: var(--ink);
+  font-family: var(--clinical-font);
+}
+.mc-scroll .mc-table .ant-table-thead > tr > th.ant-table-cell {
+  background: var(--table-head);
+  color: var(--ink2);
+  font-size: 13px;
+  height: 44px;
+}
+.mc-scroll .mc-table .ant-table-tbody > tr > td.ant-table-cell {
+  padding-block: 5px;
+  height: 44px;
+}
+.mc-scroll .mc-table .ant-table-thead th.num,
+.mc-scroll .mc-table .ant-table-tbody td.num {
+  text-align: right;
+}
+.mc-scroll .mc-table :is(td, th).num,
+.mc-scroll .mc-table td.num :is(input, output) {
+  font-family: var(--clinical-font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
+}
+.mc-scroll .mc-table td.num :is(input, output) {
+  font-size: 14px;
+}
+.mc-scroll .mc-table .ant-table-thead > tr > th.num {
+  padding-inline: 4px;
+}
+.mc-table th.num .tf-column > button.tf-sort {
+  gap: 0;
+}
+.mc-table th.num .tf-column > button.tf-sort > span:first-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-scroll .mc-table .mc-status small {
+  font-size: 13px;
+}
+.mc-scroll .mc-table.geo :is(.enabled, .mc-status) {
+  position: sticky;
+  z-index: 1;
+}
+.mc-scroll .mc-table.geo .enabled {
+  right: var(--mc-enabled-right, auto);
+}
+.mc-scroll .mc-table.geo .mc-status {
+  right: var(--mc-status-right, auto);
+}
+.mc-scroll .mc-table.geo .ant-table-thead > tr > th:is(.enabled, .mc-status) {
+  z-index: 4;
+}
+.mc-table [role='switch']:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+  border-radius: 6px;
+}
+.mc .mc-filter.mc-log-filter :is(label, select) {
+  margin-left: 0;
+}
+.mc .mc-log-filter {
+  background: white;
+  border-bottom: 1px solid var(--line);
+}
+.mc-history small {
+  font-size: 13px;
+}
+.mc-history td:nth-child(4) > div {
+  display: inline-block;
+  margin: 0 22px 4px 0;
+  color: var(--ink2);
+}
+.mc-history td strong {
+  margin-left: 5px;
+  color: var(--ink);
+}
+.mc-log-delete {
+  color: #a33429;
+}
+.mc dialog .mc-pager {
+  margin-top: auto;
+}
+.mc-recovery .ant-modal-title {
+  font-size: 20px;
+  color: var(--ink);
+}
+.mc-recovery .ant-modal-body {
+  max-height: calc(100dvh - 190px);
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.mc-recovery .ant-modal-body p {
+  margin: 0 0 10px;
+  color: var(--ink2);
+  line-height: 1.7;
+}
+.mc-recovery-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 10px;
+}
+.mc-recovery-fields b {
+  display: block;
+  margin-bottom: 8px;
+}
+.mc-recovery p.mc-recovery-note {
+  margin: 8px 0;
+  padding: 12px;
+  background: var(--table-head);
+  border-radius: 6px;
+}
+.mc-recovery-footer {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  color: var(--ink2);
+  font-size: 13px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .mc
+    th:not(:hover, :focus-within)
+    :is(.tf-carets:not(:has(.tf-on)), .tf-filter[aria-pressed='false'][aria-expanded='false']) {
+    opacity: 0;
+  }
+  .mc th:not(:hover, :focus-within) .tf-carets:has(.tf-on) .anticon:not(.tf-on) {
+    opacity: 0;
+  }
+}
+@media (min-width: 1150px) and (min-height: 650px) {
+  .mc > .mc-head {
+    position: sticky;
+    top: var(--dispatch-header-height, 60px);
+    z-index: 6;
+  }
+}
+@media (max-width: 1060px) {
+  .mc-calculation {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    padding: 18px;
+  }
+  .mc-rule-guide {
+    padding: 16px;
+  }
+}
+@media (max-width: 680px) {
+  .mc-calculation .parameter-fields .ant-form-item-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mc-calculation .mc-duration-head + p.hint {
+    margin-left: 0;
+  }
+  .mc-duration-head strong {
+    width: auto;
+  }
+  .mc-filter span {
+    margin-left: 0;
+    flex-wrap: wrap;
+  }
+  .mc-tools .portal-btn {
+    font-size: 13px;
+  }
+  .mc-filter label,
+  .mc-filter input[type='search'] {
+    max-width: 100%;
+  }
+  .mc-card nav {
+    overflow-x: auto;
+  }
+  .mc-pager {
+    flex-wrap: wrap;
+  }
+  .mc-recovery-fields {
+    grid-template-columns: 1fr;
+  }
+  .mc-recovery-footer .ant-space-item:nth-child(2) {
+    display: none;
+  }
+  .mc .mc-filter.mc-log-filter {
+    padding: 10px;
+  }
+  .mc dialog .mc-pager {
+    margin-top: 0;
+  }
+}
+@media (pointer: coarse) {
+  .mc .portal-btn,
+  .mc-table button[role='switch'],
+  .mc-table button.mc-delete,
+  .mc .mc-filter select,
+  .mc .mc-filter label {
+    min-height: 44px;
+  }
 }

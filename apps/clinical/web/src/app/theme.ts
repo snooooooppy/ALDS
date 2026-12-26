@@ -1,21 +1,22 @@
 import type { ThemeConfig } from 'antd';
 export const workbenchTheme: ThemeConfig = {
   token: {
-    colorPrimary: '#2f5597',
-    colorInfo: '#2f5597',
+    colorPrimary: '#006ba6',
+    colorInfo: '#006ba6',
     colorSuccess: '#16835a',
     colorError: '#c0392b',
-    colorText: '#1d2939',
-    colorBorder: '#d7e0eb',
+    colorText: '#112d4e',
+    colorBorder: '#c7d8e8',
     fontSize: 13,
-    fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
+    fontFamily: 'system-ui, "PingFang SC", "Microsoft YaHei", sans-serif',
     borderRadius: 6,
     controlHeight: 32,
   },
   components: {
+    Modal: { titleFontSize: 18, titleLineHeight: 1.45 },
     Table: {
-      headerBg: '#f4f8fc',
-      headerColor: '#52657e',
+      headerBg: '#f5f9fd',
+      headerColor: '#506680',
       rowHoverBg: '#f3f8ff',
       cellPaddingBlockSM: 6,
     },

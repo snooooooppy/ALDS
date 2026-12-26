@@ -39,8 +39,8 @@ export const columns: Record<Tab, Row> = {
     inner_w_mm: '宽（mm）',
     inner_h_mm: '高（mm）',
     temperature: '适用温区',
-    enabled: '是否启用',
     volume: '有效容积（L）',
+    enabled: '启用状态',
   },
   pv: {
     sap_code: '物料编码',
@@ -58,7 +58,7 @@ export const columns: Record<Tab, Row> = {
     low: '温度下限（℃）',
     high: '温度上限（℃）',
     note: '防混装隔离说明',
-    enabled: '是否启用',
+    enabled: '启用状态',
   },
 };
 
@@ -201,6 +201,7 @@ export function pending(tab: Tab, rows: Row[], data: Tables) {
   if (tab === 'zones') return blocked;
   if (tab !== 'quotes') {
     for (const r of rows) {
+      if (tab === 'geo' && r.enabled === '0') continue;
       if (missingDimensions(tab, r)) blocked.set(r.id, '待补尺寸');
     }
     return blocked;
@@ -216,6 +217,44 @@ export function pending(tab: Tab, rows: Row[], data: Tables) {
     if (reasons.length) blocked.set(r.id, reasons.join('，'));
   }
   return blocked;
+}
+
+export function calculationStatus(
+  tab: Tab,
+  r: Row,
+  errors: Map<string, Row>,
+  blocked: Map<string, string>,
+) {
+  if (tab === 'geo' && r.enabled === '0') return '不参与';
+  if (errors.has(r.id)) return '待修正';
+  return blocked.get(r.id) ?? '可用';
+}
+
+export function enabledLabel(row: Row, original?: Row) {
+  const changed = original && original.enabled !== row.enabled;
+  return (changed ? '待' : '已') + (row.enabled === '1' ? '启用' : '停用');
+}
+
+export function removalAction(tab: Tab, row: Row, personal: boolean, preview = false) {
+  if (preview) return '从本次导入移除';
+  if (!row.id.startsWith(tab)) return '删除新增行';
+  if (!personal) return '删除';
+  if (tab === 'zones' || tab === 'geo') return null;
+  return '停用';
+}
+
+export function zoneReferences(data: Tables, refs?: Snapshot['quote_refs'], known: Row[] = []) {
+  const counts = new Map<string, number>();
+  const add = (temperature: string, n: number) => {
+    const zone = temperature?.trim();
+    if (zone) counts.set(zone, (counts.get(zone) ?? 0) + n);
+  };
+  for (const rows of [data.pv, data.geo, data.quotes]) for (const r of rows) add(r.temperature, 1);
+  if (refs) {
+    for (const [, , temperature, n] of refs) add(temperature, n);
+    for (const row of known) add(row.temperature, -1);
+  }
+  return counts;
 }
 
 export function referenceWarning(
@@ -247,8 +286,8 @@ export function referenceWarning(
   }
   if (tab === 'zones') {
     const zones = new Set(rows.map((r) => r.temperature?.trim()).filter(Boolean));
-    const matches = (a: Row) => zones.has(a.temperature?.trim());
-    const count = [...data.geo, ...data.pv].filter(matches).length + quoteCount(matches);
+    const links = zoneReferences(data, refs, known);
+    const count = [...zones].reduce((n, z) => n + (links.get(z) ?? 0), 0);
     if (count) return '所选温区被 ' + count + ' 条箱型、报价或物料记录引用，请先解除引用。';
   }
   return '';

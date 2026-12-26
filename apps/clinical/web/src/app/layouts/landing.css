@@ -1,32 +1,15 @@
 .landing {
-  --brand: #007fbf;
-  --line: #dfe7f1;
-  --ink: #10192d;
-  --ink2: #60748f;
-  --ice: #f9fcff;
-  --soft: #e1f3ff;
-  background: var(--ice);
-  color: var(--ink);
-  min-height: 100vh;
-  font:
-    13px/1.55 system-ui,
-    'PingFang SC',
-    'Microsoft YaHei',
-    sans-serif;
-  font-variant-numeric: tabular-nums;
-}
-.landing:has(.preparation, .portal-page) {
-  --brand: #006ba6;
-  --ink: #112d4e;
-  --ink2: #536d88;
-  --line: #dbe5f0;
-  --soft: #ebf6ff;
-  --surface: white;
+  --ice: var(--bg);
   --tray: #f6fbff;
   --edge: #b2d2ed;
   --ease: cubic-bezier(0.21, 0.75, 0.23, 1);
+  background: var(--ice);
+  color: var(--ink);
   min-height: 100dvh;
-  background: linear-gradient(#e9f4ff 0, #f4f8fc 350px);
+  font: 13px/1.55 var(--clinical-font);
+}
+.landing:has(.preparation, .portal-page) {
+  background: linear-gradient(#e9f4ff 0, var(--bg) 350px);
 }
 .landing :focus-visible {
   outline: 3px solid var(--brand);
@@ -150,7 +133,7 @@
   }
 }
 .dispatch-main {
-  width: min(1104px, 100% - 48px);
+  width: min(1232px, 100% - 48px);
   margin: auto;
   padding: 32px 0;
 }
@@ -158,7 +141,7 @@
   padding: 20px;
   border: 1px solid var(--line);
   background: white;
-  border-radius: 13px;
+  border-radius: 12px;
   min-width: 0;
 }
 .dispatch-row {
@@ -245,7 +228,7 @@
 .operator summary {
   list-style: none;
   background: #f1f5f9;
-  border-radius: 7px;
+  border-radius: 6px;
   padding: 4px 10px;
   color: #475569;
   cursor: pointer;
@@ -273,7 +256,7 @@
   line-height: 1.5;
   text-decoration: none;
   border: 1px solid #cbd5e1;
-  border-radius: 7px;
+  border-radius: 6px;
   background: white;
   color: #334155;
   font: inherit;
@@ -417,76 +400,6 @@
   border-color: #e9d5ff;
   color: #7e22ce;
 }
-.export-dialog {
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  padding: 24px;
-  width: min(576px, 96vw);
-  color: var(--ink);
-}
-.export-dialog::backdrop {
-  background: #0f172a70;
-  backdrop-filter: blur(2px);
-}
-.export-dialog .plain {
-  float: right;
-  font-size: 20px;
-  color: #64748b;
-}
-.export-dialog h2 {
-  font-size: 17px;
-  margin: 10px 0 0;
-}
-.export-dialog p {
-  color: #64748b;
-  margin: 4px 0 16px;
-}
-.export-dialog section,
-.download-pair article {
-  border: 1px solid var(--line);
-  padding: 16px;
-  border-radius: 12px;
-}
-.export-dialog section {
-  background: #f8fafc;
-  color: #64748b;
-  line-height: 2;
-}
-.export-dialog section b,
-.export-dialog strong {
-  color: #0f172a;
-}
-.export-dialog hr {
-  border: 0;
-  border-top: 1px solid var(--line);
-}
-.export-dialog strong {
-  display: inline-block;
-  background: white;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  font-size: 12px;
-  padding: 0 6px;
-  margin: 2px;
-}
-.download-pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-  margin-top: 20px;
-}
-.download-pair article {
-  display: flex;
-  flex-direction: column;
-}
-.download-pair a {
-  margin-top: auto;
-  text-align: center;
-}
-.download-pair article:last-child {
-  background: #f9fcff;
-  border-color: #bae6fd;
-}
 @media (max-width: 970px) {
   .dispatch-main.wide {
     width: calc(100% - 24px);
@@ -504,17 +417,12 @@
     overflow: auto;
     white-space: nowrap;
   }
-  .download-pair {
-    grid-template-columns: 1fr;
-  }
+
   .portal-scroll {
     max-height: 60dvh;
   }
   .portal-btn {
     padding: 5px 7px;
-  }
-  .export-dialog {
-    padding: 14px;
   }
 }
 
@@ -583,41 +491,6 @@
   }
 }
 
-.calculation-history {
-  max-width: 1120px;
-  margin: 24px auto;
-  padding: 24px;
-  background: white;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  line-height: 2;
-}
-.calculation-history h1 {
-  font-size: 21px;
-  margin: 0 0 12px;
-}
-.history-record {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  padding: 14px 0;
-  border-top: 1px solid #e2e8f0;
-  margin-top: 8px;
-}
-.history-record strong {
-  min-width: 190px;
-}
-.history-record > div:first-of-type {
-  margin-right: auto;
-}
-
-@media (max-width: 540px) {
-  .calculation-history {
-    padding: 14px;
-    margin: 0 auto;
-  }
-}
 .dispatch-step.done {
   color: var(--brand);
 }
@@ -644,4 +517,20 @@
   background: white;
   border-color: var(--line);
   box-shadow: 0 3px 18px #15385919;
+}
+
+.landing :is(.task-finished, .editor-locked) {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  max-width: calc(100vw - 32px);
+}
+@media (max-width: 640px) {
+  .landing .task-finished {
+    right: 12px;
+    bottom: auto;
+    top: 12px;
+  }
+  .landing .operator summary {
+    font-size: 13px;
+  }
 }

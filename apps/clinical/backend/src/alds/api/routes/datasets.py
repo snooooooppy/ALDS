@@ -69,6 +69,8 @@ def list_datasets(
                 loaded=status.loaded,
                 row_count=status.row_count,
                 blocked_count=status.blocked_count,
+                disabled_count=status.disabled_count,
+                available_count=status.available_count,
                 updated_at=status.updated_at,
                 source=status.source,
             )

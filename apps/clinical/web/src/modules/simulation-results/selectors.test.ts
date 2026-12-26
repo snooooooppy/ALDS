@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import type { OrderResult } from '@/services/api';
 import {
+  amountDifference,
   changeMarker,
   groupedLines,
   modified,
@@ -149,4 +150,11 @@ it('按可见明细重建箱组，排序后相同温区仍合并且保留原行�
     { row: rows[1], span: 1 },
     { row: rows[2], span: 1 },
   ]);
+});
+
+it('预览和可比费用按同一精度计算差额，缺失的价格保留为空', () => {
+  expect(money(amountDifference('279.005', '123.45'))).toBe('¥155.555');
+  expect(money(amountDifference('0.29', '0.30'))).toBe('-¥0.01');
+  expect(money(amountDifference('3500.00', '350'))).toBe('¥3,150.00');
+  expect(money(amountDifference('190.00', null))).toBe('—');
 });

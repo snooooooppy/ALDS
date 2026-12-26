@@ -55,7 +55,7 @@ def blocked_counts(data: dict[str, list[Row]]) -> dict[str, int]:
     boxes = {M.business_key("geo", r): r for r in data["geo"]}
     return {
         "pv": sum(not has_dimensions(r) for r in data["pv"]),
-        "geo": sum(not has_dimensions(r) for r in boxes.values()),
+        "geo": sum(r.get("enabled") != "0" and not has_dimensions(r) for r in data["geo"]),
         "quotes": sum(
             _route_issue(boxes.get(M.business_key("geo", q)), q) is not None for q in data["quotes"]
         ),
