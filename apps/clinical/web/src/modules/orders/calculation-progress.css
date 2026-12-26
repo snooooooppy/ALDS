@@ -17,7 +17,7 @@
 }
 .calculation-heading,
 .calculation-controls,
-.calculation-example {
+.packing-log {
   display: flex;
   gap: 12px;
   align-items: center;
@@ -193,31 +193,30 @@
   margin-right: auto;
 }
 .calculation-hint,
-.calculation-example {
+.packing-log {
   font-size: 13px;
 }
-.calculation-example {
-  margin-top: 12px;
-}
 .packing-log {
-  flex: 1;
-  min-width: 0;
+  margin-top: 12px;
+  align-items: baseline;
 }
 .packing-log ol {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   padding: 0;
 }
 .packing-log li {
   display: flex;
-  color: #506680;
-  gap: 8px;
-  white-space: nowrap;
+  gap: 4px 10px;
+  overflow-wrap: anywhere;
 }
-.packing-log span {
+.packing-log li span:first-child {
+  color: #006ba6;
+  font-weight: 600;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.packing-log span:first-child {
   max-width: 32%;
   flex-shrink: 0;
 }
@@ -278,6 +277,12 @@
   }
   .calculation-live .packing-blueprint {
     display: none;
+  }
+  .packing-log li {
+    flex-direction: column;
+  }
+  .packing-log li span:first-child {
+    max-width: 100%;
   }
 }
 @media (pointer: coarse) {

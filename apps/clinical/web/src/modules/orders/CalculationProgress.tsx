@@ -120,12 +120,7 @@ export function CalculationProgress({
         </div>
         <PackingBlueprint active={packing} />
       </div>
-      {packing && !controls && plans.length > 0 && (
-        <div className="calculation-example">
-          <span>算法示意</span>
-          <PackingLog active plans={plans} />
-        </div>
-      )}
+      {plans.length > 0 && <PackingLog active={packing} plans={plans} />}
       {controls && <div className="calculation-controls">{controls}</div>}
     </Modal>
   );
