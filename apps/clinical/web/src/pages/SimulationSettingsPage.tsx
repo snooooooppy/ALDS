@@ -110,7 +110,7 @@ export function SimulationSettingsPage() {
   const [downloading, setDownloading] = useState(false);
   const [phase, setPhase] = useState('');
   const [stage, setStage] = useState(0);
-  const [plans, setPlans] = useState<string[]>([]);
+  const [includedCount, setIncludedCount] = useState<number>();
   const [attempt, retry] = useState(0);
   const [draft, setDraft] = useState<DraftState>(() => projectDraft([]));
   const [savedDispatch, setSavedDispatch] = useState({ origin: '苏州', suppliers: [] as string[] });
@@ -340,7 +340,7 @@ export function SimulationSettingsPage() {
     activeRun.current = controller;
     const { signal } = controller;
     setStage(0);
-    setPlans([]);
+    setIncludedCount(undefined);
     setAction(run ? 'simulate' : 'save');
     setError('');
     try {
@@ -401,8 +401,7 @@ export function SimulationSettingsPage() {
       }
       setPhase('');
       if (!(await confirmReview(review.eligible, next)) || signal.aborted) return false;
-      const eligible = next.eligible.map((t) => current.rows[t.rows[0]].plan_id);
-      setPlans(eligible);
+      setIncludedCount(next.eligible.length);
       const params = { default_origin_city: origin, suppliers };
       if (account.id && !fresh.sample_mode) {
         setStage(1);
@@ -555,10 +554,9 @@ export function SimulationSettingsPage() {
           stage={calculation.active ? calculation.stage : stage}
           phase={calculation.active ? calculation.phase : phase}
           ticketCount={review.total}
-          plans={plans.length ? plans : review.eligible.map((t) => rows[t.rows[0]].plan_id)}
           number={source.number}
           filename={source.filename}
-          included={selectedJob?.included_count ?? (plans.length || undefined)}
+          included={selectedJob?.included_count ?? includedCount}
           deferred={selectedJob?.deferred_count}
           controls={calculation.controls}
           created={selectedJob?.created}

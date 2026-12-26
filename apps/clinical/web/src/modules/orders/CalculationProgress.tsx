@@ -9,7 +9,6 @@ export function CalculationProgress({
   phase,
   stage,
   ticketCount,
-  plans,
   supplierCount,
   rowCount,
   controls,
@@ -28,7 +27,6 @@ export function CalculationProgress({
   phase: string;
   stage: number;
   ticketCount: number;
-  plans: string[];
   supplierCount: number;
   rowCount: number;
 }) {
@@ -41,7 +39,7 @@ export function CalculationProgress({
   const seconds = Math.max(0, Math.floor((now - (created ? created * 1000 : started)) / 1000));
   const paused = /重新连接|取消|状态待核实|执行中断/.test(phase);
   const packing = stage === 2 && !!phase && !paused;
-  const log = usePackingLog(packing, plans);
+  const message = usePackingLog(packing);
   const queued = stage === 1 && phase.includes('排队中');
   const steps = ['校验订单', queued ? '等待测算' : '提交任务', '装箱与比价', '打开结果'];
   const title = phase.includes('汇总')
@@ -78,7 +76,7 @@ export function CalculationProgress({
           aria-valuemin={1}
           aria-valuemax={steps.length}
           aria-valuenow={stage + 1}
-          aria-valuetext={phase || steps[stage]}
+          aria-valuetext={packing ? title : phase || steps[stage]}
         >
           {steps.map((name, index) => (
             <span key={name} className={index < stage ? 'done' : index === stage ? 'current' : ''}>
@@ -90,33 +88,20 @@ export function CalculationProgress({
       )}
       <div className="calculation-live">
         <div className="calculation-details">
-          {(included != null || log?.plan) && (
+          {included != null && (
             <p className="calculation-range">
-              {included != null && (
-                <span>
-                  <b>本次纳入 {included} 票</b>，暂缓 {deferred ?? ticketCount - included} 票
-                </span>
-              )}
-              {log?.plan && (
-                <span className="calculation-plan" title={log.plan}>
-                  {log.plan}
-                </span>
-              )}
+              <b>本次纳入 {included} 票</b>，暂缓 {deferred ?? ticketCount - included} 票
             </p>
           )}
-          <div className="calculation-status">
-            <span
-              role="status"
-              className={queued || (packing && phase !== title) ? undefined : 'calculation-label'}
-            >
-              {queued ? '轮到本任务后，系统将逐票计算装箱方案并比较整票运费。' : phase}
-            </span>
-            {log && (
-              <span className="packing-log" aria-live="off">
-                {log.message}
-              </span>
-            )}
-          </div>
+          {message ? (
+            <div className="calculation-status packing-log" role="status" aria-live="off">
+              {message}
+            </div>
+          ) : queued ? (
+            <div className="calculation-status" role="status">
+              轮到本任务后，系统将逐票计算装箱方案并比较整票运费。
+            </div>
+          ) : null}
           <dl className="calculation-stats">
             <div>
               <dt>原单</dt>

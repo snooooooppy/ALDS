@@ -74,10 +74,54 @@ test('下载时位置不变，保留模板文件名，导入出错后恢复操�
     buffer: Buffer.from(''),
   });
   const box = page.locator('.prep-drop');
+  const submit = page.getByRole('button', { name: '确认提交', exact: true });
+  await expect(page.getByText('empty.csv')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  await submit.click();
   await expect(box.locator('.packing-loader')).toContainText('正在导入订单明细');
-  await expect(box.getByRole('button').first()).toBeDisabled();
+  await expect(submit).toBeDisabled();
   release();
   await expect(page.getByText('请核对订单文件')).toBeVisible();
   await expect(box.locator('.packing-loader')).toHaveCount(0);
-  await expect(box.getByRole('button').first()).toBeEnabled();
+  await expect(submit).toBeEnabled();
+  await expect(page.getByRole('button', { name: '更换文件' })).toBeEnabled();
+  await page.getByRole('button', { name: '移除文件' }).click();
+  await expect(page.getByText('请核对订单文件')).toHaveCount(0);
+  await expect(page.locator('.prep-upload')).toBeEnabled();
+});
+
+test('拖放多表订单先等待确认，只提交用户选定的工作表', async ({ page }) => {
+  const requests: (string | null)[] = [];
+  await page.route('**/api/v1/orders/import*', (route) => {
+    const sheet = new URL(route.request().url()).searchParams.get('sheet');
+    requests.push(sheet);
+    if (sheet) return route.fulfill({ json: { imported: 0 } });
+    return route.fulfill({
+      status: 422,
+      json: {
+        code: 'SHEET_REQUIRED',
+        message: '请选择要导入的工作表',
+        details: ['订单甲', '订单乙'].map((value) => ({ field: 'sheet', value })),
+      },
+    });
+  });
+  await page.goto('/data-preparation');
+  const transfer = await page.evaluateHandle(() => {
+    const files = new DataTransfer();
+    files.items.add(new File(['orders'], '多表订单.xlsx'));
+    return files;
+  });
+  const box = page.locator('.prep-drop');
+  await box.dispatchEvent('dragover', { dataTransfer: transfer });
+  await box.dispatchEvent('drop', { dataTransfer: transfer });
+  await expect(box).toContainText('多表订单.xlsx');
+  const submit = page.getByRole('button', { name: '确认提交', exact: true });
+  await expect(submit).toBeEnabled();
+  expect(requests).toEqual([]);
+  await submit.click();
+  const dialog = page.getByRole('dialog', { name: '选择要导入的工作表' });
+  await expect(dialog).toBeVisible();
+  expect(requests).toEqual([null]);
+  await dialog.getByRole('button', { name: '订单乙' }).click();
+  await expect.poll(() => requests).toEqual([null, '订单乙']);
 });

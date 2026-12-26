@@ -548,9 +548,9 @@ test('测算时显示阶段，最高单箱装载率排序在修改保存后保�
     'aria-valuenow',
     '3',
   );
-  await expect(dialog.getByRole('status')).toContainText('正在计算装箱方案');
+  await expect(dialog).not.toContainText('正在计算装箱方案');
   await expect(dialog.locator('dd').first()).toHaveText('50 票');
-  const message = dialog.locator('.calculation-status [role="status"] + .packing-log');
+  const message = dialog.getByRole('status');
   await expect(message).toBeVisible();
   await expect(dialog).not.toContainText(/算法示意|算法示例|模拟序号/);
   await expect(message).not.toContainText(/\[\d+\/\d+\]/);
@@ -560,9 +560,7 @@ test('测算时显示阶段，最高单箱装载率排序在修改保存后保�
   await expect(dialog.locator('time')).toHaveText(/已用 [1-9]\d* 秒/);
   await expect(message).toHaveCount(1);
   await expect(message.getByRole('button')).toHaveCount(0);
-  await expect(dialog.locator('.calculation-plan')).toHaveText(/P1\d\d/);
-  await expect(dialog.locator('.calculation-plan')).toBeInViewport();
-  await expect(dialog.getByRole('status')).toContainText('正在计算装箱方案');
+  await expect(dialog).not.toContainText(/正在计算装箱方案|P1\d\d/);
   await expect(dialog.getByRole('heading', { name: '智能装箱计算中' })).toBeVisible();
   await expect(dialog.locator('.packing-parcel')).toHaveCount(7);
   await expect(dialog.locator('.packing-parcel').first()).toHaveCSS(
@@ -586,7 +584,6 @@ test('测算时显示阶段，最高单箱装载率排序在修改保存后保�
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(dialog.locator('.packing-parcel').first()).toHaveCSS('animation-name', 'none');
   await page.setViewportSize({ width: 375, height: 812 });
-  await expect(dialog.getByRole('status')).toBeInViewport();
   await expect(message).toBeInViewport();
   expect(await message.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -763,11 +760,17 @@ test('同一文件再次主动导入不发送查重请求，无续用弹窗', as
   });
   await page.goto('/data-preparation');
   const input = page.locator('#dispatch-order-upload');
+  const submit = page.getByRole('button', { name: '确认提交', exact: true });
   const file = { name: 'test.csv', mimeType: 'text/csv', buffer: Buffer.from('sample') };
   await input.setInputFiles(file);
+  await submit.click();
   await expect.poll(() => count).toBe(1);
+  await expect(input).toBeEnabled();
   await expect(input).toHaveValue('');
   await input.setInputFiles(file);
+  await expect(submit).toBeEnabled();
+  expect(count).toBe(1);
+  await submit.click();
   await expect.poll(() => count).toBe(2);
   await expect(page.getByText('继续原批次')).toHaveCount(0);
 });
