@@ -945,6 +945,12 @@
       "DatasetStatus": {
         "additionalProperties": false,
         "properties": {
+          "available_count": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Available Count",
+            "type": "integer"
+          },
           "blocked_count": {
             "default": 0,
             "minimum": 0,
@@ -957,6 +963,12 @@
             },
             "title": "Columns",
             "type": "array"
+          },
+          "disabled_count": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Disabled Count",
+            "type": "integer"
           },
           "kind": {
             "$ref": "#/components/schemas/DatasetKind"

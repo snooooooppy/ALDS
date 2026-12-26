@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ask } from '@/shared/components/decision';
-import { DownloadLink } from '@/shared/components/DownloadLink';
+import { ReportMenu } from '@/shared/components/ReportMenu';
+import { Dropdown } from 'antd';
+import { DownOutlined } from '@ant-design/icons';
 import { LoadingState, ErrorState } from '@/shared/components/AsyncState';
 import { account, API_PREFIX, request, selectBatch } from '@/services/httpClient';
-import { reportUrl } from '@/services/api';
+import { money } from '@/modules/simulation-results/selectors';
 import { jobsUrl } from '@/services/calculations';
 import { editLease, running, statusLabel, taskUrl, useTasks, type Task } from '@/services/tasks';
 import { useWorkbenchStore } from '@/stores/workbenchStore';
@@ -96,31 +98,57 @@ function RecordRow({
       setBusy(false);
     }
   }
+  const scope =
+    t.included_count != null && t.status !== 'expired' ? (
+      <>
+        纳入 {t.included_count} 票 · 暂缓 {t.deferred_count ?? 0} 票
+      </>
+    ) : null;
+  const more = (['cancel', 'abandon', 'purge'] as const)
+    .filter((action) => t.actions.includes(action))
+    .map((action) => ({
+      key: action,
+      danger: action !== 'cancel',
+      label: { cancel: '取消测算', abandon: '放弃任务', purge: '永久删除' }[action],
+      onClick: () => void act(action),
+    }));
   return (
-    <article className="task-row">
+    <article className="task-row" aria-label={t.number}>
       <div className="task-file">
-        <strong>{t.number}</strong>{' '}
-        <small>
-          {date(t.created)} · {t.origin}仓
-        </small>
-        <div title={t.filename}>{t.filename}</div>
-      </div>
-      <div>
-        <b className={'task-state ' + t.status}>{statusLabel[t.status]}</b>
-        {!compact && t.included_count != null && t.status !== 'expired' && (
+        <strong>{t.number}</strong>
+        {compact && (
           <small>
-            纳入 {t.included_count} 票 · 暂缓 {t.deferred_count ?? 0} 票
+            {date(t.created)} · {t.origin}仓
           </small>
+        )}
+        <div title={t.filename}>
+          {t.filename}
+          {!compact && ' · ' + t.origin + '仓'}
+        </div>
+        {compact && scope && <small>{scope}</small>}
+      </div>
+      {!compact && (
+        <>
+          <time dateTime={t.created}>{date(t.created)}</time>
+          <div className="task-range">{scope ?? '—'}</div>
+        </>
+      )}
+      <div className="task-status">
+        <b className={'task-state ' + t.status}>{statusLabel[t.status]}</b>
+        {t.confirmed_at && (
+          <span className="task-total">
+            {' '}
+            {t.shipped} 票 · {money(t.amount)}
+          </span>
         )}
         {t.reminder && <span> · 长期未操作</span>}
         {t.purge_at && <small>{date(t.purge_at * 1000)} 后清理</small>}
-        {t.confirmed_at && (
-          <small>
-            {date(t.confirmed_at)} 确认 · {t.shipped} 票 · ¥{t.amount}
-          </small>
-        )}
+        {t.confirmed_at && <small>{date(t.confirmed_at)} 确认</small>}
         {t.expires_at && confirmed && <small>报表保留至 {date(t.expires_at * 1000)}</small>}
         {!compact && t.message && <small>{t.message}</small>}
+        {!compact && !t.message && t.status === 'pending' && (
+          <small>可调整承运商、箱型和发运范围</small>
+        )}
       </div>
       <div className="task-actions">
         {confirmed && job && (
@@ -138,12 +166,7 @@ function RecordRow({
             >
               查看结果
             </button>
-            {t.files.length > 0 && (
-              <DownloadLink href={reportUrl(job, 'zip')}>下载报表</DownloadLink>
-            )}
-            {t.files.includes('remaining') && (
-              <DownloadLink href={reportUrl(job, 'remaining')}>下载剩余订单</DownloadLink>
-            )}
+            <ReportMenu id={job} files={t.files} />
           </>
         )}
         {!['confirmed', 'expired', 'abandoned', 'interrupted'].includes(t.status) && (
@@ -161,26 +184,18 @@ function RecordRow({
             按原输入恢复
           </button>
         )}
-        {!compact &&
-          (['cancel', 'abandon', 'restore', 'purge'] as const)
-            .filter((action) => t.actions.includes(action))
-            .map((action) => (
-              <button
-                key={action}
-                className={action === 'purge' ? 'danger' : ''}
-                disabled={busy}
-                onClick={() => void act(action)}
-              >
-                {
-                  {
-                    cancel: '取消测算',
-                    abandon: '放弃任务',
-                    restore: '恢复任务',
-                    purge: '永久删除',
-                  }[action]
-                }
-              </button>
-            ))}
+        {!compact && t.actions.includes('restore') && (
+          <button disabled={busy} onClick={() => void act('restore')}>
+            恢复任务
+          </button>
+        )}
+        {!compact && more.length > 0 && (
+          <Dropdown autoFocus trigger={['click']} menu={{ items: more }} disabled={busy}>
+            <button className="more-tasks" disabled={busy} aria-haspopup="menu">
+              更多 <DownOutlined aria-hidden />
+            </button>
+          </Dropdown>
+        )}
       </div>
     </article>
   );
@@ -192,7 +207,7 @@ export function ActiveTasks() {
   return (
     <section className="dispatch-panel task-strip" aria-label="进行中的任务">
       <div className="dispatch-row">
-        <h2>进行中的任务 {open.length || ''}</h2>
+        <h2>进行中的任务{open.length ? '（' + open.length + '）' : ''}</h2>
         <Link to="/history">全部历史 →</Link>
       </div>
       {isError ? (
@@ -253,48 +268,63 @@ function Records() {
         <Link to="/data-preparation">返回工作台</Link>
       </div>
       <Health />
-      <div className="task-filters">
-        <input
-          type="search"
-          value={get('q')}
-          onChange={(e) => filter('q', e.target.value)}
-          aria-label="搜索任务"
-          placeholder="任务编号、文件名或始发仓"
-        />
-        <select
-          aria-label="任务状态"
-          value={get('status')}
-          onChange={(e) => filter('status', e.target.value)}
-        >
-          <option value="">全部状态</option>
-          {Object.entries(statusLabel).map(([key, label]) => (
-            <option key={key} value={key}>
-              {label}
-            </option>
-          ))}
-        </select>
-        <input
-          aria-label="上传日期"
-          type="date"
-          value={get('date')}
-          onChange={(e) => filter('date', e.target.value)}
-        />
-        <button className="plain" onClick={() => set({})}>
-          清除筛选
-        </button>
-        <span>共 {matches.length} 项</span>
+      <div className="record-list">
+        <div className="task-filters">
+          <input
+            type="search"
+            value={get('q')}
+            onChange={(e) => filter('q', e.target.value)}
+            aria-label="搜索任务"
+            placeholder="任务编号、文件名或始发仓"
+          />
+          <select
+            aria-label="任务状态"
+            value={get('status')}
+            onChange={(e) => filter('status', e.target.value)}
+          >
+            <option value="">全部状态</option>
+            {Object.entries(statusLabel).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <input
+            aria-label="上传日期"
+            type="date"
+            value={get('date')}
+            onChange={(e) => filter('date', e.target.value)}
+          />
+          <button className="plain" onClick={() => set({})}>
+            清除筛选
+          </button>
+          <span>共 {matches.length} 项</span>
+        </div>
+        {isError ? (
+          <ErrorState message="暂时无法查询任务" onRetry={() => void refetch()} />
+        ) : !data ? (
+          <LoadingState label="正在读取任务…" />
+        ) : matches.length ? (
+          <>
+            <div className="task-columns" aria-hidden="true">
+              <span>任务编号 / 文件名</span>
+              <span>创建时间</span>
+              <span>测算范围</span>
+              <span>状态与发运结果</span>
+              <span>操作</span>
+            </div>
+            {matches.slice((page - 1) * 20, page * 20).map((t) => (
+              <RecordRow key={t.job_id || t.id} t={t} refresh={refetch} />
+            ))}
+          </>
+        ) : (
+          <p>
+            {data.length
+              ? '暂无匹配的任务，请调整或清除筛选条件。'
+              : '暂无任务，返回工作台导入一份订单即可开始。'}
+          </p>
+        )}
       </div>
-      {isError ? (
-        <ErrorState message="暂时无法查询任务" onRetry={() => void refetch()} />
-      ) : !data ? (
-        <LoadingState label="正在读取任务…" />
-      ) : matches.length ? (
-        matches
-          .slice((page - 1) * 20, page * 20)
-          .map((t) => <RecordRow key={t.job_id || t.id} t={t} refresh={refetch} />)
-      ) : (
-        <p>暂无匹配的任务</p>
-      )}
       {pages > 1 && (
         <div className="task-actions">
           <button disabled={page === 1} onClick={() => filter('page', String(page - 1))}>

@@ -57,6 +57,7 @@ test('结果表按整票筛选排序，明细按可见行合并，发运范围�
   const selectMatches = page.getByLabel('全选当前筛选结果');
   await selectMatches.uncheck();
   await expect(page.locator('.portal-footer')).toContainText('49 / 50');
+  await expect(page.locator('.outside-selection')).toContainText('筛选外已选 49 票');
   await selectMatches.check();
   await expect(page.locator('.portal-footer')).toContainText('50 / 50');
   await first.getByRole('button', { name: /展开明细/ }).click();
@@ -123,11 +124,36 @@ test('人工修改逐格高亮，自动报价不标记，撤销和恢复后清�
   await page.getByRole('button', { name: /保存本票调整/ }).click();
   await page.getByRole('button', { name: '订单筛选' }).click();
   await page.getByLabel('筛选测算结果').selectOption('modified');
-  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await page.getByRole('button', { name: '查看 1 票', exact: true }).click();
   await expect(page.locator('.packing-filters output')).toHaveText('显示 1 / 50 票');
   await first.getByRole('button', { name: '恢复系统推荐' }).click();
   await page.getByRole('button', { name: '确认恢复' }).click();
   await expect(page.locator('.packing-filters output')).toHaveText('显示 0 / 50 票');
+});
+
+test('单温区调整不显示排序筛选，重开草稿保留调价前后金额与差额', async ({ page }) => {
+  const first = await sampleResults(page);
+  await expect(first.locator('.order-cost b')).toHaveText('¥279.00');
+  await first.getByRole('button', { name: /展开明细/ }).click();
+  const adjust = first.getByRole('button', { name: '调整单价' });
+  await adjust.click();
+  const dialog = page.getByRole('dialog', { name: /调整订单/ });
+  const fields = dialog.locator('.adjustment-grid.single');
+  await expect(fields.locator('tbody tr')).toHaveCount(1);
+  await expect(fields.locator('thead button, [role="separator"]')).toHaveCount(0);
+  await dialog.getByRole('textbox', { name: /人工单价/ }).fill('123.45');
+  await dialog.getByRole('button', { name: '预览', exact: true }).click();
+  const preview = dialog.locator('.price-preview');
+  await expect(preview.locator('dd')).toHaveText(['¥279.00', '¥123.45', '-¥155.55']);
+  await expect(preview).toContainText('未保存');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await adjust.click();
+  await expect(preview.locator('dd')).toHaveText(['¥279.00', '¥123.45', '-¥155.55']);
+  await expect(preview).toContainText('未保存');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '撤销本票调整' }).click();
+  await expect(first.locator('.order-cost b')).toHaveText('¥279.00');
 });
 
 test('只调筛选后的温区单价，其他温区保留报价并参与整票计算', async ({ page }) => {
@@ -305,7 +331,11 @@ test('无可用方案时保留重心偏移原因，按指定两箱复核后可�
     await expect(ship).not.toBeChecked();
     await row.getByRole('button', { name: /展开明细/ }).click();
     await expect(row.locator('.packing-failures')).toContainText('重心偏移超限');
-    await row.getByRole('button', { name: '人工指定' }).click();
+    await expect(row.getByText(/重心偏移超限/)).toHaveCount(1);
+    await expect(row.locator('.offer-strip > button')).toHaveCount(0);
+    const manual = row.getByRole('button', { name: '人工指定' });
+    await expect(manual).toHaveCount(1);
+    await manual.click();
     const dialog = page.getByRole('dialog', { name: /调整订单/ });
     await expect(dialog).toContainText('重心偏移超限');
     const preview = dialog.getByRole('button', { name: '预览', exact: true });
@@ -437,7 +467,7 @@ test('两家竞价、隐藏市场基准，订单明细省去同箱型报价，�
   await page.getByLabel('搜索测算结果').fill('P122');
   const row = page.locator('#order-block-0');
   await row.getByRole('button', { name: /展开明细/ }).click();
-  await expect(row.locator('.offer-strip > button')).toHaveCount(2);
+  await expect(row.locator('.offer-strip > .carrier-offer')).toHaveCount(2);
   await expect(row.getByText('同箱型报价')).toHaveCount(0);
   await expect(row.locator('.order-cost small')).toHaveText(/省 ¥[\d.]+/);
   await page.getByRole('button', { name: '确认发运' }).click();
@@ -629,21 +659,55 @@ test('重算旧响应不覆盖新搜索，撤销本票保留另存的发运勾�
   expect(versions).toEqual([1, 2]);
 });
 
-test('订单筛选支持连续键盘操作，缩窄发运列仍保留控件空间', async ({ page }) => {
-  await sampleResults(page);
+test('首列只勾选，键盘切换半选，订单筛选与可见范围联动', async ({ page }) => {
+  const first = await sampleResults(page);
   const trigger = page.getByRole('button', { name: '订单筛选' });
+  const cell = page.locator('.result-table > thead th').first();
+  const head = cell.getByRole('checkbox');
+  const row = first.getByLabel(/^发运 P101/);
+  await expect(cell.locator('button, [role="separator"]')).toHaveCount(0);
+  const aligned = async (width: number) => {
+    await expect(cell).toHaveCSS('width', width + 'px');
+    const [a, b] = await Promise.all([head.boundingBox(), row.boundingBox()]);
+    expect(a!.width).toBe(16);
+    expect(b!.width).toBe(16);
+    expect(Math.abs(a!.x + a!.width / 2 - b!.x - b!.width / 2)).toBeLessThanOrEqual(1);
+  };
+  await aligned(40);
+  await expect(head).toBeChecked();
+  await row.press('Space');
+  await expect(row).not.toBeChecked();
+  await expect(head).toHaveJSProperty('indeterminate', true);
+  await expect(first.locator('.order-detail')).toHaveCount(0);
   await trigger.press('Enter');
+  await expect(page.getByRole('radio', { name: '全部 50' })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(page.getByLabel('筛选测算结果')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByLabel('一票多药')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
   await trigger.press('Enter');
-  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await page.getByRole('radio', { name: '未勾选 1' }).check();
+  await page.getByRole('button', { name: '查看 1 票', exact: true }).click();
   await expect(trigger).toBeFocused();
-  const cell = page.locator('.result-table > thead th').first();
-  for (let i = 0; i < 5; i++) await cell.getByRole('separator').press('ArrowLeft');
-  expect((await cell.boundingBox())!.width).toBeGreaterThanOrEqual(94);
+  await expect(page.locator('.outside-selection')).toContainText('筛选外已选 49 票');
+  await expect(head).toHaveJSProperty('indeterminate', false);
+  await expect(head).not.toBeChecked();
+  await head.press('Space');
+  await expect(head).toBeDisabled();
+  await expect(page.locator('.outside-selection')).toContainText('筛选外已选 50 票');
+  await page.getByRole('button', { name: '显示全部' }).click();
+  await expect(head).toBeChecked();
+  await expect(row).toBeChecked();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await row.uncheck();
+  await aligned(44);
+  await expect(page.getByRole('button', { name: '保存发运范围' })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: '确认发运' })).toBeInViewport({ ratio: 1 });
+  await page.getByRole('button', { name: '更多操作', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: '展开全部' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: '返回工作台' })).toBeVisible();
 });
 
 test('取消后选回与默认范围一致，筛选外选票参与复核和费用分析', async ({ page }) => {
@@ -666,12 +730,16 @@ test('取消后选回与默认范围一致，筛选外选票参与复核和费�
   await expect(first).toContainText('P101');
   await page.getByRole('button', { name: '确认发运' }).click();
   const review = page.getByRole('dialog', { name: '确认发运范围' });
-  await expect(review).toContainText('50 票 · 执行总费用 ¥19,782.96');
+  await expect(review.locator('.shipment-totals')).toHaveText(
+    '确认发运订单50 票预约箱数60 箱执行总费用¥19,782.96',
+  );
   expect(writes).toEqual([]);
   await review.getByRole('button', { name: '返回修改' }).click();
   await check.uncheck();
   await page.getByRole('button', { name: '确认发运' }).click();
-  await expect(review).toContainText('49 票 · 执行总费用 ¥19,503.96');
+  await expect(review.locator('.shipment-totals')).toHaveText(
+    '确认发运订单49 票预约箱数59 箱执行总费用¥19,503.96',
+  );
   expect(writes).toHaveLength(1);
   expect(writes[0]).toHaveLength(49);
   await expect(review).toContainText('主动未选 · 1 票');
@@ -793,7 +861,7 @@ test('40 票原单中 37 票可发运、35 票可比，逐票选择和保存基�
     await expect(page.getByText(/上次保存 36 票/)).toBeVisible();
     await search.fill('T001');
     await scope.uncheck();
-    await page.getByRole('button', { name: /发运范围未保存/ }).click();
+    await page.getByRole('button', { name: /发运范围修改，新增 1 票，移出 1 票，未保存/ }).click();
     const delta = page.getByRole('dialog', { name: '发运范围修改' });
     await expect(delta).toContainText('新增 1 票T003');
     await expect(delta).toContainText('移除 1 票T001');
@@ -806,8 +874,8 @@ test('40 票原单中 37 票可发运、35 票可比，逐票选择和保存基�
     await expect(costs.locator('b')).toHaveText(['¥9,858.00', '¥714.00']);
     await expect(page.getByLabel(/^发运 T003/)).not.toBeChecked();
     expect(writes).toEqual([Array.from({ length: 37 }, (_, i) => i + 1).filter((i) => i !== 3)]);
-    await page.getByRole('button', { name: '发运范围', exact: true }).click();
-    await page.getByText('清空全部勾选').click();
+    await page.getByRole('button', { name: '批量勾选', exact: true }).click();
+    await page.getByText('清空全部勾选（36 票）').click();
     await expect(costs.locator('b')).toHaveText(['¥0.00', '未选择发运订单']);
     await save.click();
     await expect(save).toHaveCount(0);
@@ -884,7 +952,9 @@ test('发运范围首存失败保留勾选，再点确认先保存后复核', as
   await expect(save).toBeEnabled();
   await page.getByRole('button', { name: '确认发运', exact: true }).click();
   const review = page.getByRole('dialog', { name: '确认发运范围' });
-  await expect(review).toContainText('49 票 · 执行总费用 ¥19,503.96');
+  await expect(review.locator('.shipment-totals')).toHaveText(
+    '确认发运订单49 票预约箱数59 箱执行总费用¥19,503.96',
+  );
   expect(writes).toHaveLength(2);
   expect(writes[0]).toEqual(writes[1]);
   expect(writes[1]).toHaveLength(49);
@@ -912,6 +982,9 @@ test('锁定响应丢失后查原任务，汇总失败时仍然只读并独立�
   await expect(downloads).toBeVisible();
   await expect(downloads.getByRole('link', { name: '下载剩余订单' })).toHaveCount(0);
   await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: '已确认的发运方案' })).toBeVisible();
+  await expect(page.locator('.result-table > thead th').first()).toHaveText('发运结果');
+  await expect(page.getByRole('button', { name: '批量勾选' })).toHaveCount(0);
   await expect(first.getByRole('checkbox')).toHaveCount(0);
   await expect(first.getByRole('combobox')).toHaveCount(0);
   await expect(page.locator('.cost-strip')).toContainText('读取失败');
@@ -1014,6 +1087,11 @@ test('多票展开后搜索返回保持位置，键盘查看药名、关闭 3D �
 
 test('快捷键按最近操作撤销勾选或单票，保存只处理当前编辑', async ({ page }) => {
   const first = await sampleResults(page);
+  const selectionWrites: number[][] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && request.url().endsWith('/selection'))
+      selectionWrites.push(request.postDataJSON().positions);
+  });
   const second = page.getByLabel(/^发运 P102/);
   const third = page.getByLabel(/^发运 P103/);
   const save = page.getByRole('button', { name: '保存发运范围' });
@@ -1035,8 +1113,10 @@ test('快捷键按最近操作撤销勾选或单票，保存只处理当前编�
   await page.keyboard.press('Control+s');
   await expect(undo).toHaveCount(0);
   await expect(save).toBeEnabled();
+  expect(selectionWrites).toHaveLength(0);
   await page.keyboard.press('Control+s');
   await expect(save).toHaveCount(0);
+  expect(selectionWrites).toHaveLength(1);
   await expect(second).not.toBeChecked();
 });
 
@@ -1062,7 +1142,7 @@ test('分屏下点选报价可保存，筛选外已选票可查，承运商分�
   await search.fill('P101');
   await fit();
   await first.getByRole('button', { name: /展开明细/ }).click();
-  await expect(first.locator('.offer-strip > button')).toHaveCount(3);
+  await expect(first.locator('.offer-strip > .carrier-offer')).toHaveCount(3);
   await first.getByRole('button', { name: /生生物流.*300/ }).click();
   await expect(costs.locator('b')).toHaveText(['¥19,803.96', '¥1,447.04']);
   await expect(first.getByRole('button', { name: /生生物流.*300/ })).toHaveAttribute(
@@ -1095,9 +1175,22 @@ test('分屏下点选报价可保存，筛选外已选票可查，承运商分�
   await snap('split-dirty');
   await confirm.click();
   const review = page.getByRole('dialog', { name: '确认发运范围' });
-  await expect(review).toContainText('49 票 · 执行总费用 ¥19,617.96');
-  await expect(review).toContainText('中集冷云48 票 · 58 箱 · ¥19,317.96');
-  await expect(review).toContainText('生生物流1 票 · 1 箱 · ¥300.00');
+  await expect(review.locator('.shipment-totals')).toHaveText(
+    '确认发运订单49 票预约箱数59 箱执行总费用¥19,617.96',
+  );
+  const carriers = review.locator('.shipment-carriers tbody tr');
+  await expect(carriers.filter({ hasText: '中集冷云' }).locator('th,td')).toHaveText([
+    '中集冷云',
+    '48 票',
+    '58 箱',
+    '¥19,317.96',
+  ]);
+  await expect(carriers.filter({ hasText: '生生物流' }).locator('th,td')).toHaveText([
+    '生生物流',
+    '1 票',
+    '1 箱',
+    '¥300.00',
+  ]);
   await expect(review.getByRole('button', { name: '确认并锁定 49 票' })).toBeInViewport({
     ratio: 1,
   });

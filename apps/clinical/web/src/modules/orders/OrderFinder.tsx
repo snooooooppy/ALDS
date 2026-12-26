@@ -111,22 +111,18 @@ export function OrderFinder({
           </button>
         </>
       )}
-      <button
-        className="workflow-button subtle"
-        disabled={busy || !index.errors.length}
-        onClick={() => visit('errors')}
-      >
-        <AimOutlined aria-hidden />
-        定位错误 ({index.errors.length})
-      </button>
-      <button
-        className="workflow-button subtle"
-        disabled={busy || !index.changes.length}
-        onClick={() => visit('changes')}
-      >
-        <EditOutlined aria-hidden />
-        定位修改 ({index.changes.length})
-      </button>
+      {index.errors.length > 0 && (
+        <button className="workflow-button subtle" disabled={busy} onClick={() => visit('errors')}>
+          <AimOutlined aria-hidden />
+          定位问题（{index.errors.length} 处）
+        </button>
+      )}
+      {index.changes.length > 0 && (
+        <button className="workflow-button subtle" disabled={busy} onClick={() => visit('changes')}>
+          <EditOutlined aria-hidden />
+          定位修改（{index.changes.length} 处）
+        </button>
+      )}
       {undo && (
         <button className="workflow-button subtle" disabled={busy} onClick={undo}>
           <UndoOutlined aria-hidden />

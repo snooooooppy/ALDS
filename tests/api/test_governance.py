@@ -62,6 +62,28 @@ def test_master_restore(workspace):
     assert a.get(geo).json()["active"] == boxes
 
 
+def test_restore_retains_disabled_box_state(workspace):
+    _, client, _ = workspace
+    master = API + "/master"
+    history = G + "/master/geo"
+    initial = client.get(master).raise_for_status().json()
+    boxes = initial["data"]["geo"]
+    added = dict(boxes[0], box_id="temporarily-paused", enabled="0")
+    boxes.append(added)
+    client.put(master, json=initial).raise_for_status()
+    state = client.get(history).raise_for_status().json()
+    key = next(k for k, row in state["active"].items() if row["box_id"] == added["box_id"])
+    for action, bucket in (("disable", "disabled"), ("enable", "active")):
+        body = dict(action=action, target=key, revision=state["revision"])
+        diff = client.post(history + "/preview", json=body).raise_for_status().json()
+        assert not diff.get("blocked")
+        client.post(
+            history + "/publish", json={**body, "preview": diff["preview"]}
+        ).raise_for_status()
+        state = client.get(history).raise_for_status().json()
+        assert state[bucket][key]["enabled"] == "0"
+
+
 def test_retention(workspace, tmp_path, monkeypatch):
     app, a, paths = workspace
     a.put(API + "/preferences", json={"hidden_order_columns": ["plan_id"]}).raise_for_status()

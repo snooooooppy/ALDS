@@ -5,7 +5,8 @@ import {
   type OrderResult,
   type SimulationResponse,
 } from '@/services/api';
-import { ReferenceTotals } from '@/modules/simulation-results/QuoteComparison';
+import { CheckCircleOutlined, FileExcelOutlined, LockOutlined } from '@ant-design/icons';
+import { ShipmentTotals, ReferenceTotals } from '@/modules/simulation-results/QuoteComparison';
 import { canShip, money } from '@/modules/simulation-results/selectors';
 import { warehouse } from '@/config/warehouse';
 import { PackingLoader } from '@/shared/components/AsyncState';
@@ -74,16 +75,47 @@ export function ExportDialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [downloadError, setDownloadError] = useState('');
-  useLayoutEffect(() => {
-    const node = ref.current!;
-    node.showModal();
-    return () => node.close();
-  }, []);
   const record = batch ?? archived;
+  const visible = Boolean(record);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    node.showModal();
+    return () => {
+      node.close();
+      document.body.style.overflow = overflow;
+    };
+  }, [visible]);
   if (!record) return null;
   const id = record.simulation_id;
   const files = record.files ?? ['simulation', 'appointment'];
   const label = (order: OrderResult) => order.order_id + ' · ' + order.hospital_name;
+  const available = downloads.filter(([kind]) => files.includes(kind));
+  const pending = Object.entries(review?.pending ?? {});
+  const carrierTable = batch && !!batch.carriers?.length && (
+    <table className="shipment-carriers">
+      <thead>
+        <tr>
+          <th>承运商</th>
+          <th>发运票数</th>
+          <th>预约箱数</th>
+          <th>执行费用</th>
+        </tr>
+      </thead>
+      <tbody>
+        {batch.carriers.map((c) => (
+          <tr key={c.supplier}>
+            <th scope="row">{c.supplier}</th>
+            <td>{c.count} 票</td>
+            <td>{c.boxes} 箱</td>
+            <td>{money(c.amount)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
   return (
     <dialog
       ref={ref}
@@ -105,122 +137,147 @@ export function ExportDialog({
       }}
       className="export-dialog"
     >
-      <button className="plain" onClick={close} disabled={review?.busy} aria-label="关闭">
-        ×
-      </button>
-      <span className={review ? 'tag-warn' : 'tag-ok'}>{review ? '锁定前复核' : '已确认锁定'}</span>
-      <h2>{review ? '确认发运范围' : '下载报表'}</h2>
-      <p>
-        任务 {record.batch_number || id.slice(0, 8)}
-        {filename && ' · ' + filename}
-      </p>
-      {batch && (
-        <section>
-          <div className="dispatch-row">
-            始发仓<b>{warehouse(batch.origin)}</b>
+      <header>
+        <button
+          type="button"
+          className="plain"
+          onClick={close}
+          disabled={review?.busy}
+          aria-label="关闭"
+        >
+          ×
+        </button>
+        <h2>{review ? '确认发运范围' : '下载报表'}</h2>
+        <p>
+          任务 {record.batch_number || id.slice(0, 8)}
+          {filename && ' · ' + filename}
+        </p>
+      </header>
+      <div className="shipment-body">
+        {!review && (
+          <div className="shipment-success">
+            <CheckCircleOutlined aria-hidden />
+            发运方案已确认锁定
           </div>
-          <div className="dispatch-row">
-            确认发运订单
-            <b>
-              {batch.order_ids.length} 票 · 执行总费用 {money(batch.cost.current)}
-            </b>
-          </div>
-          <div className="dispatch-row">
-            预约箱数<b>{batch.boxes.reduce((sum, b) => sum + b.count, 0)} 箱</b>
-          </div>
-          {batch.carriers?.map((carrier) => (
-            <div key={carrier.supplier} className="dispatch-row">
-              {carrier.supplier}
-              <b>
-                {carrier.count} 票 · {carrier.boxes} 箱 · {money(carrier.amount)}
-              </b>
+        )}
+        {batch && (
+          <>
+            <ShipmentTotals label={review ? '确认发运订单' : '已确认发运'} batch={batch} />
+            <div className="shipment-origin">
+              <span>始发仓</span>
+              <b>{warehouse(batch.origin)}</b>
             </div>
-          ))}
-          {review && (
+            {review ? (
+              <>
+                <details className="box-list">
+                  <summary>预约箱型汇总明细</summary>
+                  {batch.boxes.map(({ supplier, box, count }) => (
+                    <div key={JSON.stringify([supplier, box])}>
+                      {supplier} · {box} × {count}箱
+                    </div>
+                  ))}
+                </details>
+                {carrierTable}
+                <div className="excluded-title">
+                  <h3>本次未发运 {review.excluded.length + pending.length} 票</h3>
+                  <span>已选票中人工调整 {review.manual} 票</span>
+                </div>
+                <div className="excluded-reasons">
+                  <Reasons title="主动未选" rows={review.excluded.filter(canShip).map(label)} />
+                  <Reasons
+                    title="暂缓"
+                    rows={pending.map(([id, reasons]) => id + ' · ' + reasons.join('、'))}
+                  />
+                  <Reasons
+                    title="复核未通过"
+                    rows={review.excluded.filter((o) => !canShip(o)).map(label)}
+                  />
+                </div>
+                <ReferenceTotals cost={batch.cost} />
+                {review.scalar && <div className="notice notice--warn">本次未启用三维强校验。</div>}
+                <p>请核对载荷、重心和顶部预留等三维规则。未配置的项目不能视为已验证。</p>
+              </>
+            ) : (
+              carrierTable && (
+                <details className="carrier-list">
+                  <summary>查看承运商明细</summary>
+                  {carrierTable}
+                </details>
+              )
+            )}
+          </>
+        )}
+        {!review && (
+          <div className="shipment-files">
+            {available.map(([kind, title, action, hint]) => (
+              <article key={kind}>
+                <FileExcelOutlined aria-hidden />
+                <div>
+                  <b>{title}</b>
+                  <p>
+                    {batch && kind === 'remaining' && batch.remaining > 0
+                      ? '含未发运的 ' + batch.remaining + ' 票全部商品行。重新上传将新建任务。'
+                      : batch && kind === 'simulation'
+                        ? '含整批待维护信息，费用仅统计已确认的 ' + batch.order_ids.length + ' 票。'
+                        : batch && kind === 'appointment' && batch.carriers?.length
+                          ? '汇总 ' + batch.carriers.length + ' 家承运商的发运信息和预约箱型。'
+                          : hint}
+                  </p>
+                </div>
+                <DownloadLink
+                  href={reportUrl(id, kind)}
+                  onClick={() => setDownloadError('')}
+                  onDownloadError={setDownloadError}
+                >
+                  {action}
+                </DownloadLink>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+      <footer>
+        {review?.error && <p role="alert">{review.error}</p>}
+        {downloadError && <p role="alert">{downloadError}</p>}
+        <div className="review-actions">
+          {review && batch ? (
             <>
-              <hr />
-              <Reasons title="主动未选" rows={review.excluded.filter(canShip).map(label)} />
-              <Reasons
-                title="暂缓"
-                rows={Object.entries(review.pending).map(
-                  ([id, reasons]) => id + ' · ' + reasons.join('；'),
+              <span>
+                <LockOutlined aria-hidden /> 确认后方案将锁定，无法修改
+              </span>
+              <button className="portal-btn" disabled={review.busy} onClick={close}>
+                返回修改
+              </button>
+              <button
+                disabled={review.disabled || review.busy}
+                aria-busy={review.busy}
+                className="portal-btn primary"
+                onClick={review.confirm}
+              >
+                {review.busy ? (
+                  <PackingLoader label="正在锁定方案…" />
+                ) : (
+                  '确认并锁定 ' + batch.order_ids.length + ' 票'
                 )}
-              />
-              <Reasons
-                title="复核未通过"
-                rows={review.excluded.filter((order) => !canShip(order)).map(label)}
-              />
-              <div className="dispatch-row">
-                已选票中人工调整<b>{review.manual} 票</b>
-              </div>
-              {review.scalar && <div className="notice notice--warn">本次未启用三维强校验。</div>}
-              <small>请核对载荷、重心和顶部预留等三维规则。未配置的项目不能视为已验证。</small>
-              <ReferenceTotals cost={batch.cost} />
-              <details>
-                <summary>预约箱型汇总明细</summary>
-                {batch.boxes.map(({ supplier, box, count }) => (
-                  <strong key={JSON.stringify([supplier, box])}>
-                    {supplier} · {box} × {count}箱
-                  </strong>
-                ))}
-              </details>
+              </button>
+            </>
+          ) : (
+            <>
+              <small>共 {available.length} 个文件</small>
+              {!!available.length && (
+                <DownloadLink
+                  href={reportUrl(id, 'zip')}
+                  onClick={() => setDownloadError('')}
+                  onDownloadError={setDownloadError}
+                  className="portal-btn primary"
+                >
+                  全部下载 ZIP
+                </DownloadLink>
+              )}
             </>
           )}
-        </section>
-      )}
-      {review?.error && <p role="alert">{review.error}</p>}
-      {review && batch ? (
-        <div className="review-actions">
-          <span>确认后方案将锁定，无法修改</span>
-          <button className="portal-btn" disabled={review.busy} onClick={close}>
-            返回修改
-          </button>
-          <button
-            disabled={review.disabled || review.busy}
-            aria-busy={review.busy}
-            className="portal-btn primary"
-            onClick={review.confirm}
-          >
-            {review.busy ? (
-              <PackingLoader label="正在锁定方案…" />
-            ) : (
-              '确认并锁定 ' + batch.order_ids.length + ' 票'
-            )}
-          </button>
         </div>
-      ) : (
-        <>
-          <div className="download-pair">
-            {downloads
-              .filter(([kind]) => files.includes(kind))
-              .map(([kind, title, action, hint]) => (
-                <article key={kind}>
-                  <b>{title}</b>
-                  <p>{hint}</p>
-                  <DownloadLink
-                    href={reportUrl(id, kind)}
-                    onClick={() => setDownloadError('')}
-                    onDownloadError={setDownloadError}
-                    className="portal-btn dark"
-                  >
-                    {action}
-                  </DownloadLink>
-                </article>
-              ))}
-          </div>
-          <div className="review-actions">
-            <DownloadLink
-              href={reportUrl(id, 'zip')}
-              onClick={() => setDownloadError('')}
-              onDownloadError={setDownloadError}
-              className="portal-btn primary"
-            >
-              全部下载 ZIP
-            </DownloadLink>
-          </div>
-        </>
-      )}
-      {downloadError && <p role="alert">{downloadError}</p>}
+      </footer>
     </dialog>
   );
 }

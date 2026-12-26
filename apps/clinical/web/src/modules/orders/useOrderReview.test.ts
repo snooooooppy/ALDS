@@ -1,4 +1,4 @@
-import { describeReview, ticketChanges } from './reviewIssues';
+import { describeReview, reasonCounts, ticketChanges } from './reviewIssues';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { reviewOrders, type OrderIssue } from '@/services/api';
@@ -196,4 +196,27 @@ it('公式结果缺失标出源行和表名，数量只计一个必改问题，�
   expect(draft.issues[0].severity).toBe('invalid');
   expect(draft.cells.get('0:qty')).toContain('出库');
   expect(describeReview([{ ...row, qty: '12' }], [], source).issues).toHaveLength(0);
+});
+
+it('按票合并同类缺尺寸问题，保留每个物料的原单位置，暂缓原因排除一般提醒', () => {
+  const rows = [row, { ...row, drug_sap: '11' }];
+  const review = describeReview(
+    rows,
+    [
+      { row: 1, field: 'drug_sap', message: '缺少产品尺寸 10', master: 'pv' },
+      { row: 2, field: 'drug_sap', message: '缺少产品尺寸 11', master: 'pv' },
+    ],
+    { source_rows: [80, 81], warnings: ['第 81 行备用联系方式待复核'] },
+  );
+  expect(review.affected).toHaveLength(1);
+  expect(review.deferred).toHaveLength(1);
+  const groups = [...review.deferred[0].problems.values()];
+  expect(groups).toHaveLength(2);
+  expect(groups[0].map(({ index }) => index)).toEqual([0, 1]);
+  expect(review.cells.get('1:drug_sap')).toBe('缺少产品尺寸 11');
+  expect(reasonCounts(review.deferred, 'deferred')).toEqual([['缺少尺寸', 1]]);
+  expect(reasonCounts(review.affected)).toEqual([
+    ['缺少尺寸', 1],
+    ['提醒核实', 1],
+  ]);
 });

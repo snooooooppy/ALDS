@@ -165,7 +165,7 @@ export default function PackingViewer({
     >
       <header>
         <div>
-          <strong>3D 装箱仿真核验{order.draft_id && ' · 调整预览'}</strong>{' '}
+          <strong>3D 装箱预览{order.draft_id && ' · 调整预览'}</strong>{' '}
           <b>
             {order.plan_no || order.order_id}
             {center && ' · ' + center}
@@ -223,7 +223,9 @@ export default function PackingViewer({
 
               <b>{p.amount !== null ? '¥ ' + p.amount : '未计价'}</b>
               <span>
-                {p.bins.length ? p.bins.length + ' 箱 · 利用率 ' + utilization(p) : p.message}
+                {p.bins.length
+                  ? p.bins.length + ' 箱 · 整票空间利用率 ' + utilization(p)
+                  : p.message}
               </span>
             </button>
           ))}
@@ -428,7 +430,7 @@ export function Inspection({
               内径尺寸：{bin.inner_size_mm.map((d) => d / 10).join(' × ')} cm · 温区：
               {bin.temperature}
             </div>
-            空间利用率：<strong>{pct(volume)}</strong> · {bin.placements.length} 件
+            本箱空间利用率：<strong>{pct(volume)}</strong> · {step} / {bin.placements.length} 件
           </section>
           <section className="pv-modes" role="group" aria-label="摆放方式">
             <button
@@ -591,6 +593,15 @@ export function Inspection({
             第 {box + 1} 箱 · {bin.box_type}
           </strong>
         )}
+        {bin.layout_warning && (
+          <p role="alert" className="pv-caution">
+            {bin.layout_warning}
+          </p>
+        )}
+        <p className="pv-hint">
+          空间利用率按箱子内体积计算，随演示进度变化。结果表展示按有效容积计算的最高单箱装载率。
+          {options.length > 1 && '切换摆法不改变箱型、箱数和报价。'}
+        </p>
         <details className="pv-engineering">
           <summary>摆放与空间参数</summary>{' '}
           <div className="pv-controls">
@@ -610,13 +621,10 @@ export function Inspection({
             </label>
             {cut}%
           </div>
-          {bin.layout_warning && <p className="pv-caution">{bin.layout_warning}</p>}
           {m.floor_count !== undefined && (
             <>
               <h4>最终摆放 · 静态估算</h4>
-              {options.length > 1 && (
-                <p className="pv-hint">切换摆法只影响预览，箱型、箱数和报价不变。</p>
-              )}
+
               {m.side_contact_ratio !== undefined && (
                 <>
                   <div className="pv-check">

@@ -45,7 +45,7 @@ test('报价按页读取，跨页更改和删除只提交差异', async ({ page 
       },
     }),
   ]);
-  await expect(page.getByText('2 条未保存')).toBeVisible();
+  await expect(page.getByText('已修改 2 条，保存后生效')).toBeVisible();
 });
 
 test('跨页签保存定位至第 2 页的问题报价，同时保留箱型输入', async ({ page }) => {
@@ -109,4 +109,95 @@ test('主数据可见区域跨行粘贴、整批撤销和边界保护', async ({
   await expect(price(50)).toBeVisible();
   await page.getByRole('button', { name: '恢复默认布局' }).click();
   await expect(price(21)).toHaveCount(0);
+});
+
+test('箱型开关、资格、温区引用与跨页撤销保持一致', async ({ page }) => {
+  await page.route('**/api/v1/master', async (route) => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    const box = {
+      supplier_id: 'S1',
+      box_id: 'B1',
+      inner_l_mm: '100',
+      inner_w_mm: '100',
+      inner_h_mm: '0',
+      enabled: '1',
+      temperature: '2-8℃',
+    };
+    delete snapshot.quote_count;
+    snapshot.data = {
+      pv: [],
+      zones: [
+        {
+          zone_id: 'cold',
+          temperature: '2-8℃',
+          low: '2',
+          high: '8',
+          name: '冷藏',
+          enabled: '1',
+          note: '',
+        },
+      ],
+      geo: [box, { ...box, box_id: 'B2', inner_h_mm: '200' }],
+      quotes: [
+        {
+          supplier_id: 'S1',
+          box_id: 'B1',
+          origin_city: '苏州',
+          dest_city: '北京',
+          unit_price: '1',
+          duration_hours: '24',
+          temperature: '2-8℃',
+        },
+      ],
+    };
+    await route.fulfill({ response, json: snapshot });
+  });
+  await page.goto('/master-data#geo');
+  const row = page.locator('tr[data-row-key=geo0]');
+  const toggle = row.getByRole('switch', { name: /S1 B1 2-8℃ 启用状态/ });
+  await expect(row).toContainText('待补尺寸');
+  await expect(page.locator('th.mc-fixed .column-resizer,th.mc-fixed .tf-column')).toHaveCount(0);
+  await page.getByLabel('筛选启用状态', { exact: true }).click();
+  const menu = page.getByLabel('启用状态筛选选项');
+  await menu.getByLabel('已启用').check();
+  await menu.getByText('确定').click();
+  await toggle.press('Space');
+  await expect(toggle).toHaveText('待停用');
+  await expect(row).toContainText('不参与');
+  const pending = page.getByRole('combobox', { name: '筛选测算状态' });
+  await expect(pending).toHaveCount(0);
+  await toggle.press('Space');
+  await expect(row).toContainText('待补尺寸');
+  await expect(pending).toContainText('待补（1）');
+  await expect(page.getByRole('button', { name: /保存全部更改/ })).toBeDisabled();
+  const all = page.getByLabel('全选筛选结果');
+  await row.getByRole('checkbox').check();
+  await expect(all).toHaveJSProperty('indeterminate', true);
+  await page.getByLabel('批量修改字段').selectOption('enabled');
+  await page.getByLabel('批量修改值').selectOption('0');
+  await page.getByRole('button', { name: '批量修改' }).click();
+  const prompt = page.locator('.ant-modal-confirm').last();
+  await expect(prompt).toContainText('「启用状态」改为「停用」');
+  await prompt.getByRole('button', { name: /确\s*定/ }).click();
+  await expect(row).toContainText('不参与');
+  await expect(page.locator('tr[data-row-key=geo1]')).toContainText('可用');
+  await page.getByRole('link', { name: /供应商报价/ }).click();
+  await expect(page.locator('.mc-table.quotes')).toContainText('箱型已停用');
+  await page.getByLabel('价格（元/箱） 第1行').fill('5');
+  await page.getByRole('button', { name: '撤销当前页签' }).click();
+  await prompt.getByRole('button', { name: /确\s*定/ }).click();
+  await expect(page.getByLabel('价格（元/箱） 第1行')).toHaveValue('1');
+  await page.getByRole('link', { name: /运输温区/ }).click();
+  const zone = page.locator('.mc-table.zones').getByRole('switch');
+  await zone.click();
+  await expect(prompt).toContainText('请先解除引用');
+  await prompt.getByRole('button', { name: '知道了' }).click();
+  await expect(zone).toBeChecked();
+  await page.getByRole('link', { name: /箱型规格/ }).click();
+  await expect(toggle).not.toBeChecked();
+  await page.getByRole('button', { name: '撤销全部更改' }).click();
+  await prompt.getByRole('button', { name: /确\s*定/ }).click();
+  await expect(toggle).toBeChecked();
+  await expect(row).toContainText('待补尺寸');
 });

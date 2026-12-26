@@ -8,16 +8,14 @@ import {
   ColumnWidthOutlined,
   ContainerOutlined,
   PayCircleOutlined,
-  DownloadOutlined,
-  HistoryOutlined,
   InboxOutlined,
   RightOutlined,
 } from '@ant-design/icons';
-import { reports, reportUrl, type DatasetStatusResponse, type Shipment } from '@/services/api';
+import { reports, type DatasetStatusResponse, type Shipment } from '@/services/api';
 import { LoadingState, PackingLoader } from '@/shared/components/AsyncState';
-import { DownloadLink } from '@/shared/components/DownloadLink';
+import { ReportMenu } from '@/shared/components/ReportMenu';
+import { money } from '@/modules/simulation-results/selectors';
 
-const currency = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' });
 const timestamp = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
 
 function BatchRow({ batch }: { batch: Shipment }) {
@@ -27,7 +25,7 @@ function BatchRow({ batch }: { batch: Shipment }) {
         <b>
           {batch.origin}仓 → {batch.destination}
         </b>
-        <b>{currency.format(Number(batch.cost.current))}</b>
+        <b>{money(batch.cost.current)}</b>
       </div>
       {!batch.expired && (
         <small>
@@ -47,24 +45,7 @@ function BatchRow({ batch }: { batch: Shipment }) {
           <Link to={'/simulation-results?report=' + encodeURIComponent(batch.simulation_id)}>
             查看结果
           </Link>
-          {batch.files?.includes('remaining') && (
-            <DownloadLink href={reportUrl(batch.simulation_id, 'remaining')}>
-              <DownloadOutlined aria-hidden />
-              下载剩余订单
-            </DownloadLink>
-          )}
-          <DownloadLink href={reportUrl(batch.simulation_id, 'zip')}>
-            <DownloadOutlined aria-hidden />
-            下载报表
-          </DownloadLink>
-          <DownloadLink href={reportUrl(batch.simulation_id, 'simulation')}>
-            <DownloadOutlined aria-hidden />
-            模拟结果
-          </DownloadLink>
-          <DownloadLink href={reportUrl(batch.simulation_id, 'appointment')}>
-            <DownloadOutlined aria-hidden />
-            预约单
-          </DownloadLink>
+          <ReportMenu id={batch.simulation_id} files={batch.files} />
         </div>
       )}
     </div>
@@ -100,9 +81,7 @@ function RecentBatches({ workspace }: { workspace: string }) {
 
   return (
     <section className="dispatch-panel prep-recent">
-      <h2 id="recent-batches">
-        <HistoryOutlined aria-hidden /> 近期已确认
-      </h2>
+      <h2 id="recent-batches">近期已确认</h2>
       {isPending ? (
         <LoadingState label="正在读取已确认…" />
       ) : !data ? (
@@ -185,6 +164,7 @@ export function DispatchSummary({ data }: { data: DatasetStatusResponse }) {
   return (
     <aside className="dispatch-summary">
       {account.id && !data.sample_mode && <ActiveTasks />}
+      {!data.sample_mode && <RecentBatches workspace={data.workspace_id} />}
       {(account.maintain || data.sample_mode) && (
         <section className="dispatch-panel prep-data">
           <div className="dispatch-row">
@@ -203,8 +183,16 @@ export function DispatchSummary({ data }: { data: DatasetStatusResponse }) {
                   <small>
                     {!status?.loaded
                       ? '待导入'
-                      : status.blocked_count
-                        ? `${(status.row_count ?? 0) - status.blocked_count} / ${status.row_count} 条可用`
+                      : status.blocked_count || status.disabled_count
+                        ? [
+                            status.available_count != null
+                              ? status.available_count + ' 条可用'
+                              : status.row_count + ' 条记录',
+                            status.blocked_count ? status.blocked_count + ' 条待补' : '',
+                            status.disabled_count ? status.disabled_count + ' 条停用' : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')
                         : count}
                   </small>
                   <RightOutlined aria-hidden />
@@ -214,7 +202,6 @@ export function DispatchSummary({ data }: { data: DatasetStatusResponse }) {
           </div>
         </section>
       )}
-      {!data.sample_mode && <RecentBatches workspace={data.workspace_id} />}
     </aside>
   );
 }

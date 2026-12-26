@@ -1,5 +1,5 @@
 import { ResizableTable, ResizeHeader } from '@alds/workbench/resizable-table';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useState } from 'react';
 import { ask } from '@/shared/components/decision';
 import {
   previewAdjustment,
@@ -10,6 +10,7 @@ import {
 } from '@/services/api';
 import { useHeaderFilters } from '@alds/workbench/table';
 import {
+  amountDifference,
   boxLabel,
   canRecheck,
   changeMarker,
@@ -19,6 +20,25 @@ import {
 } from './selectors';
 import { Modal } from '@/shared/components/Modal';
 import { PackingLoader } from '@/shared/components/AsyncState';
+import './adjustment.css';
+
+function AdjustmentFields({
+  multiple,
+  contractOnly,
+  children,
+}: {
+  multiple: boolean;
+  contractOnly: boolean;
+  children: ReactNode;
+}) {
+  return multiple ? (
+    <ResizableTable scopeKey={String(contractOnly)} className="adjustment-grid">
+      {children}
+    </ResizableTable>
+  ) : (
+    <table className="adjustment-grid single">{children}</table>
+  );
+}
 
 type Row = {
   unitId: string;
@@ -33,6 +53,8 @@ type AdjustmentDialogProps = {
   simulationId: string;
   order: OrderResult;
   reviewSupplier?: string;
+  baseAmount?: string | null;
+  selection?: { count: number; total?: string };
   onClose: () => void;
   onApplied: (result: AdjustmentResult, saved: boolean) => void;
 };
@@ -41,6 +63,8 @@ export function AdjustmentDialog({
   simulationId,
   order,
   reviewSupplier,
+  baseAmount,
+  selection,
   onClose,
   onApplied,
 }: AdjustmentDialogProps) {
@@ -65,7 +89,7 @@ export function AdjustmentDialog({
   const [rows, setRows] = useState<Row[]>(() => rowsFor(order, supplier));
   const [editing, setEditing] = useState<Row | null>(null);
   const [currentOrder, setCurrentOrder] = useState(order);
-  const [preview, setPreview] = useState(false);
+  const [preview, setPreview] = useState(!!order.draft_id);
   const [activity, setActivity] = useState('');
   const busy = !!activity;
   const [error, setError] = useState('');
@@ -160,7 +184,7 @@ export function AdjustmentDialog({
   };
 
   const canSave = !busy && !!rows.length && !incomplete && (changed || !!currentOrder.draft_id);
-  useEffect(() => {
+  useLayoutEffect(() => {
     function shortcut(e: KeyboardEvent) {
       if ((!e.ctrlKey && !e.metaKey) || e.key.toLowerCase() !== 's' || e.isComposing) return;
       e.preventDefault();
@@ -170,9 +194,23 @@ export function AdjustmentDialog({
     return () => window.removeEventListener('keydown', shortcut, true);
   });
 
+  const multiple = rows.length > 1;
+  const header = (key: 'zone' | 'box' | 'price' | 'count', title: string) =>
+    multiple ? (
+      <ResizeHeader>{table.header(key, title)}</ResizeHeader>
+    ) : (
+      <th scope="col">{title}</th>
+    );
+  const proposal = currentOrder.proposals.find((o) => o.supplier_id === supplier);
+  const prefix = `${order.plan_no}|${order.center_id}|`;
+  const centerSap = order.order_id.startsWith(prefix) ? order.order_id.slice(prefix.length) : '';
+  const amount = currentOrder.current_amount;
+  const delta = amountDifference(amount, baseAmount);
   return (
     <Modal
-      title={`调整订单 ${order.order_id}`}
+      className="adjustment-dialog"
+      busy={busy}
+      title={`调整订单 ${order.plan_no || order.order_id}`}
       onClose={async () => {
         if (
           !busy &&
@@ -182,10 +220,23 @@ export function AdjustmentDialog({
       }}
       footer={
         <div className="adjustment-actions">
-          {busy && <PackingLoader className="adjustment-progress" label={activity} />}
+          {busy ? (
+            <PackingLoader className="adjustment-progress" label={activity} />
+          ) : (
+            <span aria-live="polite">
+              {selection ? (
+                <>
+                  已选 {selection.count} 票 · {preview ? '预览合计' : '当前合计'}{' '}
+                  {selection.total ?? '待汇总'}
+                </>
+              ) : (
+                '本票未勾选，不计入已选合计'
+              )}
+            </span>
+          )}
           <button
             type="button"
-            className="btn sm"
+            className="btn"
             disabled={busy || !rows.length || incomplete || !changed}
             onClick={() => void run(false)}
           >
@@ -193,7 +244,7 @@ export function AdjustmentDialog({
           </button>
           <button
             type="button"
-            className="btn sm primary"
+            className="btn primary"
             disabled={!canSave}
             onClick={() => void run(true)}
           >
@@ -202,6 +253,23 @@ export function AdjustmentDialog({
         </div>
       }
     >
+      <div className="adjustment-context">
+        {order.center_id && (
+          <span>
+            中心编号 <b>{order.center_id}</b>
+          </span>
+        )}
+        {centerSap && (
+          <span>
+            收货中心 SAP 编号 <b>{centerSap}</b>
+          </span>
+        )}
+        {!reviewing && (
+          <span>
+            供应商 <b>{proposal?.supplier_name || supplier}</b>
+          </span>
+        )}
+      </div>
       {reviewing && available.length > 0 && (
         <label>
           人工指定供应商
@@ -225,13 +293,13 @@ export function AdjustmentDialog({
         </label>
       )}
       {rows.length === 0 ? <p className="hint">该订单暂无可调整的温区段。</p> : null}
-      <p className="hint">
-        每个温区至少指定 1 箱，最多与该温区商品件数相同，每箱都须使用。
-        {reviewing &&
-          '请为未装箱的温区选择箱型。Packvium 将复核指定组合，保存后整票切换至该供应商并按合同价结算。'}
-        {mixed && '本票按合同价结算。混合箱型的温区保留原组合，其他温区可同时调整箱型与箱数。'}
-        {!contractOnly && '人工单价仅本票生效，最多两位小数。清空后按合同报价。'}
-      </p>
+      {(mixed || reviewing) && (
+        <p className="hint">
+          {reviewing &&
+            '请为未装箱的温区选择箱型。Packvium 将复核指定组合，保存后整票切换至该供应商并按合同价结算。'}
+          {mixed && '本票按合同价结算。混合箱型的温区保留原组合，其他温区可同时调整箱型与箱数。'}
+        </p>
+      )}
       {table.filtered && (
         <div className="detail-filter-note">
           显示 {table.rows.length} / {rows.length} 个温区，保存时包含已隐藏的修改。
@@ -241,15 +309,13 @@ export function AdjustmentDialog({
         </div>
       )}
       <div className="tblwrap">
-        <ResizableTable scopeKey={String(contractOnly)} className="adjustment-grid">
+        <AdjustmentFields multiple={multiple} contractOnly={contractOnly}>
           <thead>
             <tr>
-              <ResizeHeader>{table.header('zone', '温区')}</ResizeHeader>
-              <ResizeHeader>{table.header('box', '箱型')}</ResizeHeader>
-              <ResizeHeader>{table.header('count', '箱数')}</ResizeHeader>
-              {!contractOnly && (
-                <ResizeHeader>{table.header('price', '人工单价（可选）')}</ResizeHeader>
-              )}
+              {header('zone', '温区')}
+              {header('box', '箱型')}
+              {header('count', '箱数')}
+              {!contractOnly && header('price', '人工单价（元/箱）')}
             </tr>
           </thead>
           <tbody>
@@ -258,9 +324,9 @@ export function AdjustmentDialog({
               if (segment?.box_parts?.length) {
                 return (
                   <tr key={row.unitId}>
-                    <td>{row.zoneLabel}</td>
-                    <td>{boxLabel(segment)}（只读）</td>
-                    <td>{segment.box_count}</td>
+                    <td data-label="温区">{row.zoneLabel}</td>
+                    <td data-label="箱型">{boxLabel(segment)}（只读）</td>
+                    <td data-label="箱数">{segment.box_count}</td>
                   </tr>
                 );
               }
@@ -276,13 +342,13 @@ export function AdjustmentDialog({
                   onFocus={() => setEditing(row)}
                   onBlur={() => setEditing(null)}
                 >
-                  <td {...changeMarker(segment, 'zone_id')}>
+                  <td data-label="温区" {...changeMarker(segment, 'zone_id')}>
                     {row.zoneLabel}
                     {segment?.packing_failure && (
                       <div className="packing-issue">{failureMessage(segment.packing_failure)}</div>
                     )}
                   </td>
-                  <td {...changeMarker(segment, 'box_id')}>
+                  <td data-label="箱型" {...changeMarker(segment, 'box_id')}>
                     {row.boxOptions.length > 0 ? (
                       <select
                         {...boxProps}
@@ -310,7 +376,7 @@ export function AdjustmentDialog({
                       />
                     )}
                   </td>
-                  <td {...changeMarker(segment, 'box_count')}>
+                  <td data-label="箱数" {...changeMarker(segment, 'box_count')}>
                     <input
                       className="input"
                       type="number"
@@ -322,9 +388,10 @@ export function AdjustmentDialog({
                       value={row.boxCount}
                       onChange={(event) => edit(row, { boxCount: Number(event.target.value) })}
                     />
+                    {segment && <small>1 至 {segment.max_box_count} 箱</small>}
                   </td>
                   {!contractOnly && (
-                    <td {...changeMarker(segment, 'unit_price')}>
+                    <td data-label="人工单价（元/箱）" {...changeMarker(segment, 'unit_price')}>
                       <input
                         className="input"
                         inputMode="decimal"
@@ -357,16 +424,42 @@ export function AdjustmentDialog({
               );
             })}
           </tbody>
-        </ResizableTable>
+        </AdjustmentFields>
       </div>
-      {error ? <p className="form-error">{error}</p> : null}
-      {preview ? (
-        <div className="notice">
-          预览金额 <strong>{money(currentOrder.current_amount)}</strong> ·{' '}
-          {currentOrder.status.text}
-          <div className="muted">已更新结果页预览，可关闭弹窗查看 3D，保存后生效。</div>
-        </div>
-      ) : null}
+      {error && (
+        <p role="alert" className="form-error">
+          {error}
+        </p>
+      )}
+      {preview && (
+        <section className="notice price-preview" aria-live="polite">
+          <header>
+            <strong>整票费用预览</strong>
+            <span>未保存</span>
+          </header>
+          <dl>
+            <div>
+              <dt>调整前</dt>
+              <dd>{money(baseAmount)}</dd>
+            </div>
+            <div>
+              <dt>预览金额</dt>
+              <dd>{money(amount)}</dd>
+            </div>
+            <div>
+              <dt>整票变化</dt>
+              <dd data-direction={!Number(delta) ? undefined : Number(delta) > 0 ? 'up' : 'down'}>
+                {Number(delta) > 0 ? '+' : ''}
+                {money(delta)}
+              </dd>
+            </div>
+          </dl>
+          <small>{currentOrder.status.text} · 关闭后可在结果页查看 3D 预览，保存后生效。</small>
+        </section>
+      )}
+      <p className="hint">
+        每箱至少装 1 件。{!contractOnly && '人工单价仅本票生效，最多两位小数，留空使用合同价。'}
+      </p>
     </Modal>
   );
 }

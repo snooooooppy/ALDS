@@ -1,5 +1,8 @@
 import { ask } from '@/shared/components/decision';
-import { ResizableTable, ResizeHeader } from '@alds/workbench/resizable-table';
+import { SelectionCell } from '@/shared/components/SelectionCell';
+import { ResultTable } from '@/modules/simulation-results/ResultTable';
+import { ShipmentFilter, type ShipmentScope } from '@/modules/simulation-results/ShipmentFilter';
+import { ResizeHeader } from '@alds/workbench/resizable-table';
 import { useHeaderFilters, type ColumnReader } from '@alds/workbench/table';
 import { VirtualOrders } from '@/modules/simulation-results/VirtualOrders';
 import { lazy, Suspense } from 'react';
@@ -41,6 +44,7 @@ import {
   displayOrder,
   initialPackingFilters,
   money,
+  amountDifference,
   overload,
   packingMatches,
   peakUtilization,
@@ -138,6 +142,7 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
   const { shipping, select } = range;
   const busy = !!action || range.saving;
   const [warnings, setWarnings] = useState<Record<string, ApiError | undefined>>({});
+  const [scope, setScope] = useState<ShipmentScope>('all');
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [packing, setPacking] = useState(initialPackingFilters);
@@ -203,6 +208,7 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
     setSearch('');
     setPacking(initialPackingFilters);
     table.clearFilters();
+    setScope('all');
     selectFilter('all');
   }
 
@@ -343,15 +349,12 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
     [orders, alertsFirst, alerts],
   );
   const needle = search.trim().toLowerCase();
-  const filterSelection = filter === 'excluded' || filter === 'selected' ? includedSet : null;
   const filtered = useMemo(
     () =>
       ordered.filter((o) => {
         if (filter === 'alerts' && !alerts.has(o.order_id)) return false;
         if (filter === 'draft' && !o.draft_id) return false;
         if (filter === 'modified' && !modified(o)) return false;
-        if (filterSelection && filterSelection.has(o.order_id) !== (filter === 'selected'))
-          return false;
         if (!packingMatches(o, packing)) return false;
         return (
           !needle ||
@@ -370,9 +373,10 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
           )
         );
       }),
-    [ordered, filter, alerts, filterSelection, packing, needle],
+    [ordered, filter, alerts, packing, needle],
   );
 
+  const locked = !!simulation?.committed;
   const statusText = useCallback(
     (order: OrderResult) => {
       const rejection = warnings[order.order_id];
@@ -382,16 +386,15 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
       if (capacityError) return '超载预警';
       if (rejection || needsReview(order)) return '装箱待复核';
       if (order.minimum_cost_confirmed === false && canShip(order)) return '可能降价';
-      return alerts.has(order.order_id) ? order.status.text : '正常可发';
+      return alerts.has(order.order_id) ? order.status.text : locked ? '符合条件' : '正常可发';
     },
-    [warnings, overloads, alerts],
+    [warnings, overloads, alerts, locked],
   );
 
   // Only the rows on screen follow the column controls. Shipping always uses the
   // original, independently checked set of complete tickets.
   const columns = useMemo<Record<string, ColumnReader<OrderResult>>>(
     () => ({
-      ship: (o) => (includedSet.has(o.order_id) ? '已勾选' : '未勾选'),
       supplier: (o) => proposalOf(o)?.supplier_name || o.selected_supplier_id || '待指定',
       applicant: (o) => o.applicant,
       plan: (o) => o.plan_no || o.order_id,
@@ -401,21 +404,31 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
       peak: (o) => peakUtilization(proposalOf(o)?.segments),
       boxes: (o) => boxSummary(proposalOf(o)?.segments).split(' / '),
     }),
-    [includedSet, statusText],
+    [statusText],
   );
   const table = useHeaderFilters(filtered, columns, (reason) => {
     if (reason === 'sort') setAlertsFirst(false);
     resetScroll();
   });
-  // Freeze row identities, never the order payloads. Live prices and controls
-  // still update while edits would otherwise move a row out of view.
-  const matches = useMemo(() => {
-    if (pinned) {
-      const byId = new Map((edit ? orders : table.rows).map((o) => [o.order_id, o]));
-      return pinned.flatMap((id) => byId.get(id) ?? []);
-    }
-    return table.rows;
+  // Freeze row identities, never payloads. Scope remains live while an adjustment
+  // is being previewed, so changing a checkbox still respects the open filter.
+  const candidates = useMemo(() => {
+    if (!pinned) return table.rows;
+    const byId = new Map((edit ? orders : table.rows).map((o) => [o.order_id, o]));
+    return pinned.flatMap((id) => byId.get(id) ?? []);
   }, [pinned, orders, table.rows, edit]);
+  // Scope counts include all other criteria, including column filters.
+  const selectedInFilters = useMemo(
+    () => candidates.reduce((n, o) => n + Number(includedSet.has(o.order_id)), 0),
+    [candidates, includedSet],
+  );
+  const matches = useMemo(
+    () =>
+      scope === 'all'
+        ? candidates
+        : candidates.filter((o) => includedSet.has(o.order_id) === (scope === 'selected')),
+    [candidates, includedSet, scope],
+  );
   // Reveal just the opened group, never newly mounted rows during virtual scrolling.
   useLayoutEffect(() => {
     const id = revealOrder.current;
@@ -428,16 +441,23 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
     });
   }, [expanded, matches, scroll]);
   const selectable = useMemo(() => matches.filter(canShip), [matches]);
-  const selectedMatches = useMemo(
-    () => selectable.reduce((n, o) => n + Number(includedSet.has(o.order_id)), 0),
-    [selectable, includedSet],
+  // An editable selection contains only eligible orders. The archived set
+  // comes from the confirmed shipment and is displayed without checkboxes.
+  const selectedMatches = scope === 'excluded' ? 0 : selectedInFilters;
+  const hiddenSelected = included.length - selectedMatches;
+  const archivedRemaining = useMemo(
+    () =>
+      simulation?.committed && (summary || simulation.shipment_ids)
+        ? orders.filter((o) => !includedSet.has(o.order_id))
+        : undefined,
+    [simulation?.committed, simulation?.shipment_ids, summary, orders, includedSet],
   );
   const pendingCount = useMemo(
     () => Object.keys(simulation?.pending_orders ?? {}).length,
     [simulation?.pending_orders],
   );
   const [dismissedRun, setDismissedRun] = useState<string | null>(null);
-  const pendingHidden = pendingCount > 0 && dismissedRun === simulationId;
+  const pendingHidden = !simulation?.committed && pendingCount > 0 && dismissedRun === simulationId;
   const dismissPending = useCallback(() => setDismissedRun(simulationId), [simulationId]);
   const adjustedRow = useRef<string | null>(null);
   useEffect(() => {
@@ -456,7 +476,6 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
     return '';
   }, [shipping, warnings]);
   const lastAdjustment = useRef(0);
-  const locked = !!simulation?.committed;
   const dialogOpen = !!(
     view ||
     analysis ||
@@ -489,7 +508,9 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
     },
     busy || !!adjusting || (dialogOpen && (!!edit || range.dirty)),
   );
-  useEffect(() => {
+  // Bind during the same commit as the leave guard. A shortcut pressed as a
+  // preview appears must save only that ticket, even before passive effects run.
+  useLayoutEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (
         event.isComposing ||
@@ -545,7 +566,7 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
       if (hasFilters && matches.includes(previous)) adjustedRow.current = previous.order_id;
     } else if (!previous.draft_id) setDraftBase(previous.current_amount);
     if (!pinned && (alertsFirst || table.sorted || (result.order.draft_id && hasFilters))) {
-      const ids = matches.map((o) => o.order_id);
+      const ids = candidates.map((o) => o.order_id);
       setSortView((current) => (current === sortView ? { pinned: ids } : current));
     }
     if (!result.order.draft_id && pinned && hasFilters && !table.sorted && !alertsFirst)
@@ -688,6 +709,7 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
     table.filtered ||
     search ||
     filter !== 'all' ||
+    scope !== 'all' ||
     packing.multipleDrugs ||
     packing.multipleBoxes ||
     packing.above
@@ -789,6 +811,13 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
       setResetTarget(null);
     }
   };
+  const deltaText = [
+    range.delta.added.length && '新增 ' + range.delta.added.length + ' 票',
+    range.delta.removed.length && '移出 ' + range.delta.removed.length + ' 票',
+    range.unverified ? '待核实' : '未保存',
+  ]
+    .filter(Boolean)
+    .join('，');
   const problem = locked
     ? ''
     : uncertain
@@ -800,13 +829,14 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
           : simulation.expired
             ? '该任务已过期'
             : edit
-              ? '请先保存或撤销本票调整'
+              ? '请先保存或撤销 ' + (edit.plan_no || edit.order_id) + ' 的调整'
               : empty
                 ? '请选择发运订单'
                 : shippingProblem;
   return (
     <WorkflowPage
       step="results"
+      title={locked ? '已确认的发运方案' : undefined}
       meta={
         <>
           <span>
@@ -838,6 +868,7 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
       }
       summary={
         <CostStrip
+          locked={locked}
           cost={cost}
           total={current}
           loading={isLoading}
@@ -875,11 +906,14 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
               </span>
             )}
             {range.dirty && (
-              <button className="plain selection-delta" onClick={() => setShowDelta(true)}>
-                发运范围未保存
+              <button
+                className="plain selection-delta"
+                aria-label={'发运范围修改，' + deltaText}
+                onClick={() => setShowDelta(true)}
+              >
+                {deltaText}
                 <small>
-                  {range.saved ? '上次保存' : '默认'} {range.baselineCount} 票 · 新增{' '}
-                  {range.delta.added.length} 票，移除 {range.delta.removed.length} 票
+                  {range.saved ? '上次保存' : '默认'} {range.baselineCount} 票 · 查看修改
                 </small>
               </button>
             )}
@@ -889,16 +923,34 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
               <button
                 className="workflow-button"
                 disabled={busy || range.conflict || range.unverified}
+                aria-label="撤销勾选修改"
                 onClick={range.reset}
               >
-                撤销勾选修改
+                <span className="wide-label">撤销勾选修改</span>
+                <span className="compact-label" aria-hidden>
+                  撤销
+                </span>
               </button>
               <button
                 className="workflow-button"
                 disabled={busy || (readOnly && !range.unverified)}
+                aria-label={
+                  range.saving ? '正在保存' : range.unverified ? '核实发运范围' : '保存发运范围'
+                }
                 onClick={() => void range.save()}
               >
-                {range.saving ? '正在保存' : range.unverified ? '核实发运范围' : '保存发运范围'}
+                {range.saving ? (
+                  '正在保存'
+                ) : range.unverified ? (
+                  '核实发运范围'
+                ) : (
+                  <>
+                    <span className="wide-label">保存发运范围</span>
+                    <span className="compact-label" aria-hidden>
+                      保存范围
+                    </span>
+                  </>
+                )}
               </button>
             </>
           )}
@@ -961,23 +1013,32 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
       <PendingOrders
         pending={simulation.pending_orders}
         count={pendingCount}
-        included={orders.length}
         hidden={pendingHidden}
-        onClose={dismissPending}
+        archivedRemaining={archivedRemaining}
+        onClose={locked ? undefined : dismissPending}
       />
       <section className="dispatch-panel portal-sheet">
         <div className="packing-filters" role="group" aria-label="装箱筛选与排序">
           <div className="sheet-title" data-editing={!!edit}>
             <h2>装箱方案明细</h2>
-            <output>
-              显示 {matches.length} / {orders.length} 票
-              {reviewCount > 0 && (
-                <span title="展开整票比价可查看仍可能降价的箱型">
-                  {' '}
-                  · 全批 {reviewCount} 票可能降价
+            <div className="visible-results">
+              <output>
+                {archivedRemaining && !hasFilters
+                  ? '纳入 ' + orders.length + ' 票 · 已发运 ' + included.length + ' 票'
+                  : '显示 ' + matches.length + ' / ' + orders.length + ' 票'}
+                {!locked && reviewCount > 0 && (
+                  <span title="展开整票比价可查看仍可能降价的箱型">
+                    {' '}
+                    · 全批 {reviewCount} 票可能降价
+                  </span>
+                )}
+              </output>
+              {hasFilters && hiddenSelected > 0 && (
+                <span className="outside-selection" aria-live="polite">
+                  · 筛选外{locked ? '已发运' : '已选'} {hiddenSelected} 票
                 </span>
               )}
-            </output>
+            </div>
             {orders.some(modified) && (
               <span
                 className="manual-legend"
@@ -1036,7 +1097,7 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
                         }
                         if (e.key !== 'Tab') return;
                         const panel = e.currentTarget;
-                        const first = panel.querySelector('select');
+                        const first = panel.querySelector('input[type=radio]:checked');
                         const last = panel.querySelector('.tool-footer .primary');
                         e.stopPropagation();
                         if (e.target === (e.shiftKey ? first : last)) {
@@ -1046,6 +1107,20 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
                       }}
                     >
                       <div className="tool-panel">
+                        {locked && !archivedRemaining ? (
+                          <span>发运结果暂不可用</span>
+                        ) : (
+                          <ShipmentFilter
+                            locked={locked}
+                            count={candidates.length}
+                            selected={selectedInFilters}
+                            value={scope}
+                            onChange={(next) => {
+                              setScope(next);
+                              resetScroll();
+                            }}
+                          />
+                        )}
                         <label>
                           订单状态
                           <span className="more-filters">
@@ -1056,12 +1131,10 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
                               value={filter}
                               onChange={(e) => selectFilter(e.target.value)}
                             >
-                              <option value="all">全部状态 ({orders.length})</option>
-                              <option value="alerts">预警 ({alerts.size})</option>
+                              <option value="all">全部状态</option>
+                              <option value="alerts">预警</option>
                               <option value="modified">人工调整</option>
-                              <option value="draft">待保存</option>
-                              <option value="selected">仅看已勾选</option>
-                              <option value="excluded">仅看未勾选</option>
+                              {!locked && <option value="draft">待保存</option>}
                             </select>
                             <DownOutlined aria-hidden />
                           </span>
@@ -1073,8 +1146,7 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
                               className="packing-chip"
                               title="同一票中含两个或以上不同的 SAP 编码"
                             >
-                              <input
-                                type="checkbox"
+                              <SelectionCell
                                 checked={packing.multipleDrugs}
                                 onChange={(e) => {
                                   setPacking({ ...packing, multipleDrugs: e.target.checked });
@@ -1084,8 +1156,7 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
                               一票多药
                             </label>
                             <label className="packing-chip" title="按当前方案合计各温区的箱数">
-                              <input
-                                type="checkbox"
+                              <SelectionCell
                                 checked={packing.multipleBoxes}
                                 onChange={(e) => {
                                   setPacking({ ...packing, multipleBoxes: e.target.checked });
@@ -1136,7 +1207,7 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
                           className="workflow-button primary"
                           onClick={returnToFilterTrigger}
                         >
-                          完成
+                          查看 {matches.length} 票
                         </button>
                       </div>
                     </div>
@@ -1157,24 +1228,27 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
               <div className="result-views" role="group" aria-label="列表视图">
                 {!locked && (
                   <Dropdown
+                    autoFocus
                     trigger={['click']}
                     menu={{
                       items: [
                         {
                           key: 'all',
-                          label: '全选全部可发运订单',
+                          label: '全选全部可发运订单（' + range.selectable.length + ' 票）',
+                          disabled: included.length === range.selectable.length,
                           onClick: () => select(range.selectable, true),
                         },
                         {
                           key: 'none',
-                          label: '清空全部勾选',
+                          label: '清空全部勾选（' + included.length + ' 票）',
+                          disabled: !included.length,
                           onClick: () => select(range.selectable, false),
                         },
                       ],
                     }}
                   >
                     <button type="button" disabled={readOnly} className="result-command">
-                      发运范围 <DownOutlined aria-hidden />
+                      批量勾选 <DownOutlined aria-hidden />
                     </button>
                   </Dropdown>
                 )}
@@ -1192,7 +1266,7 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
                 {table.sorted && (
                   <button
                     type="button"
-                    className="result-command"
+                    className="result-command original-order"
                     onClick={() => table.clearSort()}
                   >
                     原订单顺序
@@ -1221,10 +1295,62 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
                   {allOpen ? <UpSquareOutlined aria-hidden /> : <DownSquareOutlined aria-hidden />}
                   {allOpen ? '收起全部' : '展开全部'}
                 </button>
+                <Dropdown
+                  autoFocus
+                  trigger={['click']}
+                  menu={{
+                    items: [
+                      {
+                        key: 'expand',
+                        label: allOpen ? '收起全部' : '展开全部',
+                        disabled: !matches.length,
+                        onClick: toggleAll,
+                      },
+                      pinned
+                        ? { key: 'refresh', label: '刷新排序', onClick: () => setSortView({}) }
+                        : null,
+                      table.sorted
+                        ? { key: 'reset', label: '原订单顺序', onClick: () => table.clearSort() }
+                        : null,
+                      filename
+                        ? {
+                            key: 'file',
+                            label: <span className="result-menu-file">{filename}</span>,
+                            disabled: true,
+                          }
+                        : null,
+                      {
+                        key: 'return',
+                        label: backToHistory ? '返回历史记录' : '返回工作台',
+                        disabled: busy,
+                        onClick: () => navigate(paramsReturn),
+                      },
+                    ],
+                  }}
+                >
+                  <button type="button" className="result-command narrow-actions">
+                    更多操作 <DownOutlined aria-hidden />
+                  </button>
+                </Dropdown>
               </div>
             </div>
             {!locked && edit && (
               <div className="ticket-actions">
+                {!matches.some((order) => order.order_id === edit.order_id) && (
+                  <button
+                    className="plain"
+                    type="button"
+                    onClick={() => {
+                      clearFilters();
+                      beforeSearch.current = null;
+                      setSearch(edit.order_id);
+                      revealOrder.current = edit.order_id;
+                      expand((previous) => new Set(previous).add(edit.order_id));
+                    }}
+                  >
+                    定位本票
+                  </button>
+                )}
                 <button
                   type="button"
                   className="workflow-button"
@@ -1249,7 +1375,15 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
         </div>
         <Modal
           open={!!analysis}
-          title={(preview ? '调整预览 · ' : '') + '费用分析 · 已选 ' + included.length + ' 票'}
+          centered
+          className="cost-dialog"
+          title={
+            (preview ? '调整预览 · ' : '') +
+            '费用分析 · ' +
+            (locked ? '已发运 ' : '已选 ') +
+            included.length +
+            ' 票'
+          }
           width={820}
           footer={null}
           destroyOnHidden
@@ -1257,37 +1391,39 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
         >
           {analysis && summary && (
             <Suspense fallback={<LoadingState label="正在加载费用图表…" />}>
-              <CostAnalysis batch={summary} orders={orders} initialScope={analysis} />
+              <CostAnalysis
+                batch={summary}
+                orders={orders}
+                initialScope={analysis}
+                preview={preview}
+                locked={locked}
+                dirty={range.dirty}
+              />
             </Suspense>
           )}
         </Modal>
         <div className="portal-scroll decision-scroll" ref={setScroll}>
-          <ResizableTable
-            initialWidths={[94, '12%', '22%', '12%', '15%', '11%', '9%', '11%']}
-            storageKey={'alds:clinical:results.' + (account.id || 'local')}
-            className="result-table"
-          >
+          <ResultTable locked={locked}>
             <thead>
               <tr>
-                <ResizeHeader>
-                  <div className="ship-header">
-                    {!locked && (
-                      <input
-                        type="checkbox"
-                        aria-label="全选当前筛选结果"
-                        disabled={readOnly || !selectable.length}
-                        checked={selectable.length > 0 && selectedMatches === selectable.length}
-                        ref={(node) => {
-                          if (node)
-                            node.indeterminate =
-                              selectedMatches > 0 && selectedMatches < selectable.length;
-                        }}
-                        onChange={(e) => select(selectable, e.target.checked)}
-                      />
-                    )}
-                    {table.header('ship', locked ? '发运' : null, '发运')}
-                  </div>
-                </ResizeHeader>
+                <th scope="col">
+                  {locked ? (
+                    '发运结果'
+                  ) : (
+                    <SelectionCell
+                      aria-label="全选当前筛选结果"
+                      title={
+                        !selectable.length
+                          ? '当前结果没有可发运订单'
+                          : '仅切换当前结果中的 ' + selectable.length + ' 票可发运订单'
+                      }
+                      disabled={readOnly || !selectable.length}
+                      checked={selectable.length > 0 && selectedMatches === selectable.length}
+                      indeterminate={selectedMatches > 0 && selectedMatches < selectable.length}
+                      onChange={(e) => select(selectable, e.target.checked)}
+                    />
+                  )}
+                </th>
                 <ResizeHeader>{table.header('plan', '方案 / 明细')}</ResizeHeader>
                 <ResizeHeader>
                   <div className="receiver-header">
@@ -1307,9 +1443,9 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
                   {table.header('amount', '整票金额')}
                 </ResizeHeader>
                 <ResizeHeader className="align-center">
-                  {table.header('status', '状态')}
+                  {table.header('status', locked ? '发运资格' : '状态')}
                 </ResizeHeader>
-                <ResizeHeader>操作</ResizeHeader>
+                <th scope="col">操作</th>
               </tr>
             </thead>
             <VirtualOrders scroll={scroll} orders={matches}>
@@ -1342,17 +1478,18 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
                 return (
                   <>
                     <tr className={open ? 'order-row expanded' : 'order-row'}>
-                      <td>
+                      <td data-excluded={!includedSet.has(id) && (!locked || !!archivedRemaining)}>
                         {locked ? (
-                          includedSet.has(id) ? (
+                          !archivedRemaining ? (
+                            '—'
+                          ) : includedSet.has(id) ? (
                             '已发运'
                           ) : (
                             '未发运'
                           )
                         ) : (
-                          <input
+                          <SelectionCell
                             aria-label={'发运 ' + id}
-                            type="checkbox"
                             checked={includedSet.has(id)}
                             disabled={readOnly || !canShip(order)}
                             title={canShip(order) ? undefined : '未取得完整有效的报价，暂不能发运'}
@@ -1449,24 +1586,24 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
                         {pending && draftBase != null && order.current_amount != null && (
                           <small className="preview-change">
                             预览 {Number(order.current_amount) >= Number(draftBase) ? '+' : ''}
-                            {money(
-                              (
-                                (Math.round(Number(order.current_amount) * 100) -
-                                  Math.round(Number(draftBase) * 100)) /
-                                100
-                              ).toFixed(2),
-                            )}
+                            {money(amountDifference(order.current_amount, draftBase))}
                           </small>
                         )}
                         {order.current_amount != null && (
                           <small
                             className={Number(saving) < 0 ? 'price-gap' : undefined}
-                            title="与本轮其他参选供应商的最低有效整票报价比较"
+                            title={
+                              archivedRemaining && !includedSet.has(id)
+                                ? '本票未发运，仅展示测算金额'
+                                : '与本轮其他参选供应商的最低有效整票报价比较'
+                            }
                           >
-                            {saving == null
-                              ? '暂无可比报价'
-                              : (Number(saving) < 0 ? '超 ' : '省 ') +
-                                money(saving.replace(/^-/, ''))}
+                            {archivedRemaining && !includedSet.has(id)
+                              ? '未计入合计'
+                              : saving == null
+                                ? '暂无可比报价'
+                                : (Number(saving) < 0 ? '超 ' : '省 ') +
+                                  money(saving.replace(/^-/, ''))}
                           </small>
                         )}
                       </td>
@@ -1481,7 +1618,7 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
                             >
                               {statusText(order)}
                             </span>
-                            {warnings[id] && (
+                            {!locked && warnings[id] && (
                               <button
                                 className="plain"
                                 onClick={() => setWarnings((w) => ({ ...w, [id]: undefined }))}
@@ -1524,6 +1661,7 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
                             </button>
                           ) : (
                             <Dropdown
+                              autoFocus
                               trigger={['click']}
                               menu={{
                                 items: [
@@ -1595,7 +1733,7 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
                 );
               }}
             </VirtualOrders>
-          </ResizableTable>
+          </ResultTable>
           {!matches.length && (
             <div className="empty">
               {invalidLimit ? '装载率超出范围，请在订单筛选中输入 0 到 100' : '没有匹配的订单'}{' '}
@@ -1670,6 +1808,12 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
         <AdjustmentDialog
           simulationId={simulationId}
           order={adjusting.order}
+          baseAmount={adjusting.order.draft_id ? draftBase : adjusting.order.current_amount}
+          selection={
+            includedSet.has(adjusting.order.order_id)
+              ? { count: included.length, total: isLoading || unavailable ? undefined : current }
+              : undefined
+          }
           reviewSupplier={adjusting.supplier}
           onClose={() => setAdjusting(null)}
           onApplied={(result, saved) => {

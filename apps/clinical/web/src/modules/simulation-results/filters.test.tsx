@@ -13,6 +13,8 @@ import {
 } from '@/services/api';
 import { ToastProvider } from '@/shared/components/ToastProvider';
 import { useWorkbenchStore } from '@/stores/workbenchStore';
+import { ResizeHeader } from '@alds/workbench/resizable-table';
+import { ResultTable } from './ResultTable';
 import { PendingOrders } from './PendingOrders';
 import { request } from '@/services/httpClient';
 import { ApiError } from '@/services/apiError';
@@ -193,7 +195,7 @@ it('待维护订单仅展开时渲染明细，收起后保留设置的排序', a
   const pending = { P2: ['温区缺失'], P1: ['产品缺失'] };
   const { container, unmount } = render(
     <MemoryRouter>
-      <PendingOrders pending={pending} count={2} included={10} />
+      <PendingOrders pending={pending} count={2} />
     </MemoryRouter>,
   );
   try {
@@ -364,7 +366,7 @@ it('逐票比较默认与已保存范围，换票仍需保存，撤销及重开�
   try {
     const toggle = (id: string) => fireEvent.click(screen.getByLabelText('发运 ' + id));
     toggle('A');
-    expect(screen.getByText('发运范围未保存')).toBeVisible();
+    expect(screen.getByText('移出 1 票，未保存')).toBeVisible();
     toggle('A');
     expect(screen.getByText('默认范围')).toBeVisible();
     expect(screen.queryByText('保存发运范围')).toBeNull();
@@ -378,7 +380,7 @@ it('逐票比较默认与已保存范围，换票仍需保存，撤销及重开�
     });
     toggle('A');
     toggle('B');
-    expect(screen.getByText(/新增 1 票，移除 1 票/)).toBeVisible();
+    expect(screen.getByText(/新增 1 票，移出 1 票，未保存/)).toBeVisible();
     fireEvent.click(screen.getByText('撤销勾选修改'));
     expect(screen.getByLabelText('发运 A')).not.toBeChecked();
     expect(screen.getByLabelText('发运 B')).toBeChecked();
@@ -489,6 +491,8 @@ it('展示未找到布局的温区，人工复核只提交有效报价的箱型�
     expect(screen.getAllByText(/冷藏.*未找到完整布局.*已达到计算时限/)).toHaveLength(2);
     expect(screen.queryAllByText('暂无可用箱型')).toHaveLength(0);
     expect(screen.getAllByText('待复核装箱方案')).toHaveLength(2);
+    expect(document.querySelectorAll('.offer-strip .unavailable-offer')).toHaveLength(2);
+    expect(document.querySelector('.offer-strip > button')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '人工指定' }));
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.queryByRole('option', { name: 'S2' })).toBeNull();
@@ -500,7 +504,7 @@ it('展示未找到布局的温区，人工复核只提交有效报价的箱型�
     fireEvent.change(dialog.getByLabelText('箱型 冷藏'), { target: { value: 'S' } });
     fireEvent.change(dialog.getByLabelText('箱数 冷藏'), { target: { value: '11' } });
     fireEvent.click(preview);
-    expect(dialog.getByText(/1 至 10/)).toBeVisible();
+    expect(dialog.getByRole('alert')).toHaveTextContent('冷藏 箱数须为 1 至 10 的整数');
     fireEvent.change(dialog.getByLabelText('箱数 冷藏'), { target: { value: '10' } });
     fireEvent.click(preview);
     expect(previewAdjustment).toHaveBeenCalledWith(
@@ -539,5 +543,121 @@ it('整票最低价与可降价提示分别展示，提示不阻断发运', () =
   } finally {
     close();
     useWorkbenchStore.getState().reset();
+  }
+});
+
+it('表头三态只切换筛选内可发票，勾选条件独立于状态且筛选外选择保持不变', async () => {
+  const unavailable = {
+    ...order('C', 3, true),
+    selected_supplier_id: null,
+    status: { complete: false, kind: 'warn', text: '待复核' },
+  };
+  const close = showRun('filter-scope', [order('A', 1, true), order('B', 2, false), unavailable]);
+  try {
+    document.querySelector<HTMLElement>('.decision-scroll')!.scrollTo = vi.fn();
+    vi.stubGlobal(
+      'ResizeObserver',
+      vi.fn(() => ({ observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() })),
+    );
+    const head = screen.getByLabelText('全选当前筛选结果');
+    expect(head).toBeChecked();
+    expect(head.closest('th')!.querySelector('button,[role=separator]')).toBeNull();
+    expect(screen.getByLabelText('发运 C')).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('发运 A'));
+    expect(head).toBePartiallyChecked();
+    expect(document.querySelector('.order-detail')).toBeNull();
+    fireEvent.click(screen.getByText('订单筛选'));
+    fireEvent.click(await screen.findByRole('radio', { name: '未勾选 2' }));
+    expect(screen.getByText('· 筛选外已选 1 票')).toBeVisible();
+    expect(head).not.toBeChecked();
+    expect(head).not.toBePartiallyChecked();
+    fireEvent.change(screen.getByLabelText('筛选测算结果'), { target: { value: 'alerts' } });
+    expect(screen.getByRole('radio', { name: '已勾选 0' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: '全部 2' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: '未勾选 2' })).toBeChecked();
+    fireEvent.click(head);
+    expect(screen.getByLabelText('发运 C')).toBeDisabled();
+    expect(screen.queryByLabelText('发运 A')).toBeNull();
+    expect(head).toBeDisabled();
+    expect(screen.getByText('· 筛选外已选 2 票')).toBeVisible();
+    expect(screen.getByRole('radio', { name: '未勾选 1' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: '已勾选 1' })).not.toBeChecked();
+    fireEvent.click(screen.getByText('清空筛选'));
+    expect(screen.getByLabelText('发运 A')).toBeChecked();
+    expect(screen.getByLabelText('发运 B')).toBeChecked();
+    expect(screen.getByLabelText('发运 C')).not.toBeChecked();
+    expect(head).toBeChecked();
+    expect(screen.queryByText(/筛选外已选/)).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+    close();
+    useWorkbenchStore.getState().reset();
+  }
+});
+
+it('已确认方案使用归档范围，发运结果与资格分开，未发运和暂缓原因分别可查', async () => {
+  const close = showRun('archive', [order('A', 1, false), order('B', 2, false)], ['S1'], {
+    committed: true,
+    shipment_ids: ['A'],
+    positions: [1],
+    pending_orders: { C: ['线路无报价'] },
+  });
+  try {
+    expect(screen.getByRole('heading', { name: '已确认的发运方案' })).toBeVisible();
+    expect(screen.getByText('已发运').closest('tr')).toHaveTextContent('A');
+    const unshipped = screen.getByText('未发运').closest('tr')!;
+    expect(unshipped).toHaveTextContent('B');
+    expect(unshipped).toHaveTextContent('符合条件');
+    expect(unshipped).toHaveTextContent('未计入合计');
+    expect(screen.queryByLabelText('全选当前筛选结果')).toBeNull();
+    expect(screen.queryByRole('button', { name: '批量勾选' })).toBeNull();
+    expect(screen.getByText('2 票未发运')).toBeVisible();
+    fireEvent.click(screen.getByText('查看未发运原因'));
+    expect(await screen.findByText('主动未选')).toBeVisible();
+    expect(screen.getByText('线路无报价')).toBeVisible();
+    fireEvent.click(screen.getByLabelText('展开明细 A'));
+    expect(screen.getByText('当前').closest('button')).toBeNull();
+    expect(document.querySelector('.offer-strip button')).toBeNull();
+    expect(screen.queryByLabelText('箱数')).toBeNull();
+  } finally {
+    close();
+    useWorkbenchStore.getState().reset();
+  }
+});
+
+it('沿用旧的列宽偏好，忽略旧发运列且后续只写入其余列', () => {
+  const key = 'alds:clinical:results.local:columns:v1:[null,8]';
+  const previous = [265, 120, 300, 124, 160, 130, 120, 140];
+  localStorage.setItem(key, JSON.stringify(previous));
+  const { container, unmount } = render(
+    <ResultTable locked={false}>
+      <thead>
+        <tr>
+          <th>发运</th>
+          {previous.slice(1).map((_, i) => (
+            <ResizeHeader key={i}>列 {i}</ResizeHeader>
+          ))}
+        </tr>
+      </thead>
+    </ResultTable>,
+  );
+  try {
+    const columns = container.querySelectorAll('col');
+    expect(columns[0].style.width).not.toBe('265px');
+    expect(columns[1].style.width).toBe('120px');
+    expect(columns[2].style.width).toBe('300px');
+    container.querySelectorAll('th').forEach((cell, i) => {
+      vi.spyOn(cell, 'getBoundingClientRect').mockReturnValue({ width: previous[i] } as DOMRect);
+    });
+    const firstResizable = screen.getAllByRole('separator')[0];
+    fireEvent.keyDown(firstResizable, { key: 'ArrowRight' });
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual([136, 300, 124, 160, 130, 120, 140]);
+    expect(columns[1].style.width).toBe('136px');
+    fireEvent.keyDown(firstResizable, { key: 'Home' });
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(columns[1].style.width).toBe('12%');
+  } finally {
+    localStorage.removeItem(key);
+    unmount();
   }
 });

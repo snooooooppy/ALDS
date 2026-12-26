@@ -1432,12 +1432,22 @@ export interface components {
         /** DatasetStatus */
         DatasetStatus: {
             /**
+             * Available Count
+             * @default 0
+             */
+            available_count: number;
+            /**
              * Blocked Count
              * @default 0
              */
             blocked_count: number;
             /** Columns */
             columns: string[];
+            /**
+             * Disabled Count
+             * @default 0
+             */
+            disabled_count: number;
             kind: components["schemas"]["DatasetKind"];
             /** Label */
             label: string;

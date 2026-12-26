@@ -19,14 +19,35 @@ export function useMasterCells(tab: Tab, rows: Row[], apply?: Apply, scope?: str
     const headers = [...box.querySelectorAll<HTMLElement>('thead th')];
     function pin() {
       if (!box) return;
+      const width = box.clientWidth;
+      let right = 0;
+      for (const header of headers.slice().reverse()) {
+        const enabled = header.classList.contains('enabled');
+        const status = header.classList.contains('mc-status');
+        if ((!enabled && !status) || tab !== 'geo') continue;
+        const size = header.getBoundingClientRect().width;
+        const pin = enabled ? right + size <= width * 0.34 : width >= 1024 && size <= width * 0.17;
+        box.style.setProperty(
+          enabled ? '--mc-enabled-right' : '--mc-status-right',
+          pin ? right + 'px' : 'auto',
+        );
+        if (pin) right += size;
+      }
       let left = 0;
       const count = tab === 'quotes' ? 5 : 4;
-      for (const [index, header] of headers.entries()) {
-        const width = header.getBoundingClientRect().width;
-        const pinned = index < count && left + width < box.clientWidth * 0.58;
+      const limit = Math.min(width * 0.58, width - right - 150);
+      const identityWidth = headers
+        .slice(0, 4)
+        .reduce((sum, th) => sum + th.getBoundingClientRect().width, 0);
+      for (const [index, header] of headers.slice(0, count).entries()) {
+        const size = header.getBoundingClientRect().width;
+        const skipSupplier =
+          tab === 'geo' && identityWidth > limit && header.classList.contains('supplier_id');
+        const pinned = !skipSupplier && left + size <= limit;
         box.style.setProperty('--mc-pin-' + index, pinned ? left + 'px' : 'auto');
-        left += width;
+        if (pinned) left += size;
       }
+      box.style.scrollPaddingInline = left + 'px ' + right + 'px';
     }
     pin();
     const observer = new ResizeObserver(pin);
@@ -62,14 +83,11 @@ export function useMasterCells(tab: Tab, rows: Row[], apply?: Apply, scope?: str
       }
       return;
     }
-    if (!['Enter', 'Tab'].includes(event.key)) return;
+    // Native Tab order includes toggles, row actions and the selection column.
+    if (event.key !== 'Enter') return;
     const { row, col, cells } = locate(target);
     if (row < 0) return;
-    const delta = event.shiftKey ? -1 : 1;
-    const next =
-      event.key === 'Enter'
-        ? cells[row + delta]?.[col]
-        : cells.flat()[row * cells[row].length + col + delta];
+    const next = cells[row + (event.shiftKey ? -1 : 1)]?.[col];
     if (next) {
       event.preventDefault();
       next.focus();

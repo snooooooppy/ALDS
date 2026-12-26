@@ -1,0 +1,312 @@
+.verification .sheet-title h2 {
+  font-size: 16px;
+}
+.verification .sheet-title small,
+.verification .review-lock {
+  font-size: 13px;
+  color: #506680;
+}
+.verification .order-finder .workflow-search {
+  max-width: 100%;
+}
+.verification .order-finder .compact-search {
+  width: min(250px, 100%);
+}
+.verification .review-summary {
+  gap: 4px 12px;
+  font-size: 14px;
+}
+.verification .review-summary > .plain,
+.order-problems .issue-drawer .plain,
+.problem-footer a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #006ba6;
+  font-weight: 500;
+  text-decoration: none;
+  min-height: 36px;
+  font-size: 14px;
+}
+.verification .review-summary > .plain:hover,
+.order-problems .issue-drawer .plain:hover,
+.problem-footer a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.verification .ticket-breakdown {
+  font-size: 13px;
+  color: #506680;
+}
+.verification .ticket-breakdown:has(+ button) {
+  border-right: 1px solid #dce6f1;
+  padding-right: 12px;
+}
+.verification .ticket-breakdown .plain {
+  font-size: 14px;
+  padding: 4px 8px;
+  min-height: 32px;
+  border-radius: 6px;
+}
+.verification .ticket-breakdown .review-deferred {
+  background: #fff5df;
+}
+.verification .ticket-breakdown .review-invalid {
+  background: #fff0ee;
+}
+.verification .ticket-breakdown .plain[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.verification .review-line small {
+  font-size: 13px;
+  font-weight: 600;
+}
+.verification .review-grid .ant-table-thead > tr > th.ant-table-cell {
+  color: #506680;
+  border-color: #dce6f1;
+  background: #f5f9fd;
+}
+.verification .review-grid .review-line {
+  width: 100%;
+}
+.verification .review-grid .order-line-column {
+  text-align: center;
+}
+.verification .review-grid .review-input {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.verification .review-grid .review-input:focus {
+  outline-color: #006ba6;
+}
+.verification .review-grid .review-input[aria-invalid='true'] {
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .verification
+    .review-grid
+    th:not(:hover, :focus-within, [aria-sort], .ant-table-column-sort)
+    :is(.ant-table-column-sorter, .ant-table-filter-trigger:not(.active)) {
+    opacity: 0;
+    transition: opacity 160ms;
+  }
+}
+.verification .review-summary button:focus-visible,
+.order-problems :is(a, button, summary, select):focus-visible {
+  outline: 2px solid #006ba6;
+  outline-offset: 2px;
+}
+
+.order-problems .ant-drawer-header {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.order-problems .ant-drawer-header-title {
+  flex-direction: row-reverse;
+}
+.order-problems .ant-drawer-close {
+  margin-inline: 8px 0;
+}
+.order-problems .ant-drawer-title,
+.partial-calculation .ant-modal-confirm-title {
+  font-size: 20px;
+  font-weight: 600;
+  color: #112d4e;
+}
+.order-problems .ant-drawer-body {
+  padding-top: 0;
+}
+.order-problems .issue-drawer p {
+  font-size: 13px;
+  color: #506680;
+}
+.problem-tools,
+.problem-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.problem-tools {
+  justify-content: space-between;
+  padding: 8px 0 16px;
+}
+.order-problems .problem-tools .order-action {
+  border: 1px solid #bfcedf;
+  padding-inline: 12px;
+  border-radius: 6px;
+  color: #112d4e;
+}
+.problem-tools .compact-select {
+  border: 1px solid #bfcedf;
+  background-color: white;
+  color: #112d4e;
+  border-radius: 6px;
+  min-width: 160px;
+  height: 36px;
+  font-size: 14px;
+}
+.order-problems .issue-drawer details {
+  border-color: #dce6f1;
+  padding: 16px 0;
+}
+.order-problems .issue-drawer summary {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  color: #112d4e;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.order-problems .issue-drawer summary::-webkit-details-marker {
+  display: none;
+}
+.order-problems .issue-drawer summary::before {
+  content: '';
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border: solid #506680;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(-45deg);
+}
+.order-problems .issue-drawer details[open] summary::before {
+  transform: translateY(-4px) rotate(45deg);
+}
+.order-problems .issue-drawer summary strong {
+  font-size: 16px;
+  margin-right: auto;
+}
+.order-problems .issue-drawer summary span {
+  flex-shrink: 0;
+}
+.order-problems .issue-drawer summary span:last-child {
+  font-weight: 400;
+  color: #506680;
+}
+.order-problems .issue-drawer section {
+  display: block;
+  background: none;
+  padding: 0;
+  margin: 8px 0 0 18px;
+  border: none;
+}
+.order-problems .issue-drawer section b {
+  font-weight: 500;
+}
+.order-problems .issue-drawer .problem-line {
+  align-items: center;
+  color: #506680;
+  gap: 4px 10px;
+}
+.problem-line > span {
+  flex: 1 1 110px;
+}
+.order-problems .issue-drawer .problem-line .plain {
+  font-size: 13px;
+}
+.problem-footer {
+  padding: 4px 0;
+}
+.problem-footer .ant-btn {
+  margin-left: auto;
+  min-height: 36px;
+}
+
+.partial-calculation .ant-modal-confirm-body .ant-modal-confirm-paragraph {
+  max-width: 100%;
+  width: 100%;
+}
+.partial-calculation .review-decision {
+  font-size: 14px;
+  color: #506680;
+  font-variant-numeric: tabular-nums;
+}
+.partial-calculation .review-decision section {
+  padding: 16px;
+  margin: 16px 0;
+  background: #f5f9fd;
+  border-radius: 6px;
+}
+.partial-calculation .review-decision strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #985012;
+}
+.partial-calculation .review-decision ul {
+  margin: 6px 0 0;
+  padding: 0;
+}
+.partial-calculation .review-decision li {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 0;
+  color: #112d4e;
+}
+.partial-calculation .review-decision li + li {
+  border-top: 1px solid #dce6f1;
+}
+.partial-calculation .review-decision li:last-child {
+  padding-bottom: 0;
+}
+.partial-calculation .review-decision small {
+  display: block;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.partial-calculation .partial-lock {
+  color: #112d4e;
+  font-weight: 600;
+}
+.partial-calculation .ant-modal-confirm-btns {
+  padding-top: 16px;
+  border-top: 1px solid #dce6f1;
+}
+.partial-calculation .ant-btn {
+  min-height: 36px;
+  border-radius: 6px;
+}
+.partial-calculation .ant-btn-primary {
+  background: #006ba6;
+}
+@media (max-width: 650px) {
+  .verification .ticket-breakdown:has(+ button) {
+    border-right: 0;
+    width: 100%;
+    padding-right: 0;
+  }
+  .order-problems .ant-drawer-body {
+    padding-inline: 16px;
+  }
+  .order-problems .issue-drawer section {
+    margin-left: 0;
+  }
+  .order-problems .issue-drawer summary {
+    flex-wrap: wrap;
+  }
+  .order-problems .issue-drawer summary strong {
+    flex: 1 1 80%;
+  }
+  .order-problems .issue-drawer .problem-line {
+    border-bottom: 1px dashed #dce6f1;
+    padding-block: 4px;
+  }
+}
+@media (pointer: coarse) {
+  .verification .workflow-button,
+  .verification .workflow-search .compact-search,
+  .verification .review-summary .plain,
+  .order-problems .issue-drawer :is(.plain, summary, select),
+  .problem-footer :is(.ant-btn, a),
+  .partial-calculation .ant-btn {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .verification .review-grid th :is(.ant-table-column-sorter, .ant-table-filter-trigger) {
+    transition: none;
+  }
+}

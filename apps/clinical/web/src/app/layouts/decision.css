@@ -33,19 +33,6 @@
   justify-content: flex-end;
   margin-top: 16px;
 }
-.excluded-list {
-  max-height: 106px;
-  overflow: auto;
-  color: #243548;
-}
-.export-dialog summary {
-  cursor: pointer;
-  color: #075985;
-}
-.export-dialog {
-  max-height: 90dvh;
-  overflow: auto;
-}
 .field-presets button:disabled {
   opacity: 0.5;
 }
@@ -129,16 +116,13 @@
 .decision :is(.result-table, .pending-orders) th {
   height: 40px;
   padding: 6px 8px;
-  background: #f5f8fc;
-  color: #52657e;
+  background: var(--table-head);
+  color: var(--ink2);
   white-space: nowrap;
-  font:
-    600 13px/1.55 'Microsoft YaHei',
-    'PingFang SC',
-    sans-serif;
+  font: 600 13px/1.55 var(--clinical-font);
   border-bottom: 1px solid #f0f0f0;
   --table-icon: #5f748b;
-  --table-icon-active: #2f5597;
+  --table-icon-active: var(--brand);
 }
 .review-grid .ant-table-filter-trigger {
   margin-inline-end: 0;

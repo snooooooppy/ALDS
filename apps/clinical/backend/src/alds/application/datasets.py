@@ -34,6 +34,8 @@ class DatasetStatusResult:
     loaded: bool
     row_count: int
     blocked_count: int
+    disabled_count: int
+    available_count: int
     updated_at: str | None
     source: str | None
 
@@ -100,6 +102,12 @@ class DatasetService:
         results: list[DatasetStatusResult] = []
         for spec in specs:
             snapshot = latest.get(spec.kind.value)
+            row_count = snapshot.row_count if snapshot else 0
+            disabled = (
+                sum(r.get("enabled") == "0" for r in data["geo"])
+                if spec.kind is DatasetKind.GEO
+                else 0
+            )
             results.append(
                 DatasetStatusResult(
                     kind=spec.kind,
@@ -108,7 +116,9 @@ class DatasetService:
                     version=snapshot.version if snapshot else 0,
                     required=spec.required,
                     loaded=bool(snapshot and snapshot.row_count),
-                    row_count=snapshot.row_count if snapshot else 0,
+                    row_count=row_count,
+                    disabled_count=disabled,
+                    available_count=row_count - disabled - blocked[spec.kind.value],
                     blocked_count=blocked[spec.kind.value],
                     updated_at=snapshot.created_at if snapshot else None,
                     source=snapshot.source_file if snapshot else None,

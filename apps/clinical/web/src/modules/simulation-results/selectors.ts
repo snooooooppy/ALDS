@@ -42,6 +42,12 @@ const currency = new Intl.NumberFormat('zh-CN', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 3,
 });
+// API amounts can carry a third decimal place. Subtract at the same precision as the displayed totals.
+export function amountDifference(value?: string | null, base?: string | null) {
+  if (value == null || base == null) return null;
+  return String((Math.round(Number(value) * 1000) - Math.round(Number(base) * 1000)) / 1000);
+}
+
 export function money(value?: string | null) {
   if (value == null) return '—';
   return (Number(value) < 0 ? '-¥' : '¥') + currency.format(Math.abs(Number(value)));

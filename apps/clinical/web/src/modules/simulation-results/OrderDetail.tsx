@@ -123,16 +123,19 @@ export function OrderDetail({
             <b title="竞价池内各家方案的整票费用。箱型和箱数可能不同。">整票比价</b>
             {offers.map(({ p, selected, price }) => {
               const priced = Number.isFinite(price);
-              return (
-                <button
-                  key={p.supplier_id}
-                  aria-pressed={selected}
-                  title={p.reasons?.join('；')}
-                  disabled={readOnly || !priced}
-                  onClick={() => switchTo(p.supplier_id)}
-                >
+              // Packing failures are detailed by zone below. Present unavailable
+              // offers as information, so the only action is the explicit recheck.
+              const packingFailed = p.segments.some((segment) => segment.packing_failure);
+              const reason = packingFailed
+                ? '装箱未通过'
+                : p.reasons?.join('；') ||
+                  (p.total_amount == null ? '缺少整票报价' : '不满足发运条件');
+              const content = (
+                <>
+                  {selected && <span className="current-carrier">当前</span>}
                   {p.supplier_name || p.supplier_id}
                   <strong>{priced ? money(p.total_amount) : '不可用'}</strong>
+                  {!priced && <span className="unavailable-offer">{reason}</span>}
                   {priced && p.segments.some((s) => s.manual_price) && <span>含人工价</span>}
                   {priced &&
                     (price === lowest ? (
@@ -142,8 +145,26 @@ export function OrderDetail({
                           : '已报价方案中最低'}
                       </span>
                     ) : (
-                      <span>+{money(String(price - lowest))}</span>
+                      <span title="与最低可用整票报价相比">+{money(String(price - lowest))}</span>
                     ))}
+                </>
+              );
+              if (!priced || locked)
+                return (
+                  <span key={p.supplier_id} className="carrier-offer" data-current={selected}>
+                    {content}
+                  </span>
+                );
+              return (
+                <button
+                  key={p.supplier_id}
+                  className="carrier-offer"
+                  aria-pressed={selected}
+                  title={p.reasons?.join('；')}
+                  disabled={readOnly}
+                  onClick={() => switchTo(p.supplier_id)}
+                >
+                  {content}
                 </button>
               );
             })}
@@ -170,6 +191,7 @@ export function OrderDetail({
                     type="button"
                     className="plain"
                     disabled={readOnly}
+                    aria-label={'指定箱型复核 ' + (p.supplier_name || p.supplier_id)}
                     onClick={() => recheck(p.supplier_id)}
                   >
                     指定箱型复核
@@ -198,7 +220,7 @@ export function OrderDetail({
                   <ResizeHeader>{table.header('sap', 'SAP 编码')}</ResizeHeader>
                   <ResizeHeader>
                     <div className="drug-header">
-                      {table.header('drug', '药品名称')}与{table.header('zone', '温区')}
+                      {table.header('drug', '药品名称')} / {table.header('zone', '温区')}
                     </div>
                   </ResizeHeader>
                   <ResizeHeader className="align-end">{table.header('qty', '数量')}</ResizeHeader>

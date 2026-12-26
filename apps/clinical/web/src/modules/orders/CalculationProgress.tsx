@@ -1,10 +1,9 @@
+import { ClockCircleOutlined, CheckOutlined } from '@ant-design/icons';
 import { PackingLog } from './PackingLog';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Modal } from 'antd';
 import { PackingBlueprint } from './PackingBlueprint';
 import './calculation-progress.css';
-
-const steps = ['校验订单', '提交任务', '装箱与比价', '打开结果'];
 
 export function CalculationProgress({
   phase,
@@ -33,16 +32,17 @@ export function CalculationProgress({
   supplierCount: number;
   rowCount: number;
 }) {
-  const [seconds, setSeconds] = useState(0);
+  const [started] = useState(Date.now);
+  const [now, tick] = useState(Date.now);
   useEffect(() => {
-    const start = created ? created * 1000 : Date.now();
-    const timer = window.setInterval(
-      () => setSeconds(Math.max(0, Math.floor((Date.now() - start) / 1000))),
-      1000,
-    );
+    const timer = window.setInterval(() => tick(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [created]);
-  const packing = stage === 2 && !/重新连接|取消|状态待核实|执行中断/.test(phase);
+  }, []);
+  const seconds = Math.max(0, Math.floor((now - (created ? created * 1000 : started)) / 1000));
+  const paused = /重新连接|取消|状态待核实|执行中断/.test(phase);
+  const packing = stage === 2 && !!phase && !paused;
+  const queued = stage === 1 && phase.includes('排队中');
+  const steps = ['校验订单', queued ? '等待测算' : '提交任务', '装箱与比价', '打开结果'];
   const title = phase.includes('汇总')
     ? '正在汇总结果'
     : /逐票比较|票比价|已完成比价/.test(phase)
@@ -52,7 +52,7 @@ export function CalculationProgress({
     <Modal
       open
       centered
-      width={886}
+      width={790}
       title={<span className="calculation-label">正在执行测算</span>}
       footer={null}
       closable={false}
@@ -61,16 +61,48 @@ export function CalculationProgress({
       className="calculation-progress"
     >
       <div className="calculation-heading">
-        <span>{number || 'ALDS · SPATIAL SOLVER'}</span>
-        <b title={filename}>{filename}</b>
-        <time>已用 {seconds} 秒</time>
+        <h2 aria-live="polite">{packing ? title : phase || steps[stage]}</h2>
+        <time>
+          <ClockCircleOutlined aria-hidden /> 已用 {seconds} 秒
+        </time>
       </div>
-      {controls && <div className="calculation-controls">{controls}</div>}
+      {(number || filename) && (
+        <p className="calculation-file">{[number, filename].filter(Boolean).join(' · ')}</p>
+      )}
+      {!paused && (
+        <div
+          className="calculation-track"
+          role="progressbar"
+          aria-label="测算阶段"
+          aria-valuemin={1}
+          aria-valuemax={steps.length}
+          aria-valuenow={stage + 1}
+          aria-valuetext={phase || steps[stage]}
+        >
+          {steps.map((name, index) => (
+            <span key={name} className={index < stage ? 'done' : index === stage ? 'current' : ''}>
+              <b>{index < stage ? <CheckOutlined aria-hidden /> : index + 1}</b>
+              {name}
+            </span>
+          ))}
+        </div>
+      )}
       <div className="calculation-live">
-        <PackingBlueprint active={packing} />
         <div className="calculation-details">
-          <h2>{packing ? title : /取消|重新连接|排队中/.test(phase) ? phase : steps[stage]}</h2>
-          <p>逐票演算三维堆叠方案，校验温区与箱型约束，比较各承运商的整票运费。</p>
+          {included != null && (
+            <p className="calculation-range">
+              <b>本次纳入 {included} 票</b>，暂缓 {deferred ?? ticketCount - included} 票
+            </p>
+          )}
+          <div role="status" className="calculation-status">
+            {queued ? (
+              '轮到本任务后，系统将逐票计算装箱方案并比较整票运费。'
+            ) : packing && phase !== title ? (
+              phase
+            ) : (
+              <span className="calculation-label">{phase}</span>
+            )}
+          </div>
           <dl className="calculation-stats">
             <div>
               <dt>原单</dt>
@@ -85,32 +117,16 @@ export function CalculationProgress({
               <dd>{supplierCount} 家</dd>
             </div>
           </dl>
-          {included != null && (
-            <p className="calculation-range">
-              本次纳入 {included} 票，暂缓 {deferred ?? ticketCount - included} 票
-            </p>
-          )}
-          <div className="calculation-log" role="status">
-            <span key={phase}>{phase}</span>
-          </div>
-          {plans.length > 0 && <PackingLog active={packing} plans={plans} />}
         </div>
+        <PackingBlueprint active={packing} />
       </div>
-      <div
-        className="calculation-track"
-        role="progressbar"
-        aria-label="测算阶段"
-        aria-valuemin={1}
-        aria-valuemax={steps.length}
-        aria-valuenow={stage + 1}
-        aria-valuetext={phase}
-      >
-        {steps.map((name, index) => (
-          <span key={name} className={index < stage ? 'done' : index === stage ? 'current' : ''}>
-            <span>{name}</span>
-          </span>
-        ))}
-      </div>
+      {packing && !controls && plans.length > 0 && (
+        <div className="calculation-example">
+          <span>算法示意</span>
+          <PackingLog active plans={plans} />
+        </div>
+      )}
+      {controls && <div className="calculation-controls">{controls}</div>}
     </Modal>
   );
 }

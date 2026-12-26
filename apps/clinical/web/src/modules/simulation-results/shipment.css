@@ -1,0 +1,383 @@
+dialog.export-dialog {
+  width: min(710px, calc(100vw - 24px));
+  max-height: min(92dvh, 900px);
+  padding: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font: 14px/1.55 var(--clinical-font);
+  font-variant-numeric: tabular-nums;
+  background: #fff;
+  border: 0;
+  border-radius: 12px;
+  box-shadow: 0 12px 50px #15345a30;
+}
+dialog.export-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.export-dialog::backdrop {
+  background: rgb(16 38 63 / 40%);
+  backdrop-filter: blur(2px);
+}
+.export-dialog > header,
+.export-dialog > footer {
+  padding: 18px 26px;
+  flex: none;
+}
+.export-dialog > header {
+  border-bottom: 1px solid var(--line);
+}
+.export-dialog > header .plain {
+  float: right;
+  color: var(--ink2);
+  width: 34px;
+  height: 34px;
+  font: 22px/1 var(--clinical-font);
+  border-radius: 6px;
+}
+.export-dialog > header .plain:hover {
+  background: var(--soft);
+}
+.export-dialog h2,
+.export-dialog h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.export-dialog h3 {
+  font-size: 16px;
+}
+.export-dialog p,
+.cost-dialog .cost-state,
+.shipment-body small,
+.export-dialog > footer small {
+  font-size: 13px;
+  color: var(--ink2);
+  line-height: 1.6;
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+}
+.export-dialog > .shipment-body {
+  padding: 16px 26px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.shipment-success {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-weight: 600;
+  color: #167458;
+  margin-bottom: 12px;
+}
+.shipment-totals {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.2fr;
+  margin: 0 0 16px;
+  padding: 14px 0;
+  background: var(--table-head);
+  border-radius: 7px;
+}
+.shipment-totals div {
+  padding: 0 18px;
+  min-width: 0;
+}
+.shipment-totals div + div {
+  border-left: 1px solid var(--line);
+}
+.shipment-totals dt {
+  font-size: 13px;
+  color: var(--ink2);
+}
+.shipment-totals dd {
+  font-weight: 650;
+  font-size: 18px;
+  color: var(--ink);
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+.shipment-totals div:last-child dd {
+  color: var(--brand);
+}
+.shipment-origin,
+.excluded-title,
+.cost-view {
+  display: flex;
+  align-items: center;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+}
+.shipment-origin b {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.export-dialog details summary,
+.cost-explanation summary {
+  cursor: pointer;
+  color: var(--brand);
+  font-weight: 550;
+  font-size: 13px;
+  line-height: 1.8;
+}
+.export-dialog :is(.box-list, .carrier-list) {
+  margin: 6px 0 10px;
+}
+.export-dialog :is(.box-list, .carrier-list) > summary {
+  width: fit-content;
+}
+.shipment-carriers {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  color: var(--ink);
+}
+.shipment-carriers :is(td, th) {
+  padding: 8px 4px;
+  text-align: right;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: white;
+}
+.shipment-carriers tbody th {
+  position: static;
+}
+.shipment-carriers tbody tr:last-child th {
+  border-bottom: 0;
+}
+.shipment-carriers tr > :first-child {
+  text-align: left;
+  width: 28%;
+}
+.shipment-carriers tr > :last-child {
+  width: 27%;
+  font-weight: 600;
+}
+.shipment-carriers thead th {
+  font-weight: 500;
+  color: var(--ink2);
+  font-size: 13px;
+}
+.excluded-title {
+  justify-content: space-between;
+  margin: 14px 0 8px;
+}
+.excluded-title span {
+  color: var(--ink2);
+  font-size: 13px;
+}
+.excluded-reasons {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  font-size: 13px;
+}
+.excluded-reasons .dispatch-row {
+  gap: 6px;
+  color: var(--ink2);
+}
+.excluded-reasons details[open] {
+  width: 100%;
+}
+.excluded-list {
+  overflow-wrap: anywhere;
+  max-height: 130px;
+  overflow: auto;
+  color: var(--ink2);
+  line-height: 1.8;
+}
+.shipment-body .reference-totals,
+.cost-dialog .cost-explanation {
+  margin-top: 15px;
+  padding: 12px 0 6px;
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+}
+.reference-totals .dispatch-row {
+  align-items: baseline;
+  gap: 3px 14px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.reference-totals .dispatch-row small {
+  font-weight: 400;
+  margin: 3px 0;
+}
+.reference-totals small {
+  font-size: 13px;
+  color: var(--ink2);
+}
+.reference-totals b.saving {
+  color: #147558;
+}
+.reference-totals b.above {
+  color: #975000;
+}
+.shipment-files article {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 14px 3px;
+  border-top: 1px solid var(--line);
+}
+.shipment-files article:last-child {
+  padding-bottom: 4px;
+}
+.shipment-files article > .anticon {
+  color: var(--brand);
+  font-size: 20px;
+}
+.shipment-files article b {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.shipment-files a {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--brand);
+  text-decoration: none;
+}
+.shipment-files a:hover {
+  text-decoration: underline;
+}
+.export-dialog > footer {
+  border-top: 1px solid var(--line);
+  padding-block: 14px;
+}
+.export-dialog > footer p[role='alert'] {
+  margin: 0 0 10px;
+  color: var(--bad);
+  max-height: 14dvh;
+  overflow: auto;
+}
+.export-dialog > footer .review-actions {
+  margin: 0;
+  gap: 10px;
+}
+.export-dialog > footer .review-actions > span {
+  margin-right: auto;
+  color: #85480a;
+}
+.export-dialog .portal-btn[aria-busy='true'] {
+  opacity: 1;
+  cursor: progress;
+}
+.export-dialog > footer .review-actions :is(span:first-child, small):not(.download-label) {
+  font-size: 13px;
+}
+.review-actions > small {
+  margin-right: auto;
+}
+.export-dialog .review-actions .portal-btn {
+  font-size: 14px;
+  border-radius: 6px;
+  padding: 8px 14px;
+  font-weight: 550;
+}
+.cost-dialog .ant-modal-body {
+  max-height: 72dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.cost-dialog .cost-state {
+  margin-bottom: 14px;
+}
+.cost-dialog .cost-view {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 12px;
+}
+.cost-dialog .cost-view > b {
+  font-size: 16px;
+}
+.cost-dialog .cost-description {
+  margin: 4px 0;
+  color: var(--ink2);
+  font-size: 13px;
+}
+.cost-dialog .ant-segmented {
+  max-width: 100%;
+  overflow: auto;
+}
+.cost-dialog .ant-segmented-item-selected {
+  color: var(--brand);
+  font-weight: 600;
+}
+.cost-dialog .cost-explanation {
+  margin-bottom: 0;
+}
+.cost-dialog .cost-explanation summary {
+  margin-top: 10px;
+}
+.cost-dialog .quote-comparison {
+  max-height: 40dvh;
+  overflow: auto;
+}
+@media (max-width: 560px) {
+  dialog.export-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+  .export-dialog > header,
+  .export-dialog > footer,
+  .export-dialog > .shipment-body {
+    padding: 14px 16px;
+  }
+  .shipment-totals {
+    grid-template-columns: 1fr 1fr;
+    padding: 10px 0;
+    row-gap: 7px;
+  }
+  .shipment-totals div {
+    padding: 0 10px;
+  }
+  .shipment-totals div:last-child {
+    grid-column: 1/-1;
+    border-left: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .shipment-totals dd {
+    font-size: 16px;
+  }
+  .shipment-carriers :is(td, th) {
+    font-size: 13px;
+  }
+  .shipment-files article {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .shipment-files article > .anticon {
+    display: none;
+  }
+  .shipment-files a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    max-width: 90px;
+  }
+  .export-dialog .review-actions > span {
+    width: 100%;
+  }
+  .export-dialog .review-actions .portal-btn {
+    min-height: 44px;
+    padding: 8px 10px;
+  }
+  .cost-dialog .ant-segmented-item-label {
+    padding-inline: 6px;
+    min-height: 36px;
+    line-height: 36px;
+  }
+  .cost-dialog .ant-modal-container {
+    padding: 16px;
+  }
+}

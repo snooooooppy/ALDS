@@ -1,6 +1,7 @@
 import { ask } from '@/shared/components/decision';
+import { ArrowRightOutlined, InfoCircleOutlined } from '@ant-design/icons';
 import { Button, Modal, Select } from 'antd';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { saveDimensions, type DimensionItem, type OrderListResponse } from '@/services/api';
 import { PackingLoader } from '@/shared/components/AsyncState';
 import './dimensions.css';
@@ -18,6 +19,10 @@ function form(item: DimensionItem) {
     width_mm: input(item.width_mm),
     height_mm: input(item.height_mm),
   };
+}
+
+function isValid(value: string) {
+  return /^\d+(\.\d{1,2})?$/.test(value) && Number(value) > 0 && Number(value) <= 100000;
 }
 
 type Props = {
@@ -49,6 +54,10 @@ export function DimensionDialog({
   const [name, setName] = useState(selected.name);
   const [temperature, setTemperature] = useState(selected.temperature);
   const [error, setError] = useState('');
+  const [validate, setValidate] = useState(false);
+  const inputs = useRef<HTMLDivElement>(null);
+  const hasNext = items.some((item) => item !== selected && !item.temporary && !item.conflict);
+  const invalid = fields.filter(([key]) => !isValid(dims[key]));
   const [pending, setPending] = useState<Action>();
   const busy = !!pending;
   const [publishing, setPublishing] = useState(false);
@@ -57,6 +66,7 @@ export function DimensionDialog({
     if (changed && !(await ask('放弃当前物料未保存的尺寸？'))) return;
     setError('');
     setPublishing(false);
+    setValidate(false);
     setSap(item.sap_code);
     setDims(form(item));
     setName(item.name);
@@ -64,14 +74,11 @@ export function DimensionDialog({
   }
   async function submit(choice: Action) {
     const action = choice === 'next' ? 'temporary' : choice;
-    if (
-      action === 'temporary' &&
-      fields.some(
-        ([k]) =>
-          !/^\d+(\.\d{1,2})?$/.test(dims[k]) || Number(dims[k]) <= 0 || Number(dims[k]) > 100000,
-      )
-    ) {
-      setError('请填写大于 0 且不超过 100000 毫米的长、宽、高，最多保留两位小数。');
+    if (action === 'temporary' && invalid.length) {
+      setValidate(true);
+      inputs.current
+        ?.querySelector<HTMLInputElement>('input[name="' + invalid[0][0] + '"]')
+        ?.focus();
       return;
     }
     if (action === 'publish' && (!name.trim() || !temperature)) {
@@ -129,7 +136,8 @@ export function DimensionDialog({
       className="size-correction"
       title={publishing ? '确认写入产品主数据' : '临时补录包装尺寸'}
       open
-      width={590}
+      width={610}
+      centered
       footer={null}
       mask={{ closable: false }}
       closable={!busy}
@@ -138,7 +146,12 @@ export function DimensionDialog({
       }}
     >
       <section>
-        <label>物料编码 · {items.length} 个物料</label>
+        <div className="size-position">
+          <strong>补录物料</strong>
+          <span>
+            第 {items.indexOf(selected) + 1} 项，共 {items.length} 个物料
+          </span>
+        </div>
         <Select
           aria-label="选择补录物料"
           showSearch={{ optionFilterProp: 'label' }}
@@ -152,38 +165,51 @@ export function DimensionDialog({
           onChange={(id) => select(items.find((i) => i.sap_code === id)!)}
         />
         <div className="size-impact">
-          <b>
-            {selected.ticket_count} 票 · {selected.line_numbers.length} 行
-          </b>
-          <span>
-            订单行 {selected.line_numbers.slice(0, 12).join('、')}
+          <span title={selected.line_numbers.join('、')}>
+            原订单行 {selected.line_numbers.slice(0, 12).join('、')}
             {selected.line_numbers.length > 12 ? '…' : ''}
           </span>
-          <span>最小包装单位 {selected.unit}</span>
+          <span>最小包装单位 {selected.unit || '未填写'}</span>
+          <span>
+            涉及 {selected.ticket_count} 票 · {selected.line_numbers.length} 行
+          </span>
         </div>
         {selected.conflict ? (
           <p role="alert">包装单位缺失或不一致，请先在订单明细中统一单位。</p>
         ) : (
           <>
-            <div className="size-inputs">
+            <div className="size-inputs" ref={inputs}>
               {fields.map(([key, label]) => (
                 <label key={key}>
-                  {label}（mm）
-                  <input
-                    aria-label={'包装' + label + '（mm）'}
-                    inputMode="decimal"
-                    maxLength={20}
-                    value={dims[key]}
-                    disabled={busy || publishing}
-                    placeholder="填写尺寸"
-                    onChange={(e) => {
-                      setDims({ ...dims, [key]: e.target.value.trim() });
-                      setError('');
-                    }}
-                  />
+                  {label}
+                  <span className="size-measure">
+                    <input
+                      name={key}
+                      aria-invalid={validate && !isValid(dims[key])}
+                      aria-describedby={
+                        validate && !isValid(dims[key]) ? 'dimension-error' : undefined
+                      }
+                      aria-label={'包装' + label + '（mm）'}
+                      inputMode="decimal"
+                      maxLength={20}
+                      value={dims[key]}
+                      disabled={busy || publishing}
+                      placeholder={'填写' + label + '度'}
+                      onChange={(e) => {
+                        setDims({ ...dims, [key]: e.target.value.trim() });
+                        setError('');
+                      }}
+                    />
+                    <span aria-hidden>mm</span>
+                  </span>
                 </label>
               ))}
             </div>
+            {validate && invalid.length > 0 && (
+              <p role="alert" id="dimension-error">
+                请填写大于 0 且不超过 100000 毫米的长、宽、高，最多保留两位小数。
+              </p>
+            )}
             {publishing ? (
               <div className="size-publish">
                 {selected.known ? (
@@ -218,7 +244,16 @@ export function DimensionDialog({
               </div>
             ) : (
               <p className="size-note">
-                仅对本任务的相同物料和包装单位生效。{maintain && '保存后可单独确认写入产品主数据。'}
+                <InfoCircleOutlined aria-hidden />
+                <span>
+                  仅用于当前任务中物料和包装单位相同的订单行。
+                  {maintain && (
+                    <>
+                      <br />
+                      保存临时尺寸后，如需写入产品主数据，请另行确认。
+                    </>
+                  )}
+                </span>
               </p>
             )}
           </>
@@ -258,11 +293,13 @@ export function DimensionDialog({
               </>
             )}
             {(!selected.temporary || changed) && (
-              <Button {...actionProps('temporary')}>保存临时尺寸</Button>
+              <Button type={hasNext ? 'default' : 'primary'} {...actionProps('temporary')}>
+                保存临时尺寸
+              </Button>
             )}
-            {items.some((item) => item !== selected && !item.temporary && !item.conflict) && (
+            {hasNext && (
               <Button type="primary" {...actionProps('next')}>
-                保存并补录下一项
+                保存并补录下一项 <ArrowRightOutlined aria-hidden />
               </Button>
             )}
           </>

@@ -1,0 +1,215 @@
+.adjustment-dialog .ant-modal-body {
+  color: var(--ink);
+  padding: 0 2px;
+}
+.adjustment-context,
+.adjustment-actions > span {
+  display: flex;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  color: var(--ink2);
+  font-size: 13px;
+}
+.adjustment-context {
+  margin: 6px 0 15px;
+}
+.adjustment-context b {
+  color: var(--ink);
+}
+.adjustment-context > span + span {
+  border-left: 1px solid var(--line);
+  padding-left: 14px;
+}
+.adjustment-dialog .tblwrap {
+  margin: 12px 0;
+  border: 0;
+}
+.adjustment-dialog .adjustment-grid.single th,
+.adjustment-dialog .adjustment-grid.single td {
+  background: transparent;
+  border: 0;
+  text-align: left;
+  padding: 4px 8px;
+  white-space: normal;
+  color: var(--ink);
+  font-size: 14px;
+  vertical-align: top;
+}
+.adjustment-dialog .adjustment-grid.single th {
+  font-size: 13px;
+  font-weight: 600;
+}
+.adjustment-dialog .single td:first-child {
+  padding-top: 12px;
+}
+.adjustment-dialog .single :is(th, td):first-child {
+  padding-left: 0;
+  width: 18%;
+}
+.adjustment-dialog .single :is(th, td):last-child {
+  padding-right: 0;
+}
+.adjustment-dialog .single th:nth-child(3) {
+  width: 17%;
+}
+.adjustment-dialog .single th:nth-child(4) {
+  width: 34%;
+}
+.adjustment-dialog .adjustment-grid .input {
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 14px;
+  height: 38px;
+  padding: 6px 10px;
+  border: 1px solid #b5cae0;
+  border-radius: 6px;
+}
+.adjustment-dialog .adjustment-grid .input:focus {
+  border-color: var(--brand);
+  outline: 2px solid var(--soft);
+}
+.adjustment-dialog .adjustment-grid td small,
+.adjustment-dialog .contract-price,
+.adjustment-dialog .hint,
+.price-preview small {
+  display: block;
+  color: var(--ink2);
+  font-size: 13px;
+  margin: 6px 0 0;
+}
+.adjustment-dialog .price-preview {
+  margin: 14px 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--table-head);
+  color: var(--ink);
+  padding: 14px 16px;
+}
+.price-preview header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 15px;
+}
+.price-preview header span,
+.price-preview dd[data-direction='up'] {
+  color: #985207;
+}
+.price-preview header span {
+  font-size: 13px;
+}
+.price-preview dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 10px 0;
+}
+.price-preview dl > div + div {
+  padding-left: 16px;
+  border-left: 1px solid var(--line);
+}
+.price-preview dt {
+  color: var(--ink2);
+  font-size: 13px;
+}
+.price-preview dd {
+  font-size: 17px;
+  line-height: 1.6;
+  font-weight: 650;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.price-preview dd[data-direction='down'] {
+  color: var(--ok);
+}
+.adjustment-dialog .adjustment-actions {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  margin-top: 16px;
+}
+.adjustment-actions > span {
+  margin-right: auto;
+  text-align: left;
+  display: inline;
+}
+.adjustment-dialog .adjustment-actions .btn {
+  min-height: 38px;
+  font-size: 14px;
+}
+.adjustment-dialog .adjustment-grid.single td[data-manual-change] {
+  box-shadow: none;
+}
+.adjustment-dialog .adjustment-grid.single td[data-manual-change] .input:not(:focus) {
+  border-color: #c77b07;
+  background: #fffaf1;
+}
+.adjustment-dialog .contract-price button {
+  font-size: 13px;
+  color: var(--brand);
+}
+.adjustment-dialog .contract-price button:disabled {
+  color: var(--ink2);
+  opacity: 0.65;
+  cursor: default;
+}
+@media (max-width: 620px) {
+  .adjustment-dialog .ant-modal-container {
+    padding: 16px;
+  }
+  .adjustment-dialog .adjustment-context {
+    gap: 6px 12px;
+  }
+  .adjustment-context > span + span {
+    padding: 0;
+    border: 0;
+  }
+  .adjustment-dialog .adjustment-grid.single {
+    min-width: 0;
+    width: 100%;
+    display: block;
+  }
+  .adjustment-dialog .single thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .adjustment-dialog .single tbody {
+    display: block;
+  }
+  .adjustment-dialog .single tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    gap: 6px 12px;
+  }
+  .adjustment-dialog .adjustment-grid.single tbody tr td {
+    padding: 0;
+    width: auto;
+  }
+  .adjustment-dialog .single td::before {
+    display: block;
+    content: attr(data-label);
+    margin-bottom: 4px;
+    font-weight: 550;
+    font-size: 13px;
+  }
+  .adjustment-dialog .single td:first-child {
+    align-self: center;
+  }
+  .adjustment-dialog .adjustment-actions > span {
+    width: 100%;
+  }
+  .adjustment-dialog .adjustment-actions .btn {
+    min-height: 44px;
+  }
+  .adjustment-dialog .price-preview {
+    padding: 10px;
+  }
+  .price-preview dl > div + div {
+    padding-left: 6px;
+  }
+  .price-preview dd {
+    font-size: 14px;
+  }
+}

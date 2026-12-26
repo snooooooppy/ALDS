@@ -24,6 +24,7 @@ import {
   preview,
   pending,
   referenceWarning,
+  zoneReferences,
   suppliers,
   snapshot,
   quoteChanges,
@@ -142,6 +143,7 @@ function Editor({
   const baseline = useMemo(() => ({ ...base.data, quotes: known }), [base, known]);
   const quoting = paged && tab === 'quotes' && !calculation;
   const busy = operation !== null;
+  const readOnly = !account.maintain && !base.sample;
   const [search, find] = useState(''),
     [supplier, choose] = useState(''),
     [zone, filter] = useState(''),
@@ -268,7 +270,13 @@ function Editor({
       })
     : data[tab];
   const blocked = pending(tab, shown, data);
-  const pendingCount = quoting ? (page?.blocked ?? 0) : blocked.size;
+  const pendingCount = quoting
+    ? (page?.blocked ?? 0)
+    : [...blocked.keys()].filter((id) => !errors.has(id)).length;
+  // Preserve draft row positions until a filter is reapplied or the server returns a new revision.
+  const filterKey = JSON.stringify([tab, base.revision, state, search, supplier, zone]);
+  const [captured, capture] = useState({ filterKey, data, errors, blocked });
+  if (captured.filterKey !== filterKey) capture({ filterKey, data, errors, blocked });
   const totalQuotes = paged
     ? (base.quote_count ?? 0) + data.quotes.length - known.length
     : data.quotes.length;
@@ -285,14 +293,29 @@ function Editor({
     return data.quotes.concat(unseen);
   }
   const carriers = useMemo(() => suppliers(data), [data]);
+  const links = useMemo(
+    () =>
+      tab === 'zones'
+        ? zoneReferences(data, paged ? base.quote_refs : undefined, known)
+        : undefined,
+    [tab, data, paged, base.quote_refs, known],
+  );
+  const allCarriers = useMemo(
+    () =>
+      [
+        ...new Set([...data.geo, ...base.data.geo].map((row) => row.supplier_id).filter(Boolean)),
+      ].sort(),
+    [data.geo, base.data.geo],
+  );
+  const fixed = useMemo(() => new Map(captured.data[tab].map((r) => [r.id, r])), [captured, tab]);
   const searchText = search.toLowerCase().replace(/\s/g, '');
   const visible = quoting
     ? shown
     : data[tab].filter((current) => {
-        const r = original.get(current.id) ?? current;
-        if (state === 'errors') return errors.has(current.id);
+        const r = fixed.get(current.id) ?? current;
+        if (state === 'errors') return captured.errors.has(current.id);
         return (
-          (!state || blocked.has(r.id)) &&
+          (!state || (captured.blocked.has(r.id) && !captured.errors.has(r.id))) &&
           (!supplier || r.supplier_id === supplier) &&
           (!zone || (tab === 'zones' ? r.enabled : r.temperature) === zone) &&
           (!searchText ||
@@ -345,11 +368,7 @@ function Editor({
     const parked = !!account.id && rows.some((r) => r.id.startsWith(tab));
     if (parked && rows.some((r) => !r.id.startsWith(tab)))
       return notice('请分别选择已保存记录和新增行。');
-    if (parked && (tab === 'zones' || tab === 'geo')) {
-      if (await ask('停用所选 ' + rows.length + ' 条记录？保存全部更改后生效。'))
-        edit(rows, 'enabled', '0');
-      return;
-    }
+    if (parked && (tab === 'zones' || tab === 'geo')) return;
     const warning = referenceWarning(tab, rows, data, paged ? base.quote_refs : undefined, known);
     if (warning) return notice(warning);
     if (
@@ -373,7 +392,7 @@ function Editor({
     update(current.filter((row) => !selected.has(row.id)));
   }
   async function save() {
-    if (!count || busy || batch) return false;
+    if (readOnly || !count || busy || batch) return false;
     if (tableCount)
       for (const k of kinds) {
         const n = issues(k, data[k], data, { saved: baseline }).size;
@@ -395,7 +414,7 @@ function Editor({
         try {
           await form.validateFields();
         } catch {
-          const details = document.querySelector<HTMLDetailsElement>('.mc-calculation details');
+          const details = document.querySelector<HTMLDetailsElement>('.mc-calculation details.adv');
           if (
             details &&
             form
@@ -410,12 +429,19 @@ function Editor({
           throw new Error('请检查高级测算设置中标红的字段。');
         }
         const values = form.getFieldsValue(true) as SettingsDraft;
-        settings = {
-          alpha: values.alpha,
-          strategy: 'cost' as const,
-          mode: values.mode,
-          rules: buildRules(values),
-        };
+        try {
+          settings = {
+            alpha: values.alpha,
+            strategy: 'cost' as const,
+            mode: values.mode,
+            rules: buildRules(values),
+          };
+        } catch (error) {
+          const details = document.querySelector<HTMLDetailsElement>('.mc-calculation details.adv');
+          if (details) details.open = true;
+          void navigate('#calculation', { replace: true, state: location.state });
+          throw error;
+        }
       }
       const warnings: string[] = [];
       let lost: string[] = [];
@@ -501,10 +527,11 @@ function Editor({
         <div>
           <h1>基础主数据维护中心 {base.sample && <span>示例模式</span>}</h1>
           <p>
+            {returnTo === '/order-verification' && <b>来自订单明细核对 · </b>}
             {base.sample ? '更改仅在当前示例中生效。' : ''}
             {!calculation &&
               {
-                pv: '请填写最小包装尺寸。按订单运输温区装箱，缺少尺寸的产品不能自动装箱。',
+                pv: '按最小包装单位填写尺寸。如只需临时补录，请返回订单明细核对。',
                 geo: '请填写箱型的有效内尺寸。尺寸缺失或为零时，箱型不能参与测算。',
                 quotes: '单价最多三位小数。报价须匹配有效箱型并填写线路时效，才能参与比价。',
                 zones: '温区编码由系统生成。温度范围重叠的温区不会自动混装。',
@@ -531,7 +558,7 @@ function Editor({
           <button className="portal-btn" onClick={() => showHistory(true)}>
             <Icon name="history" /> 操作日志
           </button>
-          {!calculation && tab !== 'zones' && (
+          {!readOnly && !calculation && tab !== 'zones' && (
             <>
               <DownloadLink className="portal-btn" href={url + '/' + tab + '/template'} download>
                 <Icon name="download" />
@@ -560,7 +587,7 @@ function Editor({
               </button>
             </>
           )}
-          {!calculation && (
+          {!readOnly && !calculation && (
             <button
               className="portal-btn"
               onClick={() => {
@@ -583,16 +610,20 @@ function Editor({
               撤销全部更改
             </button>
           )}
-          <button
-            className="portal-btn primary"
-            disabled={!count}
-            aria-busy={operation === 'save'}
-            onClick={() => void save()}
-          >
-            {operation === 'save' ? <PackingLoader /> : <Icon name="save" />}
-            {operation === 'save' ? '正在保存更改' : '保存全部更改'}
-            {count > 0 && '（' + count + '）'}
-          </button>
+          {readOnly ? (
+            <span>只读</span>
+          ) : (
+            <button
+              className="portal-btn primary"
+              disabled={!count}
+              aria-busy={operation === 'save'}
+              onClick={() => void save()}
+            >
+              {operation === 'save' ? <PackingLoader /> : <Icon name="save" />}
+              {operation === 'save' ? '正在保存更改' : '保存全部更改'}
+              {count > 0 && '（' + count + '）'}
+            </button>
+          )}
         </div>
       </div>
       {removed && !batch && (
@@ -648,7 +679,7 @@ function Editor({
               .map((r) => ({ supplier: r.supplier_id, box: r.box_id, temperature: r.temperature }))
               .filter((b) => b.box && b.supplier && b.temperature)}
             suppliers={carriers}
-            busy={busy}
+            busy={readOnly || busy}
             changed={changed}
           />
         </div>
@@ -680,7 +711,7 @@ function Editor({
                   onChange={(e) => choose(e.target.value)}
                 >
                   <option value="">全部供应商</option>
-                  {carriers.map((c) => (
+                  {allCarriers.map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>
@@ -716,10 +747,11 @@ function Editor({
                   重置
                 </button>
               )}
-              <span>
+              <span role="status">
+                {errors.size > 0 && <b className="mc-danger">{errors.size} 行待修正</b>}
                 {count ? (
                   <>
-                    <i /> {count} 条未保存{' '}
+                    <i /> 已修改 {count} 条，保存后生效{' '}
                     <button
                       className="plain"
                       onClick={async () => {
@@ -739,7 +771,7 @@ function Editor({
                     </Link>
                   </>
                 ) : (
-                  '点击单元格直接编辑'
+                  '暂无未保存更改'
                 )}
               </span>
             </div>
@@ -753,10 +785,12 @@ function Editor({
             )}
 
             <CenterGrid
+              links={links}
+              readOnly={readOnly}
               remote={quoting ? quotes.grid : undefined}
               loading={quotes.loading}
               key={[tab, state, quoting ? 'paged' : data[tab].length].join(':')}
-              scope={JSON.stringify([base.revision, search, supplier, zone])}
+              scope={filterKey}
               tab={tab}
               rows={visible}
               original={original}

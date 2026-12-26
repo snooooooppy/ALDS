@@ -3,6 +3,8 @@ import { Modal } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DownloadOutlined,
+  TableOutlined,
+  ArrowRightOutlined,
   DownOutlined,
   EnvironmentOutlined,
   ExperimentOutlined,
@@ -35,6 +37,7 @@ export function DataPreparationPage() {
   const [datasets, setDatasets] = useState<DatasetStatusResponse | null>(null);
   const [error, setError] = useState('');
 
+  const [importError, setImportError] = useState('');
   const [sheets, setSheets] = useState<{ file: File; names: string[] }>();
   const [origin, setOrigin] = useState('苏州');
   const [chosen, setChosen] = useState<string[]>([]);
@@ -86,6 +89,7 @@ export function DataPreparationPage() {
     if (files.length !== 1) return showToast('每次只能导入一个订单文件，请重新选择', 'error');
     const file = files[0];
     setSheets(undefined);
+    setImportError('');
     setActivity('正在导入订单明细…');
     try {
       const result = await importOrders(file, sheet, origin, active);
@@ -103,7 +107,7 @@ export function DataPreparationPage() {
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === 'SHEET_REQUIRED')
         setSheets({ file, names: caught.details.map((d) => String(d.value)) });
-      else showToast(caught instanceof Error ? caught.message : String(caught), 'error');
+      else setImportError(caught instanceof Error ? caught.message : String(caught));
     } finally {
       setActivity('');
       if (orderFileRef.current) {
@@ -113,6 +117,7 @@ export function DataPreparationPage() {
   };
 
   const loadSample = async (exit = false) => {
+    setImportError('');
     setActivity(exit ? '正在恢复原数据…' : '正在载入示例数据…');
     try {
       const result = exit ? await exitSample() : await loadSampleOrders();
@@ -165,8 +170,14 @@ export function DataPreparationPage() {
     <div className="preparation">
       <header className="prep-intro">
         <div>
-          <h1>新建发运装箱与比价决策</h1>
-          <p>选择始发仓和供应商，导入订单后即可核对明细。</p>
+          <h1>{account.id && !datasets.sample_mode ? '新建发运任务' : '新建发运装箱与比价决策'}</h1>
+          <p>
+            {datasets.sample_mode
+              ? '当前为示例模式，退出后可继续处理正式任务。'
+              : account.id
+                ? '选择始发仓和参选供应商。每次导入都会创建独立任务。'
+                : '选择始发仓和供应商，导入订单后即可核对明细。'}
+          </p>
         </div>
         <DispatchScene />
       </header>
@@ -178,16 +189,26 @@ export function DataPreparationPage() {
         onCancel={() => setSheets(undefined)}
         centered
       >
-        <p>{sheets?.file.name}</p>
-        {sheets?.names.map((sheet) => (
-          <button
-            key={sheet}
-            className="portal-btn"
-            onClick={() => void importOrderFile([sheets.file], sheet)}
-          >
-            {sheet}
-          </button>
-        ))}
+        <div className="sheet-picker">
+          <p>
+            {sheets?.file.name} · 共 {sheets?.names.length} 张工作表
+          </p>
+          <div>
+            {sheets?.names.map((sheet) => (
+              <button
+                type="button"
+                key={sheet}
+                disabled={busy}
+                onClick={() => void importOrderFile([sheets.file], sheet)}
+              >
+                <TableOutlined aria-hidden />
+                {sheet}
+                <ArrowRightOutlined aria-hidden />
+              </button>
+            ))}
+          </div>
+          <p>点击工作表即可导入并进入订单核对。每次只导入一张表。</p>
+        </div>
       </Modal>
       <div className="dispatch-grid">
         <section className="dispatch-panel dispatch-form" aria-label="发运配置" aria-busy={busy}>
@@ -288,9 +309,10 @@ export function DataPreparationPage() {
               当前没有可参与测算的报价。
               {!maintain ? (
                 '请联系维护员核对报价。'
-              ) : boxes?.loaded && boxes.blocked_count === boxes.row_count ? (
+              ) : boxes?.loaded &&
+                (boxes.available_count === 0 || boxes.blocked_count === boxes.row_count) ? (
                 <>
-                  请先补齐<Link to="/master-data#geo">箱型规格</Link>中的有效内尺寸。
+                  请在<Link to="/master-data#geo">箱型规格</Link>中检查启用状态和有效内尺寸。
                 </>
               ) : (
                 <>
@@ -379,6 +401,14 @@ export function DataPreparationPage() {
             )}
             {busy && <LoadingState label={activity} />}
           </div>
+          {importError && (
+            <div className="import-error" role="alert">
+              {importError}
+              <button type="button" className="plain" onClick={chooseFile} disabled={busy}>
+                重新选择文件
+              </button>
+            </div>
+          )}
           <div className="dispatch-actions">
             <span>
               {datasets.sample_mode ? '示例数据 · 退出后可导入正式订单' : '没有订单文件？'}

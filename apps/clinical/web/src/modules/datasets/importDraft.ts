@@ -63,7 +63,7 @@ export function reviewImport(tab: Tab, rows: Row[], data: Tables, saved = data) 
           [keys[tab].at(-1)!]: disabled
             ? inactive
               ? '业务键已停用，请先在编辑表格中启用'
-              : '业务键已停用，请先在停用与恢复中启用'
+              : '业务键已停用，请先在记录与版本管理中恢复'
             : conflict
               ? '文件内同一业务键内容冲突'
               : '表格中业务键重复，请先修正',
