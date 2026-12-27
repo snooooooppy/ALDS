@@ -26,6 +26,12 @@ def test_read_csv_gb18030() -> None:
     assert table.rows == (("2-8℃", "B1"),)
 
 
+def test_read_csv_latin1_fallback() -> None:
+    table = read_table(b"code\n\xff\n", "codes.csv")
+
+    assert table.rows == (("ÿ",),)
+
+
 def test_read_xlsx() -> None:
     workbook = Workbook()
     sheet = workbook.active
