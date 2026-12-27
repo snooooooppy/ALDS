@@ -2,12 +2,12 @@ import { DownloadOutlined } from '@ant-design/icons';
 import { Button, Drawer } from 'antd';
 import { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
+import { tabs as masters } from '@/config/datasetTabs';
 import { ORDER_COLUMNS, orderParts } from '@/config/orderColumns';
 import { PackingLoader } from '@/shared/components/AsyncState';
 import { labels, type Draft, type Key } from './review';
 import { reasonCounts, reasonLabel, statuses, type Ticket, type Review } from './reviewIssues';
 
-const masters = { pv: '产品包装尺寸', quotes: '供应商报价', geo: '箱型规格', zones: '运输温区' };
 type Props = {
   review: Review & { checking: boolean; failure?: string; retry: () => void };
   rows: Draft[];

@@ -1,12 +1,8 @@
+import { tabs } from '@/config/datasetTabs';
 import type { CalculationSettings } from '@/services/api';
 import { API_PREFIX, request } from '@/services/httpClient';
 
-export const tabs = {
-  pv: '产品包装尺寸',
-  geo: '箱型规格',
-  quotes: '供应商报价',
-  zones: '运输温区',
-};
+export { tabs };
 export type Tab = keyof typeof tabs;
 export type Row = Record<string, string>;
 export type Tables = Record<Tab, Row[]>;
