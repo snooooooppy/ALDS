@@ -1,5 +1,6 @@
+import { requestGate } from './requestGate';
 import { expect, test } from '@playwright/test';
-import { runSample } from './runSample';
+import { runSample, sampleResults } from './runSample';
 
 test('loads a verified layout, animates it and switches supplier', async ({ page }) => {
   // A prior result test can leave this isolated server in sample mode.
@@ -758,10 +759,7 @@ test('宽屏核验同时展示画布与承运方案，支持全屏和窄屏还�
       json: { ...detail, layouts: { variant_1, compact, balanced, layered, floor } },
     });
   });
-  await page.goto('/data-preparation');
-  await page.getByRole('button', { name: '载入示例' }).click();
-  await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
-  await runSample(page);
+  await sampleResults(page);
   await page.getByRole('button', { name: '3D 预览' }).first().click({ timeout: 20000 });
   const dialog = page.getByRole('dialog', { name: '3D 装箱预览' });
   await expect(dialog).toHaveCSS('width', '1120px');
@@ -807,10 +805,7 @@ test('WebGL 实例化绘制混装货物，切换视角和外壳后仍可选取�
     };
   });
 
-  await page.goto('/data-preparation');
-  await page.getByRole('button', { name: '载入示例' }).click();
-  await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
-  await runSample(page);
+  await sampleResults(page);
   await page.getByLabel('搜索测算结果').fill('P122');
   await page
     .locator('.result-table tbody')
@@ -858,10 +853,7 @@ test('WebGL 实例化绘制混装货物，切换视角和外壳后仍可选取�
 });
 
 test('shows merged groups, switches whole offers and reprices box selections', async ({ page }) => {
-  await page.goto('/data-preparation');
-  await page.getByRole('button', { name: '载入示例' }).click();
-  await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
-  await runSample(page);
+  await sampleResults(page);
   const first = page.locator('#order-block-0');
   await expect(page.locator('.result-table > thead th')).toHaveCount(8);
   await expect(page.locator('.cost-strip > div')).toHaveCount(2);
@@ -936,10 +928,7 @@ test('shows merged groups, switches whole offers and reprices box selections', a
 });
 
 test('filters by packing details without changing shipment scope', async ({ page }) => {
-  await page.goto('/data-preparation');
-  await page.getByRole('button', { name: '载入示例' }).click();
-  await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
-  await runSample(page);
+  await sampleResults(page);
   const current = page.locator('.cost-strip > div:first-child b');
   await expect(current).toContainText('¥', { timeout: 20000 });
   const amount = await current.innerText();
@@ -977,19 +966,13 @@ test('renders the frozen bill before optimization and keeps it on preview failur
   page,
 }) => {
   let requests = 0;
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { wait: gate, release } = requestGate();
   await page.route('**/packing-jobs/*/plans/*/bins/*', async (route) => {
     requests++;
     await gate;
     await route.fulfill({ status: 503, json: { message: '优化超时' } });
   });
-  await page.goto('/data-preparation');
-  await page.getByRole('button', { name: '载入示例' }).click();
-  await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
-  await runSample(page);
+  await sampleResults(page);
   expect(requests).toBe(0);
   await page.getByRole('button', { name: '3D 预览' }).first().click();
   const dialog = page.getByRole('dialog', { name: '3D 装箱预览' });
@@ -1025,10 +1008,7 @@ test('four identical cartons use separate top buttons and load only the selected
     });
     await route.fulfill({ response, json: cartons });
   });
-  await page.goto('/data-preparation');
-  await page.getByRole('button', { name: '载入示例' }).click();
-  await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
-  await runSample(page);
+  await sampleResults(page);
   await page.getByRole('button', { name: '3D 预览' }).first().click();
   const dialog = page.getByRole('dialog', { name: '3D 装箱预览' });
   const tabs = dialog.getByRole('navigation', { name: '切换箱体' });
@@ -1050,10 +1030,7 @@ test('progressive preview waits for consent and stops after a good second layout
   page,
 }) => {
   const stages: string[] = [];
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { wait: gate, release } = requestGate();
   await page.route('**/packing-jobs/*/plans/*/bins/*', async (route) => {
     const stage = new URL(route.request().url()).searchParams.get('stage') ?? '0';
     stages.push(stage);
@@ -1073,10 +1050,7 @@ test('progressive preview waits for consent and stops after a good second layout
       },
     });
   });
-  await page.goto('/data-preparation');
-  await page.getByRole('button', { name: '载入示例' }).click();
-  await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
-  await runSample(page);
+  await sampleResults(page);
   await page.getByRole('button', { name: '3D 预览' }).first().click();
   const viewer = page.getByRole('dialog', { name: '3D 装箱预览' });
   const slider = viewer.getByLabel('装箱步骤');
