@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from . import ocr_versions as versions
 from .catalog import ORDER, Row, is_summary, require, review
-from .ocr_details import PARSER_VERSION
+from .ocr_details import PARSER_VERSION, render_page
 from .source_validation import differences, source_info
 
 PREFIX = "ocr-"
@@ -153,23 +153,7 @@ def install(app: FastAPI, scope: Callable[[Request], Path], live_path: Path | No
         require(1 <= page <= len(data["pages"]), "页号无效")
         pdf = versions.staged(path, data["sid"])
         try:
-            png = subprocess.check_output(
-                [
-                    "pdftoppm",
-                    "-singlefile",
-                    "-f",
-                    str(page),
-                    "-l",
-                    str(page),
-                    "-scale-to",
-                    "2400",
-                    "-png",
-                    "-",
-                ],
-                input=pdf,
-                timeout=10,
-                stderr=subprocess.DEVNULL,
-            )
+            png = render_page(pdf, page, timeout=10)
         except (OSError, subprocess.SubprocessError) as exc:
             raise HTTPException(422, "原图读取失败") from exc
         require(png.startswith(b"\x89PNG\r\n\x1a\n"), "原图不可用")

@@ -49,6 +49,8 @@ def workbook(c, url):
 def test_revisions_restart_and_latest(setup, tmp_path):
     c, w, urls = setup
     url = urls[0]
+    assert c.get(url).raise_for_status().json() == []
+    assert c.get(url + "/1").status_code == 404
     original = save(c, url, calculate(c, url), False)
     assert c.get(url + "/1/xlsx").status_code == 422
     updated = calculate(c, url, parent=1, actual={"1:S01": 3}, delta="-10.50", reason="折扣")

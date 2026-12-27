@@ -33,6 +33,12 @@ def require(ok: object, msg: str) -> None:
 
 POSITIVE = r"[1-9][0-9]{0,8}"
 MONEY = r"[0-9]{1,10}(?:\.[0-9]{1,2})?"
+CARTONS = ("箱", "外箱", "完整外箱")
+
+
+def carton_total(row: Row) -> str:
+    qty = row.get("数量", "")
+    return qty if row.get("单位") in CARTONS and re.fullmatch(POSITIVE, qty) else ""
 
 
 def normalize(data: Catalog, locations: dict[tuple[str, str], int] | None = None) -> Catalog:
@@ -220,9 +226,7 @@ def review(lines: list[Row], catalog: Catalog) -> list[Row]:
             errors.append("须逐物料匹配产品")
         if not stop:
             errors.append("客户与完整地址未匹配收货点")
-        if row["单位"] not in ("箱", "外箱", "完整外箱") or not re.fullmatch(
-            r"[1-9][0-9]{0,8}", row["数量"]
-        ):
+        if not carton_total(row):
             errors.append("请核对完整外箱整数及单位")
         dest = stop.get("收货点", "")
         if orders.setdefault((row["Site"], row["原单号"]), dest) != dest:

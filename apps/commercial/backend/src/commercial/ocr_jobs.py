@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 
 from . import ocr_review, ocr_versions
 from .intake import MAX_PAGES
-from .ocr_details import PARSER_VERSION, details, route, text_layers
+from .ocr_details import PARSER_VERSION, details, render_page, route, text_layers
 
 PAGE_SECONDS = 10
 FILE_SECONDS = 180
@@ -69,23 +69,7 @@ def page_count(data: bytes) -> int:
 
 
 def request_page(task: str, page: int, data: bytes, deadline: float) -> dict:
-    png = subprocess.check_output(
-        [
-            "pdftoppm",
-            "-singlefile",
-            "-f",
-            str(page),
-            "-l",
-            str(page),
-            "-scale-to",
-            "2400",
-            "-png",
-            "-",
-        ],
-        input=data,
-        timeout=min(10, max(0.01, deadline - monotonic())),
-        stderr=subprocess.DEVNULL,
-    )
+    png = render_page(data, page, timeout=min(10, max(0.01, deadline - monotonic())))
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise TimeoutError

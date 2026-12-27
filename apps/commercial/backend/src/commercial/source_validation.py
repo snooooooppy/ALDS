@@ -4,11 +4,10 @@ import re
 from collections import defaultdict
 from datetime import UTC, datetime
 
-from .catalog import ORDER, Row, require
-from .intake import IDENTITY, carton_total, source_total
+from .catalog import CARTONS, ORDER, Row, carton_total, require
+from .intake import IDENTITY, source_total
 
 SEPARATOR = re.compile(r"[、,，;+；\n]+")
-CARTONS = {"箱", "外箱", "完整外箱"}
 
 
 def codes(value: str) -> set[str]:

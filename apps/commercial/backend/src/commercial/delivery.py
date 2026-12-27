@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from .batches import database, encode, latest, masters
 from .catalog import Row, require, review
 from .comparison import compare, parcel
-from .planning import Options, Order, Trip, loads, orders_for, rate, score
+from .planning import Options, Order, Trip, checked_cartons, loads, orders_for, rate, score
 from .stow import Unit, dimensions, floor, palletize
 
 
@@ -38,8 +38,13 @@ class SavePlan(BaseModel):
     reviewed: bool = False
 
 
+def _has_plans_table(db: sqlite3.Connection) -> bool:
+    sql = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='plans'"
+    return db.execute(sql).fetchone() is not None
+
+
 def revisions(db: sqlite3.Connection, key: str) -> list[dict]:
-    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='plans'").fetchone():
+    if not _has_plans_table(db):
         return []
     return [
         dict(r)
@@ -52,7 +57,7 @@ def revisions(db: sqlite3.Connection, key: str) -> list[dict]:
 
 
 def read_plan(db: sqlite3.Connection, key: str, version: int) -> dict:
-    if revisions(db, key):
+    if _has_plans_table(db):
         row = db.execute(
             "SELECT data FROM plans WHERE batch=? AND version=?", (key, version)
         ).fetchone()
@@ -161,25 +166,12 @@ def adjust_trucks(batch: dict, config: Adjustment, base: dict) -> dict:
         paths = {k: [*path, best[k]] for k, path in paths.items() if k in best}
         require(paths, f"第 {route} 车缺少匹配报价，请核对城市组合、车型与承运商")
     trips = min(paths.values(), key=score)
-    actual = Counter(
-        u.name
-        for t in trips
-        for pl in t.pallets
-        for item in pl.children
-        for u in (item.children or [item])
-    )
-    expected = Counter(
-        f"L{i}-{j + 1}" for i, r in enumerate(lines, 1) for j in range(int(r["数量"]))
-    )
-    require(actual == expected, "外箱数量不守恒")
+    checked_cartons(trips, lines, "外箱数量不守恒")
     return dict(
         assignments=assignments,
         splits=splits,
         total=f"{score(trips)[1]:.2f}",
-        trips=[
-            dict(**t.info, inner_size_mm=t.space, placements=[u.scene() for u in t.pallets])
-            for t in trips
-        ],
+        trips=[t.scene() for t in trips],
     )
 
 
@@ -259,7 +251,7 @@ def persist(path: Path, key: str, value: SavePlan) -> dict:
         db.execute("""CREATE TABLE IF NOT EXISTS plans(batch TEXT,version INTEGER,name TEXT,
           mode TEXT,total TEXT,reviewed INTEGER,created TEXT DEFAULT CURRENT_TIMESTAMP,
           data TEXT, PRIMARY KEY(batch,version))""")
-        version = len(revisions(db, key)) + 1
+        version = db.execute("SELECT count(*) + 1 FROM plans WHERE batch=?", (key,)).fetchone()[0]
         saved = dict(**data, version=version, name=value.name.strip(), reviewed=value.reviewed)
         db.execute(
             "INSERT INTO plans(batch,version,name,mode,total,reviewed,data) VALUES(?,?,?,?,?,?,?)",

@@ -196,6 +196,26 @@ class Trip:
     space: tuple[int, ...]
     pallets: list[Unit]
 
+    def scene(self) -> dict:
+        return dict(
+            **self.info, inner_size_mm=self.space, placements=[p.scene() for p in self.pallets]
+        )
+
+
+def checked_cartons(trips: list[Trip], lines: list[Row], error: str) -> int:
+    actual = Counter(
+        u.name
+        for t in trips
+        for pl in t.pallets
+        for item in pl.children
+        for u in (item.children or [item])
+    )
+    expected = Counter(
+        f"L{i}-{j + 1}" for i, r in enumerate(lines, 1) for j in range(int(r["数量"]))
+    )
+    require(actual == expected, error)
+    return len(actual)
+
 
 def score(trips: list[Trip]) -> tuple:
     return (
@@ -312,25 +332,12 @@ def plan(batch: dict, opts: Options) -> dict:
                 trips=[t.info for t in route],
             )
         )
-    actual = Counter(
-        u.name
-        for t in trips
-        for pl in t.pallets
-        for item in pl.children
-        for u in (item.children or [item])
-    )
-    expected = Counter(
-        f"L{i}-{j + 1}" for i, r in enumerate(batch["lines"], 1) for j in range(int(r["数量"]))
-    )
-    require(actual == expected, "订单数量不守恒")
+    cartons = checked_cartons(trips, batch["lines"], "订单数量不守恒")
     missing, total, *_ = score(trips)
     return dict(
         splits=splits,
         total=None if missing else f"{total:.2f}",
         offers=offers,
-        cartons=len(actual),
-        trips=[
-            dict(**t.info, inner_size_mm=t.space, placements=[u.scene() for u in t.pallets])
-            for t in trips
-        ],
+        cartons=cartons,
+        trips=[t.scene() for t in trips],
     )

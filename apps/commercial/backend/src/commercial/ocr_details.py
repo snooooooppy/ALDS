@@ -4,11 +4,20 @@ import re
 import subprocess
 from statistics import median
 
-from .catalog import ORDER, Catalog
-from .intake import ALIASES, IDENTITY, KEYS, MAX_LINES, SUMMARY, carton_total, continuation, fields
-from .source_validation import CARTONS
+from .catalog import CARTONS, ORDER, POSITIVE, Catalog, carton_total
+from .intake import ALIASES, IDENTITY, KEYS, MAX_LINES, SUMMARY, continuation, fields
 
 PARSER_VERSION = 3
+
+
+def render_page(data: bytes, page: int, timeout: float) -> bytes:
+    number = str(page)
+    return subprocess.check_output(
+        ["pdftoppm", "-singlefile", "-f", number, "-l", number, "-scale-to", "2400", "-png", "-"],
+        input=data,
+        timeout=timeout,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def text_layers(data: bytes, count: int) -> list[tuple[str, bool]]:
@@ -183,7 +192,7 @@ def details(pages: list[dict], catalog: Catalog) -> tuple[list[dict], list[str]]
             issues.append("缺少原单号或批号")
         if row["单位"] not in CARTONS:
             issues.append("请核定完整外箱数" if row["单位"] == "盒" else "单位异常")
-        if not re.fullmatch(r"[1-9][0-9]{0,8}", row["数量"]):
+        if not re.fullmatch(POSITIVE, row["数量"]):
             issues.append("数量异常")
         row["issues"] = issues
         row["cartons"] = carton_total(row)

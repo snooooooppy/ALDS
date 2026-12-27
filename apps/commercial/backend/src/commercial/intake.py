@@ -14,7 +14,7 @@ from openpyxl import load_workbook
 
 from alds_spreadsheet.writer import build_workbook
 
-from .catalog import ORDER, Row, is_summary, require
+from .catalog import ORDER, Row, carton_total, is_summary, require
 
 MAX_LINES = 1000
 MAX_PAGES = 20
@@ -157,14 +157,6 @@ def page_rows(text: str, page: int) -> list[Row]:
         {**fields(row), "位置": row["位置"], "原文": text or "未识别文字，请查看原 PDF"}
         for row in matches
     ]
-
-
-def carton_total(row: Row) -> str:
-    if row.get("单位") in ("箱", "外箱", "完整外箱") and re.fullmatch(
-        r"[1-9][0-9]{0,8}", row.get("数量", "")
-    ):
-        return row["数量"]
-    return ""
 
 
 def source_total(original: Row) -> str:
