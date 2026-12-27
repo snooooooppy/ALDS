@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { PortalPage } from './PortalPage';
 
+const unavailable = '暂时无法连接账号服务，请重试。';
 const endpoint = '/clinical/api/v1/session';
 const channel =
   typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('alds-clinical-session');
@@ -31,8 +32,9 @@ export function PortalSession() {
         signal: controller.signal,
       }).finally(() => window.clearTimeout(timer));
       if (controller !== active) return;
+      if (!response.ok && response.status !== 401) throw new Error();
+      setError((previous) => (previous === unavailable ? '' : previous));
       if (response.status === 401) return setSession(null);
-      if (!response.ok) throw new Error();
       const { token } = await response.json();
       const name = decodeURIComponent(response.headers.get('X-ALDS-Username') || '');
       if (controller === active) {
@@ -59,7 +61,7 @@ export function PortalSession() {
       void check(controller).catch(() => {
         if (controller === active) {
           setSession(null);
-          setError('暂时无法连接账号服务，请重试。');
+          setError(unavailable);
         }
       });
     };

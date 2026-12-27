@@ -1,5 +1,3 @@
-'use client';
-
 import { memo } from 'react';
 
 // All three cartons share the cooler's projection. They slide behind the front rim.

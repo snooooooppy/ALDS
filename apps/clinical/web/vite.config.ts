@@ -15,7 +15,7 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       host: '127.0.0.1',
-      port: 5173,
+      port: Number(env.ALDS_VITE_PORT || 5173),
       strictPort: true,
       proxy: {
         '/api': {
