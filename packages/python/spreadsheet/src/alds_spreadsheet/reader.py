@@ -31,12 +31,12 @@ class Table:
 
 
 def _decode(raw: bytes) -> str:
-    for encoding in ("utf-8-sig", "gb18030", "utf-8", "latin-1"):
+    for encoding in ("utf-8-sig", "gb18030"):
         try:
             return raw.decode(encoding)
         except UnicodeDecodeError:
             continue
-    raise TableReadError("无法识别文件编码")
+    return raw.decode("latin-1")
 
 
 def _cell_text(value: object) -> str:
