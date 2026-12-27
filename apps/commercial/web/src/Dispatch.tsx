@@ -54,7 +54,6 @@ type Batch = Draft & {
   confirmed?: boolean;
   catalog?: Masters['tables'];
   groups?: { warehouse: string; province: string; temperature: string; lines: number[] }[];
-  issues?: string[];
 };
 const api = '/commercial/api/v1/';
 function endpoint(path: string, id = '') {
@@ -103,7 +102,6 @@ function resetReview(batch: Batch, version: number): Batch {
     ...batch,
     catalog_version: version,
     groups: [],
-    issues: [],
     lines: batch.lines.map((r) => ({
       ...r,
       核对: '',
@@ -250,6 +248,7 @@ function Desk({
   const sourceLimit = batch.sources.length >= initial.max_sources;
   const [locked, lock] = useState(!!demo?.batch.confirmed);
   const [dirty, mark] = useState(false);
+  const [planEdited, setPlanEdited] = useState(false);
   const [changed, edit] = useState(false);
   const [busy, wait] = useState('');
   const [failure, fail] = useState(false);
@@ -274,20 +273,21 @@ function Desk({
   const access = useMemo<PlanAccess>(() => {
     const path = 'batches/' + batch.id + '/plans';
     return {
+      setEdited: setPlanEdited,
       api: (suffix, data) => send(demo?.id ?? '', path + suffix, initial.token, data),
       url: (suffix) => endpoint(path + suffix, demo?.id),
     };
   }, [batch.id, demo?.id, initial.token]);
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
-      if (dirty || changed) {
+      if (dirty || changed || planEdited) {
         event.preventDefault();
         event.returnValue = true;
       }
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty, changed]);
+  }, [dirty, changed, planEdited]);
   async function run(action: () => Promise<void>, label = '正在处理…') {
     if (busy) return;
     wait(label);
@@ -305,7 +305,7 @@ function Desk({
   function patch(value: Partial<Batch>) {
     mark(true);
     say('');
-    setBatch({ ...batch, ...value, groups: [], issues: [] });
+    setBatch({ ...batch, ...value, groups: [] });
   }
   function updateLine(fields: Row) {
     const shared = '人工物料清单' in fields;
@@ -539,9 +539,15 @@ function Desk({
     edit(true);
     say('');
   }
+  function canReplace(action: string, target?: Version) {
+    const sameVersion = target && target.id === batch.id && target.revision === batch.revision;
+    if (!dirty && (!planEdited || sameVersion)) return true;
+    return window.confirm(
+      '放弃未保存的' + (planEdited ? '调度调整' : '明细') + '并' + action + '？',
+    );
+  }
   const newBatch = () => {
-    if (!dirty || window.confirm('放弃未保存的明细并新建批次？'))
-      replaceBatch(fresh(masters.version), false);
+    if (canReplace('新建批次')) replaceBatch(fresh(masters.version), false);
   };
 
   function go(next: string) {
@@ -559,7 +565,7 @@ function Desk({
   }
   const openVersion = (v: Version, readonly: boolean) =>
     run(async () => {
-      if (dirty && !window.confirm('放弃未保存的修改并打开此版本？')) return;
+      if (!canReplace('打开此版本', v)) return;
       const next = await request<Batch>('batches/' + v.id + '?revision=' + v.revision);
       replaceBatch(next, readonly);
     }, '正在打开批次…');
@@ -774,7 +780,7 @@ function Desk({
                   key={v.id}
                   onClick={() =>
                     run(async () => {
-                      if (dirty && !window.confirm('放弃未保存的明细并切换示例？')) return;
+                      if (!canReplace('切换示例', v)) return;
                       const next = await request<Batch>('batches/' + v.id);
                       replaceBatch(next, !!next.confirmed);
                     })
@@ -789,6 +795,7 @@ function Desk({
                 className="plain"
                 disabled={changed}
                 onClick={() => {
+                  if (!canReplace('复制为草稿')) return;
                   replaceBatch(
                     {
                       ...fresh(masters.version),
@@ -917,7 +924,7 @@ function Desk({
                   </span>
                   <button
                     className="plain"
-                    disabled={!batch.lines.length || changed}
+                    disabled={changed}
                     onClick={() => run(() => save(), '正在校验订单…')}
                   >
                     <SaveOutlined aria-hidden />
@@ -925,7 +932,7 @@ function Desk({
                   </button>
                   <button
                     className="primary"
-                    disabled={!batch.revision || !!count || dirty || changed || !batch.lines.length}
+                    disabled={!batch.revision || !!count || dirty || changed}
                     onClick={() => run(() => save(true), '正在确认批次…')}
                   >
                     确认并锁定批次

@@ -40,6 +40,18 @@ test('商业化按原单核对外箱，锁定后重开并保留主数据快照',
   await expect(page.getByText(/原单第 .*DEMO-01/)).toBeVisible();
   await page.getByRole('button', { name: '查看主数据快照', exact: false }).click();
   await expect(page.getByLabel('物料编码 第1行')).toBeDisabled();
+  const batches = page.getByRole('button', { name: '发运批次', exact: true });
+  await batches.click();
+  await page.getByRole('button', { name: '进入调度复核' }).click();
+  const delta = page.getByLabel(/整批调价/);
+  await delta.fill('-5');
+  await page.getByRole('button', { name: '历史版本', exact: false }).click();
+  const earlier = page.getByRole('row').filter({ hasText: '历史草稿' }).first();
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await earlier.getByRole('button', { name: '查看快照' }).click();
+  await expect(earlier).toBeVisible();
+  await batches.click();
+  await expect(delta).toHaveValue('-5');
 });
 
 test('商业化示例可试算、重置、退出并恢复原来的未保存批次', async ({ page }) => {
@@ -310,4 +322,36 @@ test('随车保温合箱后仍可逐个追溯四行外箱', async ({ page }) => 
       page.locator('.load-inspect').getByText('frozen.json 第1页 第' + i + '行'),
     ).toBeVisible();
   }
+});
+
+test('未保存的调度调整在新建、换批次与刷新前提示，保存后不再拦截', async ({ page }) => {
+  await page.goto('/commercial/');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('载入示例').click();
+  await button('进入调度复核').click();
+  const panel = page.locator('.delivery');
+  const actual = panel.getByLabel('实托 1:S01');
+  await actual.fill('3');
+  const prompts: string[] = [];
+  page.on('dialog', async (dialog) => {
+    prompts.push(dialog.message());
+    await dialog.dismiss();
+  });
+  const preventsUnload = () =>
+    page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  expect(await preventsUnload()).toBe(true);
+  await button('＋ 新建批次').click();
+  await expect(actual).toHaveValue('3');
+  await button('重新校验并计价').click();
+  await expect(button('保存待复核方案')).toBeVisible();
+  await button('四点分车 · 随车保温').click();
+  await expect(actual).toHaveValue('3');
+  expect(prompts).toHaveLength(2);
+  expect(prompts.every((text) => text.includes('调度'))).toBe(true);
+  await button('保存待复核方案').click();
+  await expect(panel.getByText(/已保存 V1/)).toBeVisible();
+  expect(await preventsUnload()).toBe(false);
+  await button('＋ 新建批次').click();
+  await expect(panel).toHaveCount(0);
+  expect(prompts).toHaveLength(2);
 });

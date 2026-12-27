@@ -50,6 +50,7 @@ type Snapshot = {
   };
 };
 export type PlanAccess = {
+  setEdited: (edited: boolean) => void;
   api: <T>(suffix: string, data?: object) => Promise<T>;
   url: (suffix: string) => string;
 };
@@ -137,7 +138,12 @@ export function Delivery({
   const [dirty, mark] = useState(false);
   const [name, title] = useState('调度方案');
   const [checked, check] = useState(false);
-  const { api, url } = access;
+  const { api, url, setEdited } = access;
+  // Repricing clears dirty, but adjustments are not saved until a version exists.
+  useEffect(() => {
+    if (data?.version) setEdited(false);
+  }, [data, setEdited]);
+  useEffect(() => () => setEdited(false), [setEdited]);
   useEffect(() => {
     let mounted = true;
     api<Summary[]>('')
@@ -174,6 +180,7 @@ export function Delivery({
     if (snapshot.name) title(snapshot.name);
   }
   function patch(change: Partial<Config>) {
+    setEdited(true);
     edit({ ...input, ...change });
     mark(true);
     check(false);
@@ -591,13 +598,23 @@ export function Delivery({
                   <>
                     <label>
                       方案名称
-                      <input maxLength={100} value={name} onChange={(e) => title(e.target.value)} />
+                      <input
+                        maxLength={100}
+                        value={name}
+                        onChange={(e) => {
+                          setEdited(true);
+                          title(e.target.value);
+                        }}
+                      />
                     </label>
                     <label>
                       <input
                         type="checkbox"
                         checked={checked}
-                        onChange={(e) => check(e.target.checked)}
+                        onChange={(e) => {
+                          setEdited(true);
+                          check(e.target.checked);
+                        }}
                       />
                       已逐项核对实际托数或零担箱及费用
                     </label>
