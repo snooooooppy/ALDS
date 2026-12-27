@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import dataclass
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
-from typing import Any
 
 from alds.domain import engine as B
+from alds.domain.engine import canonical_data as canonical_data
+from alds.domain.engine import canonical_json as canonical_json
 
 Q2 = Decimal("0.01")
 Q4 = Decimal("0.0001")
@@ -546,7 +545,10 @@ def build_ship_units_v2(
 
     # 同一发运单元内若出现多个 project_id：容量矩阵键歧义，红级阻断、不静默取其一
     units = []
+    first_zones = {}
     for (oid, zone_id), b in sorted(buckets.items()):
+        # An excluded first zone still determines the original unit identifier.
+        first_zones.setdefault(oid, zone_id)
         if len(b["projects"]) != 1:
             issues.append(
                 B.mkissue(
@@ -576,7 +578,7 @@ def build_ship_units_v2(
         v_max = max(x["volume_l_per_unit"] for x in lines_sorted)
         units.append(
             {
-                "unit_id": oid if zone_id == units_zone_first(buckets, oid) else f"{oid}#{zone_id}",
+                "unit_id": oid if zone_id == first_zones[oid] else f"{oid}#{zone_id}",
                 "order_id": oid,
                 "zone_id": zone_id,
                 "group_id": b["group_id"],
@@ -687,34 +689,9 @@ def freeze_snapshot_v2(
         "box_geo_version": cfg.box_geo_version,
         "product_volume_ref_list": sorted(product_volume_index.keys()),
         "box_geo_ref_list": sorted(f"{s}|{b}" for (s, b) in box_geo_index),
-        "inputs_sha256": {k: _sha(canonical_data(v)) for k, v in sorted(inputs.items())},
+        "inputs_sha256": {k: B.snapshot_digest(v) for k, v in sorted(inputs.items())},
         "rate_id_list": sorted(r["rate_id"] for r in rate_index.values()),
         "issue_count": len(issues),
     }
-    payload["snapshot_sha256"] = _sha(canonical_data(payload))
+    payload["snapshot_sha256"] = B.snapshot_digest(payload)
     return payload
-
-
-def canonical_data(obj: Any) -> Any:
-    """Return a detached, JSON-compatible snapshot without encoding it as text."""
-    if isinstance(obj, Decimal):
-        return str(obj)
-    if isinstance(obj, dict):
-        return {
-            str(k): canonical_data(v) for k, v in sorted(obj.items(), key=lambda kv: str(kv[0]))
-        }
-    if isinstance(obj, (list, tuple, set)):
-        return [canonical_data(x) for x in obj]
-    return obj
-
-
-def _sha(obj):
-    return hashlib.sha256(
-        json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
-
-
-def canonical_json(obj):
-    return json.dumps(
-        canonical_data(obj), ensure_ascii=False, sort_keys=True, separators=(",", ":"), indent=2
-    )
