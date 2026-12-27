@@ -88,8 +88,7 @@
   width: 1.5em;
   height: 1.5em;
 }
-.review-summary,
-.review-issues > div {
+.review-summary {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
@@ -100,10 +99,6 @@
   position: relative;
   align-items: center;
   min-height: 22px;
-}
-.review-issues {
-  max-height: calc(5 * (1.55em + 4px));
-  overflow: auto;
 }
 .review-notice .issue-target {
   font-weight: 600;

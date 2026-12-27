@@ -217,9 +217,6 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
   const cancelled = useRef(false);
   const releaseBatch = useRef<() => void>(undefined);
   const load = useCallback(async () => {
-    if (!simulationId) {
-      return;
-    }
     setError('');
     try {
       if (report && account.id && !store.sample) {
@@ -288,10 +285,7 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
   const summaryQuery = useQuery({
     ...shipmentKey,
     refetchOnWindowFocus: false,
-    enabled:
-      !confirmed &&
-      !!simulationId &&
-      (!!simulation?.committed || (!!shipping.length && !simulation?.expired)),
+    enabled: !confirmed && (!!simulation?.committed || (!!shipping.length && !simulation?.expired)),
     networkMode: 'always',
     queryFn: async () => {
       const batch = await shipment(simulationId, shipping);
@@ -470,9 +464,6 @@ function PlanResults({ report, simulationId }: { report: string | null; simulati
   }, [matches, showToast]);
   const shippingProblem = useMemo(() => {
     if (shipping.some((o) => warnings[o.order_id])) return '调整未生效，请修正或保留原值';
-    if (shipping.some((o) => o.draft_id)) return '请先保存或撤销订单调整';
-    if (shipping.some((o) => !o.status.complete && !o.status.manual_released))
-      return '所选订单存在未解决的异常';
     return '';
   }, [shipping, warnings]);
   const lastAdjustment = useRef(0);

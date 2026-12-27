@@ -4,10 +4,7 @@ import type { components } from '@/services/generated/api-types';
 const SIMULATION_TIMEOUT_MS = 300_000;
 type Schemas = components['schemas'];
 
-export type DatasetStatus = Schemas['DatasetStatus'];
 export type DatasetStatusResponse = Schemas['DatasetStatusResponse'];
-export type DatasetPreview = Schemas['DatasetPreview'];
-export type ImportResult = Schemas['ImportResult'];
 export type OrderRow = Schemas['OrderDraftRow'];
 export type OrderListResponse = Schemas['OrderListResponse'];
 export type OrderImportResult = Schemas['OrderImportResult'];
@@ -19,11 +16,8 @@ export type OrderResult = Schemas['OrderResult'];
 export type SegmentResult = Schemas['SegmentResult'];
 export type AdjustmentResult = Schemas['AdjustmentResult'];
 export type SegmentAdjustment = Schemas['SegmentAdjustment'];
-export type ValidationResult = Schemas['ValidationResult'];
-export type CommitResult = Schemas['CommitResult'];
 export type CostSummary = Schemas['CostSummary'];
 
-const workspaceHeaders = (id: string) => ({ 'X-ALDS-Workspace': id });
 export async function getDatasets(): Promise<DatasetStatusResponse> {
   const data = await request<DatasetStatusResponse>(API_PREFIX + '/datasets');
   if (!data.workspace_id || !data.order_summary || !Array.isArray(data.suppliers))
@@ -34,92 +28,6 @@ export async function getDatasets(): Promise<DatasetStatusResponse> {
     selection.revision = data.order_summary.revision;
   }
   return data;
-}
-
-export function importDataset(
-  kind: string,
-  files: File[],
-  workspace: string,
-): Promise<ImportResult> {
-  const form = new FormData();
-  for (const file of files) {
-    form.append('files', file);
-  }
-  return request<ImportResult>(`${API_PREFIX}/datasets/${kind}/import`, {
-    method: 'POST',
-    headers: workspaceHeaders(workspace),
-    body: form,
-  });
-}
-
-export function previewDataset(kind: string, offset = 0) {
-  return request<DatasetPreview>(`${API_PREFIX}/datasets/${kind}/preview?offset=${offset}`);
-}
-
-export function editDataset(
-  preview: DatasetPreview,
-  index: number,
-  offset: number,
-  values: string[],
-  workspace: string,
-) {
-  return request<void>(`${API_PREFIX}/datasets/${preview.kind}/rows/${offset + index}`, {
-    method: 'PATCH',
-    headers: workspaceHeaders(workspace),
-    body: {
-      before: preview.rows[index].slice(0, values.length),
-      values,
-      expected_version: preview.version,
-    },
-  });
-}
-
-export const datasetExportUrl = (kind: DatasetStatus['kind']) =>
-  `${API_PREFIX}/datasets/${kind}/export`;
-export const getTemperatures = () => request<string[]>(API_PREFIX + '/datasets/temperatures');
-export const updateTemperatures = (before: string[], values: string[], workspace: string) =>
-  request<string[]>(API_PREFIX + '/datasets/temperatures', {
-    method: 'PUT',
-    headers: workspaceHeaders(workspace),
-    body: { before, values },
-  });
-export const addDatasetRow = (status: DatasetStatus, values: string[], workspace: string) =>
-  request<void>(API_PREFIX + '/datasets/' + status.kind + '/rows', {
-    method: 'POST',
-    headers: workspaceHeaders(workspace),
-    body: { values, expected_version: status.version },
-  });
-export const deleteDatasetRow = (
-  preview: DatasetPreview,
-  index: number,
-  offset: number,
-  workspace: string,
-) =>
-  request<void>(API_PREFIX + '/datasets/' + preview.kind + '/rows/' + (offset + index), {
-    method: 'DELETE',
-    headers: workspaceHeaders(workspace),
-    body: {
-      before: preview.rows[index].slice(
-        0,
-        preview.columns.filter((c) => !c.includes('自动')).length,
-      ),
-      expected_version: preview.version,
-    },
-  });
-export const validateDatasets = (origin: string) =>
-  request<string[]>(API_PREFIX + '/datasets/validate?origin=' + encodeURIComponent(origin), {
-    method: 'POST',
-  });
-
-export function clearDataset(kind: string, workspace: string): Promise<void> {
-  return request<void>(`${API_PREFIX}/datasets/${kind}`, {
-    method: 'DELETE',
-    headers: workspaceHeaders(workspace),
-  });
-}
-
-export function templateUrl(kind: string): string {
-  return `${API_PREFIX}/templates/${kind}`;
 }
 
 export function getOrders(): Promise<OrderListResponse> {
@@ -238,20 +146,6 @@ export function saveAdjustment(
     method: 'PATCH',
     body,
   });
-}
-
-export function validateSimulation(simulationId: string): Promise<ValidationResult> {
-  return request<ValidationResult>(`${API_PREFIX}/simulations/${simulationId}/validation`);
-}
-
-export function commitSimulation(simulationId: string): Promise<CommitResult> {
-  return request<CommitResult>(`${API_PREFIX}/simulations/${simulationId}/commit`, {
-    method: 'POST',
-  });
-}
-
-export function exportUrl(simulationId: string, kind: 'simulation' | 'appointment'): string {
-  return `${API_PREFIX}/simulations/${simulationId}/exports/${kind}`;
 }
 
 export function shutdownApplication(): Promise<{ status: string }> {

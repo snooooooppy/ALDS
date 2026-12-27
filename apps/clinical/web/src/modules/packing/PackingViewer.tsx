@@ -709,11 +709,6 @@ export function Inspection({
           {options.length > 1 && (
             <details className="pv-compare">
               <summary>同箱对比 · 毫米</summary>
-              {options.length < options.length && (
-                <p className="pv-hint">
-                  本箱共 {options.length} 种摆法，当前为方式 {(mode % options.length) + 1}。
-                </p>
-              )}
               <LayoutComparison key={box} bin={bin} options={options} />
             </details>
           )}

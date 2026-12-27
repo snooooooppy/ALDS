@@ -169,10 +169,6 @@
 .dispatch-panel a:hover {
   text-decoration: underline;
 }
-.dcard:target {
-  outline: 2px solid var(--brand);
-  outline-offset: 3px;
-}
 @media (max-width: 960px) {
   .dispatch-bar {
     flex-wrap: wrap;
@@ -366,8 +362,6 @@
 .qty {
   font-family: ui-monospace, 'SFMono-Regular', monospace;
 }
-.tag-ok,
-.tag-warn,
 .zone,
 .review-input.zone_raw {
   display: inline-block;
@@ -377,17 +371,11 @@
   font-size: 12px;
   font-weight: 600;
 }
-.tag-ok,
 .zone.ambient,
 .review-input.ambient {
   background: #ecfdf5;
   color: #047857;
   border-color: #a7f3d0;
-}
-.tag-warn {
-  background: #fff7ed;
-  color: #9a3412;
-  border-color: #fed7aa;
 }
 .zone.cool,
 .review-input.cool {

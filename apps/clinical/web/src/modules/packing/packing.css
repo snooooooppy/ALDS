@@ -357,12 +357,6 @@
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.pv > header small {
-  display: block;
-  color: #64748b;
-  font-size: 13px;
-  margin-top: 3px;
-}
 .pv > header button {
   font-size: 20px;
   width: 32px;
@@ -488,16 +482,12 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.pv-suppliers .pv-controls,
-.pv-suppliers h4 {
+.pv-suppliers .pv-controls {
   width: 100%;
 }
 .pv-suppliers button.pv-plan {
   flex: 1 1 100%;
   min-width: 0;
-}
-.pv-suppliers button.pv-bin {
-  width: auto;
 }
 .pv-flat {
   padding: 76px 12px 0;
@@ -539,8 +529,6 @@
 }
 @container packing-viewer (max-width: 850px) {
   .pv-layout {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(480px, calc(100dvh - 140px)) auto auto;
     height: auto;
   }
   .pv-layout main,
