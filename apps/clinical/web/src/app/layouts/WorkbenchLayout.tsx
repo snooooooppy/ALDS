@@ -9,7 +9,7 @@ import './decision.css';
 import { ReleaseNotes } from '@alds/release-notes';
 import { useWorkbenchStore } from '@/stores/workbenchStore';
 import { useState, useRef, useEffect } from 'react';
-import { NavLink, useLocation, useNavigation, useNavigate } from 'react-router-dom';
+import { NavLink, useLocation, useMatch, useNavigation, useNavigate } from 'react-router-dom';
 import { PackingLoader } from '@/shared/components/AsyncState';
 import { AppstoreOutlined } from '@ant-design/icons';
 import { shutdownApplication, exitSample, getDatasets } from '@/services/api';
@@ -44,7 +44,7 @@ export function WorkbenchLayout() {
   useNavigationGuard();
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const route = pathname.replace(/\/+$/, '');
+  const route = '/' + (useMatch('/:page')?.params.page?.toLowerCase() ?? '');
   const stage = steps.find((s) => s.to === route)?.index || 0;
   const { data: tasks } = useTasks(!sample);
   const [finished, setFinished] = useState('');
@@ -57,12 +57,12 @@ export function WorkbenchLayout() {
         sessionStorage.removeItem(key);
         if (
           task.id !== selection.batch ||
-          (pathname !== '/order-verification' && pathname !== '/simulation-results')
+          (route !== '/order-verification' && route !== '/simulation-results')
         )
           setFinished(task.number + ' · ' + statusLabel[task.status]);
       }
     }
-  }, [tasks, pathname, sample]);
+  }, [tasks, route, sample]);
   const navigation = useNavigation();
   const changingPage =
     navigation.location &&
@@ -219,11 +219,7 @@ export function WorkbenchLayout() {
           />
         )
       }
-      wide={
-        pathname.startsWith('/order-verification') ||
-        pathname.startsWith('/simulation-results') ||
-        pathname.startsWith('/master-data')
-      }
+      wide={stage > 1 || route === '/master-data'}
     >
       {finished && !sample && (
         <div className="task-finished" role="status">
@@ -239,7 +235,7 @@ export function WorkbenchLayout() {
           </button>
         </div>
       )}
-      <TaskGate />
+      <TaskGate route={route} />
     </WorkbenchFrame>
   );
 }

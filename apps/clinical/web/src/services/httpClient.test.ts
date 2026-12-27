@@ -98,6 +98,8 @@ describe('request', () => {
   });
 
   it('adds the local session token to mutating requests', async () => {
+    vi.resetModules();
+    const { request } = await import('./httpClient');
     const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/session')) {
@@ -117,36 +119,32 @@ describe('request', () => {
     expect(init?.headers).toMatchObject({ 'X-ALDS-Token': 'token-1' });
   });
 
-  it('refreshes the session token once after a backend restart', async () => {
-    let sampleCalls = 0;
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes('/session')) {
-        return jsonResponse({ token: 'fresh-token' });
-      }
-      if (url.includes('/orders/sample')) {
-        sampleCalls += 1;
-        if (sampleCalls === 1) {
-          return jsonResponse(
-            {
-              code: 'INVALID_SESSION_TOKEN',
-              message: '会话令牌无效',
-              details: [],
-              request_id: '',
-            },
-            403,
-          );
-        }
-        return jsonResponse({ imported: 64 });
-      }
-      return jsonResponse({});
-    });
+  it.each([200, 403])('后端重启后只刷新一次令牌，重试返回 %i', async (status) => {
+    vi.resetModules();
+    const { request } = await import('./httpClient');
+    const expired = { code: 'INVALID_SESSION_TOKEN', message: '会话令牌无效' };
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'old' }))
+      .mockResolvedValueOnce(jsonResponse(expired, 403))
+      .mockResolvedValueOnce(jsonResponse({ token: 'new' }))
+      .mockResolvedValueOnce(jsonResponse(status === 200 ? { imported: 64 } : expired, status));
     vi.stubGlobal('fetch', fetchMock);
-
-    await expect(request('/api/v1/orders/sample', { method: 'POST' })).resolves.toEqual({
-      imported: 64,
-    });
-    expect(sampleCalls).toBe(2);
+    const path = '/api/v1/orders/sample';
+    const result = request(path, { method: 'POST' });
+    if (status === 200) await expect(result).resolves.toEqual({ imported: 64 });
+    else await expect(result).rejects.toMatchObject({ code: expired.code, status });
+    expect(
+      fetchMock.mock.calls.map(([url, init]) => [
+        url,
+        new Headers(init?.headers).get('X-ALDS-Token'),
+      ]),
+    ).toEqual([
+      ['/api/v1/session', null],
+      [path, 'old'],
+      ['/api/v1/session', null],
+      [path, 'new'],
+    ]);
   });
 });
 

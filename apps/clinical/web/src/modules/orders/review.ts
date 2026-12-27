@@ -1,4 +1,4 @@
-import { ORDER_COLUMNS, orderKey } from '@/config/orderColumns';
+import { ORDER_COLUMNS, orderFields, reservedInOrderId } from '@/config/orderColumns';
 import type { OrderRow, ReviewLine } from '@/services/api';
 export type Draft = Omit<OrderRow, 'qty'> & { qty: string };
 export type Key = keyof Draft;
@@ -25,14 +25,18 @@ export const labels: Partial<Record<Key, string>> = {
   drug_sap: 'SAP 编码',
   zone_raw: '温区',
 };
-export function invalid(key: Key, value: string) {
+export function fieldError(key: Key, value: string) {
   if (key === 'qty')
-    return (
-      !/^\d+(?:\.0+)?$/.test(value.trim()) ||
-      !Number.isSafeInteger(Number(value)) ||
-      Number(value) <= 0
-    );
-  return required.includes(key) && (!value.trim() || value.trim().length > 128);
+    return /^\d+(?:\.0+)?$/.test(value.trim()) &&
+      Number.isSafeInteger(Number(value)) &&
+      Number(value) > 0
+      ? ''
+      : '数量必须为正整数';
+  if (orderFields.some((field) => field === key) && reservedInOrderId.test(value))
+    return '编号不能包含保留字符 |、/ 或 #';
+  return required.includes(key) && (!value.trim() || value.trim().length > 128)
+    ? '不能为空且最多 128 个字符'
+    : '';
 }
 
 // Draft rows are immutable. Keep the remote payload stable for edits to unrelated fields.
@@ -91,36 +95,8 @@ const invalidByRow = new WeakMap<Draft, Key[]>();
 export function invalidFields(row: Draft) {
   let keys = invalidByRow.get(row);
   if (!keys) {
-    keys = ORDER_COLUMNS.filter(({ key }) => invalid(key, row[key] ?? '')).map(({ key }) => key);
+    keys = ORDER_COLUMNS.filter(({ key }) => fieldError(key, row[key] ?? '')).map(({ key }) => key);
     invalidByRow.set(row, keys);
   }
   return keys;
-}
-
-export function firstError(rows: Draft[]) {
-  for (const [i, row] of rows.entries()) {
-    const key = invalidFields(row)[0];
-    if (!key) continue;
-    const label = ORDER_COLUMNS.find((c) => c.key === key)!.label;
-    return {
-      index: i,
-      key,
-      message:
-        '第 ' +
-        (i + 1) +
-        ' 行' +
-        label +
-        (key === 'qty' ? '必须为正整数' : '不能为空且最多 128 个字符'),
-    };
-  }
-}
-
-// A single flagged line holds the whole ticket, but not other centers with the same plan ID.
-export function eligiblePlans(lines: ReviewLine[], issues: { row: number }[]) {
-  const tickets = new Map(lines.map((line) => [orderKey(line), line.plan_id.trim()]));
-  for (const { row } of issues) {
-    const line = lines[row - 1];
-    if (line) tickets.delete(orderKey(line));
-  }
-  return [...tickets.values()];
 }

@@ -8,29 +8,27 @@ import { LoadingState, ErrorState } from '@/shared/components/AsyncState';
 import { useToast } from '@/shared/hooks/useToast';
 import { ask } from '@/shared/components/decision';
 
-export function TaskGate() {
-  const { pathname, search } = useLocation();
+export function TaskGate({ route }: { route: string }) {
+  const { search } = useLocation();
   const sample = useWorkbenchStore((s) => s.sample);
   const sid = useWorkbenchStore((s) => s.simulationId);
-  const report = new URLSearchParams(search).get('report');
-  if (pathname === '/master-data' && !account.maintain && !sample)
+  const results = route === '/simulation-results';
+  const report = results && new URLSearchParams(search).get('report');
+  if (route === '/master-data' && !account.maintain && !sample)
     return <Navigate replace to="/data-preparation" />;
-  if (!['/order-verification', '/simulation-results'].includes(pathname)) return <Outlet />;
+  if (route !== '/order-verification' && !results) return <Outlet />;
   if (sample && report) return <Navigate replace to="/data-preparation" />;
   if (report) return <Outlet />;
   if (!account.id || sample) {
-    if (pathname === '/simulation-results' && !sid)
-      return <Navigate replace to="/data-preparation" />;
-    if (sample && sid && pathname === '/order-verification')
-      return <Navigate replace to="/simulation-results" />;
+    if (results && !sid) return <Navigate replace to="/data-preparation" />;
+    if (sample && sid && !results) return <Navigate replace to="/simulation-results" />;
     return <Outlet />;
   }
   if (!selection.batch) return <Navigate replace to="/data-preparation" />;
-  return <PersonalTask key={pathname + search} />;
+  return <PersonalTask key={route + search} results={results} search={search} />;
 }
 
-function PersonalTask() {
-  const { pathname, search } = useLocation();
+function PersonalTask({ results, search }: { results: boolean; search: string }) {
   const [task, setTask] = useState<Task>();
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
@@ -99,10 +97,8 @@ function PersonalTask() {
   if (task.status === 'expired' || task.status === 'abandoned')
     return <Navigate replace to={'/history?q=' + encodeURIComponent(task.number)} />;
   const result = ['pending', 'confirmed'].includes(task.status);
-  if (result && pathname !== '/simulation-results')
-    return <Navigate replace to={'/simulation-results' + search} />;
-  if (!result && pathname !== '/order-verification')
-    return <Navigate replace to={'/order-verification' + search} />;
+  if (result && !results) return <Navigate replace to={'/simulation-results' + search} />;
+  if (!result && results) return <Navigate replace to={'/order-verification' + search} />;
   return (
     <>
       {readOnly && (

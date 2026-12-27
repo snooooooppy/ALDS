@@ -1,5 +1,87 @@
 import { test, expect } from '@playwright/test';
 
+test('切换主数据页签取消正在读取的预览，旧响应不能覆盖新文件', async ({ page }) => {
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const preview = '**/api/v1/master/pv/preview';
+  await page.route(
+    preview,
+    async (route) => {
+      await delayed;
+      await route.fulfill({ json: [{ sap_code: 'OLD' }] });
+    },
+    { times: 1 },
+  );
+  await page.goto('/master-data#pv');
+  const upload = (name: string) =>
+    page.locator('input[type=file]').setInputFiles({
+      name,
+      mimeType: 'text/csv',
+      buffer: Buffer.from(
+        '物料编码,药品/物料名称,默认存储温区,长（mm）,宽（mm）,高（mm）\nNEW,试剂,2-8℃,90,10,20',
+      ),
+    });
+  const drawer = page.getByRole('dialog', { name: '批量导入预览' });
+  try {
+    const started = page.waitForRequest(preview);
+    await upload('旧文件.csv');
+    await started;
+    const boxes = page.getByRole('link', { name: /箱型规格/ });
+    await boxes.click();
+    await expect(boxes).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('button', { name: '批量导入 Excel' })).toBeEnabled();
+    await expect(drawer).toHaveCount(0);
+    const products = page.getByRole('link', { name: /产品包装尺寸/ });
+    await products.click();
+    await expect(products).toHaveAttribute('aria-current', 'page');
+    await upload('新文件.csv');
+    await expect(drawer).toContainText('新文件.csv');
+  } finally {
+    release();
+  }
+  await expect(drawer.getByLabel('物料编码 第1行')).toHaveValue('NEW');
+  await expect(drawer).not.toContainText('旧文件.csv');
+});
+
+test('主数据的待修正筛选同时遵守供应商及搜索条件', async ({ page }) => {
+  await page.route('**/api/v1/master', async (route) => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    const box = {
+      supplier_id: 'S1',
+      box_id: 'A1',
+      inner_l_mm: '-1',
+      inner_h_mm: '10',
+      inner_w_mm: '20',
+      enabled: '1',
+      temperature: '2-8℃',
+    };
+    snapshot.data.geo = [
+      box,
+      { ...box, supplier_id: 'S2', box_id: 'A2' },
+      { ...box, box_id: 'A3', inner_l_mm: '30' },
+    ];
+    await route.fulfill({ response, json: snapshot });
+  });
+  await page.goto('/master-data#geo');
+  const rows = page.locator('.mc-table tr.ant-table-row');
+  await expect(rows).toHaveCount(3);
+  await page.getByRole('combobox', { name: '筛选测算状态' }).selectOption('errors');
+  await expect(rows).toHaveCount(2);
+  await page.getByRole('combobox', { name: '筛选供应商' }).selectOption('S1');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAttribute('data-row-key', 'geo0');
+  const search = page.getByRole('searchbox', { name: '搜索' });
+  await search.fill('A2');
+  await expect(rows).toHaveCount(0);
+  await search.fill('a1');
+  await expect(rows).toHaveCount(1);
+  await page.getByRole('button', { name: '重置', exact: true }).click();
+  await expect(rows).toHaveCount(3);
+});
+
 test('报价按页读取，跨页更改和删除只提交差异', async ({ page }) => {
   const posted: unknown[] = [];
   const drafts: string[] = [];
