@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator, Sequence
 from dataclasses import asdict, replace
 from decimal import ROUND_HALF_UP, Decimal
@@ -25,10 +26,15 @@ from alds.shared.errors import AppError
 Q2 = Decimal("0.01")
 
 
-def order_id(row: dict[str, Any]) -> str:
-    return "|".join(
-        str(row.get(key, "") or "").strip() for key in ("plan_id", "center_id", "center_sap")
-    )
+def order_id(row: dict[str, Any], *, validate: bool = False) -> str:
+    fields = [str(row.get(k, "") or "").strip() for k in ("plan_id", "center_id", "center_sap")]
+    oid = "|".join(fields)
+    if oid.count("|") == 2 and "/" not in oid and "#" not in oid:
+        return oid
+    if validate:
+        raise AppError("ORDER_ID_INVALID", f"订单 {oid} 的编号含保留字符 |、/ 或 #", 422)
+    # A draft may still be corrected. Keep its key distinct from every valid ticket.
+    return "#" + json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
 
 
 def issue_details(
@@ -217,10 +223,6 @@ def run_scope(
             422,
             [{"row": int(n), "field": "order_id", "value": raw[n]["order_id"]} for n in missing],
         )
-    for row in raw.values():
-        oid = row["order_id"]
-        if oid.count("|") != 2 or "/" in oid or "#" in oid:
-            raise AppError("ORDER_ID_INVALID", f"订单 {oid} 的编号含保留字符 |、/ 或 #", 422)
     if any(len(unit["unit_id"]) > 128 for unit in units):
         raise AppError("ORDER_ID_INVALID", "订单与温区组合编号超过 128 个字符", 422)
     for unit in units:

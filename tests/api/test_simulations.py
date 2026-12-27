@@ -208,7 +208,9 @@ def test_create_simulation_and_adjust_one_order(client: TestClient) -> None:
     )
     assert preview.status_code == 200, preview.text
     assert preview.json()["revision"] == 1
-    for proposal in preview.json()["order"]["proposals"]:
+    proposals = preview.json()["order"]["proposals"]
+    assert target["selected_supplier_id"] in {entry["supplier_id"] for entry in proposals}
+    for proposal in proposals:
         if proposal["supplier_id"] != target["selected_supplier_id"]:
             assert proposal in target["proposals"]
             continue
@@ -1185,3 +1187,27 @@ def test_master_calculation_settings_survive_restart_and_isolate_sample(tmp_path
         assert "compare_multi_box_cost" not in parameters
         assert parameters["rules"]["products"]["SAP1"]["rotations"] == ["XYZ"]
         assert parameters["rules"]["boxes"][0]["reserved_height_mm"] == 5
+
+
+def test_reserved_ticket_fields_do_not_merge_before_validation(client: TestClient) -> None:
+    _seed_datasets(client)
+    rows = [
+        dict(_order_row("A|B", "C", "1"), 收货中心SAP编号="01", 药物SAP编码="UNKNOWN"),
+        dict(_order_row("A", "B|C", "1"), 收货中心SAP编号="01"),
+    ]
+    result = (
+        client.post("/api/v1/orders/import", files={"file": ("orders.csv", _order_csv(rows))})
+        .raise_for_status()
+        .json()
+    )
+    assert result["imported"] == 2
+    overview = client.get("/api/v1/datasets").raise_for_status().json()["order_summary"]
+    assert overview["ticket_count"] == 2
+    calculation = client.post("/api/v1/simulations", json={"parameters": {"suppliers": ["S1"]}})
+    assert calculation.status_code == 422
+    assert calculation.json()["code"] == "ORDER_ID_INVALID"
+    corrected = [dict(row, plan_id="A", center_id="C", drug_sap="SAP1") for row in result["orders"]]
+    client.put(
+        "/api/v1/orders", json={"rows": corrected, "revision": overview["revision"]}
+    ).raise_for_status()
+    assert [order["order_id"] for order in _create(client)["orders"]] == ["A|C|01"]
