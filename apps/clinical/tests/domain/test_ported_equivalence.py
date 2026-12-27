@@ -32,6 +32,18 @@ def test_quote_columns_preserve_source_and_round_the_price() -> None:
     assert record["rate_id"] == "quote:rates.csv#5"
 
 
+def test_quote_aliases_preserve_source_and_drop_retired_columns() -> None:
+    common = {"_file": "rates.csv", "_row": 8, "unit_price": "100.005"}
+    old = {"备注": "旧字段", "currency": "CNY", "时效（小时）": "24"}
+    rows = adjustments.normalize_quote_rows(
+        [
+            {**common, **old, "供应商编码": "A", "supplier_id": "B"},
+            {**common, **old, "supplier_id": "B", "供应商编码": "A"},
+        ]
+    )
+    assert rows == [{**common, "supplier_id": "B"}, {**common, "supplier_id": "A"}]
+
+
 def test_volume_report_flags_conflicts_without_changing_limits() -> None:
     unit = {"project_id": "P1", "unit_id": "O1", "v_max": Decimal("1.2")}
     limits = {"B1": 6, "B2": 5}
