@@ -120,7 +120,6 @@ class Job:
     done: int = 0
     error: str = ""
     pages: list[dict] = field(default_factory=list)
-    baseline: list[dict] = field(default_factory=list)
 
 
 class Jobs:
@@ -204,7 +203,6 @@ class Jobs:
             job.version = cached.pop("version")
             job.snapshot = cached
             job.pages = cached["pages"]
-            job.baseline = cached["baseline"]
             job.done = job.total = len(job.pages)
             return
         if self.mode == "rapid":
@@ -264,7 +262,6 @@ class Jobs:
             live=self.live,
         )
         job.snapshot = snapshot
-        job.baseline = baseline
         job.pages = pages
 
 
