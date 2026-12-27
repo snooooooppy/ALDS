@@ -152,12 +152,6 @@ class SimulationService:
                 refresh_quotes(session.result)
             session = self._store.attach(session)
 
-    def _publication(self, sid: str) -> AbstractContextManager[None]:
-        write = write_context.get()
-        if self._datasets.journal and write:
-            return Calculations(self._datasets.journal).publication(write.owner, write.batch, sid)
-        return nullcontext()
-
     def _create_session(
         self,
         parameters: dict[str, Any],
@@ -323,7 +317,7 @@ class SimulationService:
                 run_scope(
                     ctx,
                     scope,
-                    suppliers_override=selected,
+                    suppliers=selected,
                     rate_index=rate_index,
                     rate_issues=rate_issues,
                 )
@@ -619,7 +613,7 @@ class SimulationService:
                     files,
                 )
             else:
-                self.archive.confirm(session, batch, summary, self._publication(sid))
+                self.archive.confirm(session, batch, summary)
             session.shipment_ids = batch.order_ids
             session.files = summary["files"]
             session.committed = True

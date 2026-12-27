@@ -2,7 +2,6 @@
 
 from collections import Counter, defaultdict
 from collections.abc import Callable
-from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from decimal import Decimal
 from io import BytesIO
@@ -192,10 +191,9 @@ class ReportArchive:
         source: SimulationSession,
         batch: SimulationSession,
         summary: dict[str, Any],
-        publication: AbstractContextManager[None] | None = None,
     ) -> None:
         files = self.build_files(batch, summary)
-        with publication or nullcontext(), self.lock:
+        with self.lock:
             if source.expired:
                 raise AppError("SIMULATION_EXPIRED", "测算已过期", 409)
             self.entries[batch.simulation_id] = (summary, files)

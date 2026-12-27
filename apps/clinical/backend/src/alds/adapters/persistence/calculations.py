@@ -323,21 +323,6 @@ class Calculations:
                 )
             return status == "succeeded"
 
-    @contextmanager
-    def publication(self, owner: int, batch: str, jid: str) -> Iterator[None]:
-        # Only the final in-memory publication is serialized with concurrent writes.
-        with self.connect(True) as db:
-            if not db.execute(
-                """SELECT 1 FROM calculation_job j
-                JOIN clinical_account a ON a.id=j.owner AND a.enabled
-                JOIN order_batch b ON b.id=j.batch AND b.status='active'
-                WHERE j.owner=? AND j.batch=? AND j.id=? AND j.status='succeeded'""",
-                (owner, batch, jid),
-            ).fetchone():
-                raise AppError("SIMULATION_EXPIRED", "测算依据已更新或账号已停用", 409)
-            check_editor(db, owner, batch)
-            yield
-
     def result(self, owner: int, batch: str, jid: str) -> Row:
         with self.connect() as db:
             record = db.execute(

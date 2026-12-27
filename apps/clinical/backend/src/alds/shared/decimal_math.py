@@ -5,7 +5,6 @@ from __future__ import annotations
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 CENT = Decimal("0.01")
-HUNDRED = Decimal("100")
 
 
 def quantize_money(value: Decimal) -> Decimal:
@@ -16,15 +15,6 @@ def quantize_money(value: Decimal) -> Decimal:
 def money_str(value: Decimal) -> str:
     """API 传输用十进制定点字符串，如 ``123.45``。"""
     return format(quantize_money(value), ".2f")
-
-
-def to_cents(value: Decimal) -> int:
-    """转整数分；先量化再转整数，避免浮点误差。"""
-    return int((quantize_money(value) * HUNDRED).to_integral_value())
-
-
-def from_cents(cents: int) -> Decimal:
-    return quantize_money(Decimal(cents) / HUNDRED)
 
 
 def parse_money(value: object) -> Decimal:
