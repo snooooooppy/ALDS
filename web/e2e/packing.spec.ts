@@ -626,9 +626,15 @@ test('pastes a rectangle across virtual rows and rejects overflow atomically', a
   const invalid = page.getByLabel('第 60 行医院名称', { exact: true });
   await expect(invalid).toBeFocused();
   await invalid.fill('0059');
+  const correction = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' &&
+      new URL(response.url()).pathname === '/api/v1/orders',
+  );
   await page.getByRole('button', { name: /保存订单/ }).click();
-  await expect(page.getByText('订单已保存', { exact: true })).toBeVisible();
+  expect((await correction).ok()).toBe(true);
   const saved = await (await page.request.get('/api/v1/orders')).json();
+  expect(saved.rows[59]).toMatchObject({ submitter: '待验证', hospital_name: '0059' });
   expect(saved.rows[63]).toMatchObject({
     submitter: '申请63',
     hospital_name: '0063',
