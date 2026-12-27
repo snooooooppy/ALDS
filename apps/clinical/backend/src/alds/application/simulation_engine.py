@@ -178,27 +178,19 @@ def _confirm_order(
 def run_scope(
     ctx: dict[str, Any],
     scope: str,
-    suppliers_override: list[str] | None = None,
     *,
-    rate_index: dict[Any, Any] | None = None,
-    rate_issues: Sequence[Any] = (),
-    selection_cache: dict[str, dict[str, Any]] | None = None,
+    suppliers: list[str],
+    rate_index: dict[Any, Any],
+    rate_issues: Sequence[Any],
 ) -> dict[str, Any]:
     """按指定供应商范围生成整票推荐。"""
     cfg = ctx["cfg"]
     issues: list[Any] = []
     crosscheck: list[Any] = []
-    if suppliers_override is None:
-        mode, suppliers = capacity.resolve_scope(scope, ctx["suppliers"])
-    else:
-        unknown = [supplier for supplier in suppliers_override if supplier not in ctx["suppliers"]]
-        if unknown:
-            raise AppError(
-                "SCOPE_SUPPLIER_UNKNOWN",
-                f"供应商不在箱型规格中：{unknown}",
-                422,
-            )
-        mode, suppliers = "multi", sorted(set(suppliers_override))
+    unknown = [supplier for supplier in suppliers if supplier not in ctx["suppliers"]]
+    if unknown:
+        raise AppError("SCOPE_SUPPLIER_UNKNOWN", f"供应商不在箱型规格中：{unknown}", 422)
+    suppliers = sorted(set(suppliers))
 
     pv = {}
     for code, row in ctx["products"].items():
@@ -231,11 +223,7 @@ def run_scope(
             item["volume_l"] = item["volume_l_per_unit"] * item["qty"]
             row = raw[item["line_no"]]
             item.update(drug_name=row["drug_name"] or item["sap_code"], unit=row["unit"])
-    if rate_index is None:
-        rate_index = pricing.build_rate_index(ctx["rates"], [], issues)
-    else:
-        # Keep rate diagnostics after unit diagnostics, as in a standalone run.
-        issues.extend(rate_issues)
+    issues.extend(rate_issues)
 
     by_order: dict[str, list[dict[str, Any]]] = {}
     for unit in units:
@@ -259,7 +247,7 @@ def run_scope(
                         packing.selection_problem(ctx, unit, sid, geo, rate_index),
                     )
 
-    cache = selection_cache if selection_cache is not None else {}
+    cache: dict[str, dict[str, Any]] = {}
     progress = ctx.get("progress")
     if progress:
         progress(f"正在校验 {len(units)} 个温区装箱单元")
@@ -419,7 +407,7 @@ def run_scope(
                 "proposals": proposals,
                 "recommended_supplier": recommended,
                 "selected_supplier": recommended,
-                "selection_source": "recommended_auto" if mode == "multi" else "single_scope",
+                "selection_source": "recommended_auto",
             }
         )
 
@@ -458,7 +446,7 @@ def run_scope(
     snapshot = V.freeze_snapshot_v2(cfg, inputs, rate_index, issues, pv, geo)
     return {
         "scope": scope,
-        "mode": mode,
+        "mode": "multi",
         "suppliers": suppliers,
         "batch": snapshot,
         "units": [

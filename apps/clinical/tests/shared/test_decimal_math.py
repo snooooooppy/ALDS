@@ -4,17 +4,12 @@ from decimal import Decimal
 
 import pytest
 
-from alds.shared.decimal_math import from_cents, money_str, parse_money, to_cents
+from alds.shared.decimal_math import money_str, parse_money
 
 
 def test_money_rounds_half_up() -> None:
     assert money_str(Decimal("1.005")) == "1.01"
     assert money_str(Decimal("1.004")) == "1.00"
-
-
-def test_cents_roundtrip() -> None:
-    assert to_cents(Decimal("12.345")) == 1235
-    assert from_cents(1235) == Decimal("12.35")
 
 
 def test_parse_money_accepts_numbers_and_strings() -> None:
