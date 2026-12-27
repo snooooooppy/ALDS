@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, refactor-v2]
+    branches: [main]
   pull_request:
-    branches: [main, refactor-v2]
+    branches: [main]
 
 jobs:
   python:

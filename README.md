@@ -1,5 +1,7 @@
 # ALDS · 临床冷链箱型智能推荐工作台
 
+> **选择工作分支**　[uat](https://github.com/snooooooppy/ALDS/tree/uat) 用于临床验收与内网离线交付，[dev](https://github.com/snooooooppy/ALDS/tree/dev) 用于开发和商业化联调。本页 `main` 保留 Windows 单机版基线。详见[临床同步与独立发版说明](https://github.com/snooooooppy/ALDS/blob/uat/docs/migration/clinical-sync.md)。
+
 面向内部业务人员的 Windows 单机离线工作台：导入报价、箱型、产品尺寸与当次订单，按温区逐段推荐箱型、多供应商并列比价、支持人工调整，最后校验并导出模拟结果与预约单。
 
 > 仓库内全部为模拟测试数据，不代表任何真实报价、订单或供应商价格。
