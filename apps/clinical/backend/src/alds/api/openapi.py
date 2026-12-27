@@ -6,7 +6,6 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
-from pydantic import BaseModel
 
 from alds.api.schemas.registry import CONTRACT_MODELS
 
@@ -31,7 +30,3 @@ def build_openapi(app: FastAPI) -> dict[str, Any]:
     _inject_contract_models(schema)
     app.openapi_schema = schema
     return schema
-
-
-def contract_models() -> tuple[type[BaseModel], ...]:
-    return CONTRACT_MODELS

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from alds.domain.master import FIELDS, KEYS
+from alds.domain.master import FIELDS
 from alds.shared.dataset_kinds import DatasetKind
 from alds.shared.errors import AppError
 
@@ -18,7 +18,6 @@ class DatasetSpec:
     columns: tuple[str, ...]
     labels: Mapping[str, str]
     aliases: Mapping[str, str]
-    duplicate_key: tuple[str, ...]
 
 
 def _core(kind: DatasetKind, label: str, required: bool) -> DatasetSpec:
@@ -31,7 +30,6 @@ def _core(kind: DatasetKind, label: str, required: bool) -> DatasetSpec:
         columns=columns,
         labels=labels,
         aliases={**{k: k for k in labels}, **{v: k for k, v in labels.items()}},
-        duplicate_key=KEYS[kind.value],
     )
 
 
@@ -48,9 +46,6 @@ def _build_specs() -> dict[DatasetKind, DatasetSpec]:
 class DatasetCatalog:
     def __init__(self) -> None:
         self._specs = _build_specs()
-
-    def kinds(self) -> tuple[DatasetKind, ...]:
-        return tuple(self._specs)
 
     def all(self) -> tuple[DatasetSpec, ...]:
         return tuple(self._specs.values())

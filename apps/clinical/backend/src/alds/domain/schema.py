@@ -660,32 +660,6 @@ BACKUP_CASES = [
 ]
 
 
-def run_backup_cases() -> list:
-    """执行 7 条固定用例，返回独立分组的自检结果（不并入 29 条原断言）。"""
-    checks = []
-    for case in BACKUP_CASES:
-        details, ok = [], True
-        for raw in case["raws"]:
-            got = split_backup(raw)
-            good = (
-                got.name == case["name_expected"]
-                and got.contact == case["contact_expected"]
-                and got.need_review == case["need_review"]
-            )
-            ok = ok and good
-            details.append(
-                f"{raw!r} → 收货人={got.name!r} 联系方式={got.contact!r} 待复核={got.need_review}"
-            )
-        checks.append(
-            {
-                "name": f"Backup {case['id']} {case['name']}",
-                "pass": ok,
-                "detail": "；".join(details),
-            }
-        )
-    return checks
-
-
 # ===========================================================================
 # 6. 导出列号自动推导（取消 39 / 33 等裸列号硬编码）
 # ===========================================================================
