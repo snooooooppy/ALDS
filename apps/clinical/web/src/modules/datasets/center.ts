@@ -137,10 +137,14 @@ export function blank(tab: Tab, r: Row = {}): Row {
   if (tab === 'zones' || tab === 'geo') row.enabled ??= '1';
   return row;
 }
-export async function preview(tab: Tab, file: File) {
+export async function preview(tab: Tab, file: File, signal: AbortSignal) {
   const form = new FormData();
   form.append('file', file);
-  const rows = await request<Row[]>(url + '/' + tab + '/preview', { method: 'POST', body: form });
+  const rows = await request<Row[]>(url + '/' + tab + '/preview', {
+    method: 'POST',
+    body: form,
+    signal,
+  });
   return rows.map((r) => blank(tab, r));
 }
 export const numeric = (k: string) =>

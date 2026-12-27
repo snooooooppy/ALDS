@@ -1,6 +1,6 @@
 import { orderKey, ORDER_COLUMNS } from '@/config/orderColumns';
 import type { OrderIssue } from '@/services/api';
-import { invalidFields, type Draft, type Key } from './review';
+import { fieldError, invalidFields, type Draft, type Key } from './review';
 
 export type Severity = 'warning' | 'deferred' | 'invalid';
 export type Issue = {
@@ -70,7 +70,7 @@ export function describeReview(
         key,
         master: null,
         severity: 'invalid',
-        message: key === 'qty' ? '数量必须为正整数' : '不能为空且最多 128 个字符',
+        message: fieldError(key, row[key] ?? ''),
       });
     }
   });

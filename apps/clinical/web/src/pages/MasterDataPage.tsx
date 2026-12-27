@@ -3,7 +3,7 @@ import { useLeaveGuard } from '@/shared/hooks/useLeaveGuard';
 import { useQuotePage } from '@/modules/datasets/useQuotePage';
 import { MasterRecovery } from '@/modules/datasets/MasterRecovery';
 import { account, request } from '@/services/httpClient';
-import { useEffect, useRef, useState, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useMemo } from 'react';
 import { Form, Modal } from 'antd';
 import { checkImpact } from '@/modules/datasets/impact';
 import { CalculationForm } from '@/modules/datasets/CalculationForm';
@@ -148,8 +148,18 @@ function Editor({
     [supplier, choose] = useState(''),
     [zone, filter] = useState(''),
     [state, filterState] = useState('');
-  const [batch, setBatch] = useState<Row[] | null>(null),
-    [filename, fileName] = useState('');
+  const [batch, setBatch] = useState<{
+    tab: typeof tab;
+    rows: Row[];
+    filename: string;
+    signal: AbortSignal;
+  } | null>(null);
+  const previewRequest = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    setBatch(null);
+    setOperation((current) => (current === 'preview' ? null : current));
+    return () => previewRequest.current?.abort();
+  }, [tab, calculation]);
   const upload = useRef<HTMLInputElement>(null);
   const imported = useRef(new WeakSet<Row>());
   const [history, showHistory] = useState(false);
@@ -280,8 +290,8 @@ function Editor({
   const totalQuotes = paged
     ? (base.quote_count ?? 0) + data.quotes.length - known.length
     : data.quotes.length;
-  async function readAllQuotes() {
-    const full = await request<Snapshot>(url, { timeoutMs: 120000 });
+  async function readAllQuotes(signal: AbortSignal) {
+    const full = await request<Snapshot>(url, { timeoutMs: 120000, signal });
     if (full.workspace !== base.workspace || full.revision !== base.revision)
       throw new Error('主数据已变化，请刷新后重新核对');
     return full.data.quotes.map((r, i) => ({ ...r, id: 'quotes' + i }));
@@ -313,9 +323,10 @@ function Editor({
     ? shown
     : data[tab].filter((current) => {
         const r = fixed.get(current.id) ?? current;
-        if (state === 'errors') return captured.errors.has(current.id);
+        const error = captured.errors.has(r.id);
+        if (state === 'errors' && !error) return false;
+        if (state === 'blocked' && (error || !captured.blocked.has(r.id))) return false;
         return (
-          (!state || (captured.blocked.has(r.id) && !captured.errors.has(r.id))) &&
           (!supplier || r.supplier_id === supplier) &&
           (!zone || (tab === 'zones' ? r.enabled : r.temperature) === zone) &&
           (!searchText ||
@@ -489,12 +500,17 @@ function Editor({
     }
   }
   async function read(file: File) {
+    previewRequest.current?.abort();
+    previewRequest.current = new AbortController();
+    const { signal } = previewRequest.current;
     setOperation('preview');
     setFailure('');
     try {
-      const rows = await preview(tab, file);
+      const rows = await preview(tab, file, signal);
+      if (signal.aborted) return;
       if (quoting) {
-        const all = await readAllQuotes();
+        const all = await readAllQuotes(signal);
+        if (signal.aborted) return;
         setKnown(all);
         setComplete(true);
         setData({
@@ -508,12 +524,11 @@ function Editor({
           ],
         });
       }
-      fileName(file.name);
-      setBatch(rows);
+      setBatch({ tab, rows, filename: file.name, signal });
     } catch (e) {
-      setFailure(e instanceof Error ? e.message : String(e));
+      if (!signal.aborted) setFailure(e instanceof Error ? e.message : String(e));
     } finally {
-      setOperation(null);
+      if (!signal.aborted) setOperation(null);
     }
   }
   return (
@@ -814,15 +829,18 @@ function Editor({
         )}
       </section>
       {history && <OperationHistory onClose={() => showHistory(false)} />}
-      {batch && (
+      {batch && batch.tab === tab && !calculation && (
         <ImportReview
-          filename={filename}
-          initial={batch}
+          filename={batch.filename}
+          initial={batch.rows}
           saved={baseline}
           tab={tab}
           data={data}
-          onClose={() => setBatch(null)}
+          onClose={() => {
+            if (!batch.signal.aborted) setBatch(null);
+          }}
           onMerge={(rows) => {
+            if (batch.signal.aborted) return;
             // Changes made online after import replace the row object and count as online edits.
             const existing = new Set(data[tab]);
             for (const row of rows) if (!existing.has(row)) imported.current.add(row);

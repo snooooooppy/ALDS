@@ -2,7 +2,7 @@ import { describeReview, reasonCounts, ticketChanges } from './reviewIssues';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { reviewOrders, type OrderIssue } from '@/services/api';
-import { eligiblePlans, firstError, invalidFields, projectDraft, type Draft } from './review';
+import { invalidFields, projectDraft, type Draft } from './review';
 import { useOrderReview } from './useOrderReview';
 
 vi.mock('@/services/api', () => ({ reviewOrders: vi.fn() }));
@@ -37,9 +37,9 @@ it('rechecks address and arrival time without rebuilding unrelated rows of a 10,
   rows[last] = { ...rows[last], submitter: '甲', qty: '0' };
   const edited = projectDraft(rows, initial);
   expect(edited.lines).toBe(initial.lines);
-  expect(firstError(edited.rows)).toMatchObject({ index: last, key: 'qty' });
+  expect(describeReview(edited.rows, []).issues).toMatchObject([{ index: last, key: 'qty' }]);
   expect(invalidFields(edited.rows[0])).toBe(invalidFields(initial.rows[0]));
-  expect(firstError(initial.rows)).toBeUndefined();
+  expect(describeReview(initial.rows, []).issues).toEqual([]);
   expect(Object.keys(initial.lines[0]).sort()).toEqual([
     'arrival_time',
     'center_id',
@@ -137,14 +137,24 @@ it('checks normalized saved values before simulation and does not also send the 
 });
 
 it('演算示意按整票排除待维护行，保留同方案的其他中心', () => {
-  const { lines } = projectDraft([
+  const rows = [
     row,
     { ...row, drug_sap: '11' },
     { ...row, center_id: 'B' },
     { ...row, plan_id: 'P2' },
-  ]);
-  expect(eligiblePlans(lines, [{ row: 2 }, { row: 2 }])).toEqual(['P1', 'P2']);
-  expect(eligiblePlans(lines, [{ row: 1 }, { row: 3 }])).toEqual(['P2']);
+  ];
+  const eligible = (...positions: number[]) =>
+    describeReview(
+      rows,
+      positions.map((row) => ({
+        row,
+        field: 'drug_sap',
+        message: '缺少产品',
+        master: 'pv',
+      })),
+    ).eligible.map((ticket) => ticket.id);
+  expect(eligible(2, 2)).toEqual(['P1|B|01', 'P2|C|01']);
+  expect(eligible(1, 3)).toEqual(['P2|C|01']);
 });
 
 it('按整票计数并保留所有冲突行，必改错误优先，提醒不扣票', () => {
@@ -170,6 +180,30 @@ it('按整票计数并保留所有冲突行，必改错误优先，提醒不扣�
   expect(changed.deferred).toHaveLength(1);
   expect(changed.eligible).toHaveLength(37);
   expect(changed.byRow[3].status).toBe('warning');
+});
+
+it('含分隔符的票号逐字段标红，不与另一票合并，纠正后恢复原有编号', () => {
+  const rows = [
+    { ...row, plan_id: 'A|B', center_id: 'C' },
+    { ...row, plan_id: 'A', center_id: 'B|C' },
+    { ...row, center_sap: '0/1' },
+    { ...row, center_sap: '0#1' },
+    { ...row, plan_id: ' A ', hospital_address: '1/2 #3 | 4' },
+  ];
+  const review = describeReview(rows, [
+    { row: 1, field: 'drug_sap', message: '缺少产品', master: 'pv' },
+  ]);
+  expect(review.total).toBe(5);
+  expect(review.invalid).toHaveLength(4);
+  expect(review.eligible.map((ticket) => ticket.id)).toEqual(['A|C|01']);
+  for (const cell of ['0:plan_id', '1:center_id', '2:center_sap', '3:center_sap'])
+    expect(review.cells.get(cell)).toContain('保留字符');
+  expect(review.byRow[0].rows).toEqual([0]);
+  expect(review.byRow[1].rows).toEqual([1]);
+  const fixed = describeReview([{ ...rows[0], plan_id: 'A' }, rows[4]], []);
+  expect(fixed.invalid).toHaveLength(0);
+  expect(fixed.byRow[0]).toBe(fixed.byRow[1]);
+  expect(fixed.eligible[0].id).toBe('A|C|01');
 });
 
 it('提交前逐票对比，票数相同但换票也需要复核', () => {

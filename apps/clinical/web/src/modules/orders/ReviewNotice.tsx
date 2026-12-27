@@ -2,7 +2,7 @@ import { DownloadOutlined } from '@ant-design/icons';
 import { Button, Drawer } from 'antd';
 import { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { ORDER_COLUMNS } from '@/config/orderColumns';
+import { ORDER_COLUMNS, orderParts } from '@/config/orderColumns';
 import { PackingLoader } from '@/shared/components/AsyncState';
 import { labels, type Draft, type Key } from './review';
 import { reasonCounts, reasonLabel, statuses, type Ticket, type Review } from './reviewIssues';
@@ -240,8 +240,7 @@ export function ReviewNotice({
               >
                 <summary>
                   <strong>
-                    {ticket.id
-                      .split('|')
+                    {orderParts(rows[ticket.rows[0]])
                       .map((x) => x || '未填写')
                       .join(' · ')}
                   </strong>
