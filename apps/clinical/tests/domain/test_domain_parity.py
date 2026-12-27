@@ -100,6 +100,7 @@ def test_invalid_alpha_message_matches(value: object) -> None:
         (180, 120, 90, "1.9440", None),
         (250, 180, 120, "5.4000", None),
         (110, 85, 65, "0.6078", "0.6500"),
+        (1, 1, 1, "0.0000", "0.1000"),
     ],
 )
 def test_product_volume_index_matches(

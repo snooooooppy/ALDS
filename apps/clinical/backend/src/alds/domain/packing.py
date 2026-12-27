@@ -158,9 +158,6 @@ def build_product_volume_index(rows: list, issues: list):
                         "人工覆盖缺留痕，仍以申报值生效但标 WARN",
                     )
                 )
-            elif abs(eff - calc) / calc > Decimal("0.05"):
-                # 偏差 >5% 有 override_reason：合法人工覆盖，留痕可下钻
-                pass
         else:
             if eff != calc:
                 issues.append(

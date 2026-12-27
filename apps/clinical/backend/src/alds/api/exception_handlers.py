@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -16,6 +17,15 @@ __all__ = ["AppError", "register_exception_handlers"]
 
 def _request_id(request: Request) -> str:
     return str(getattr(request.state, "request_id", ""))
+
+
+def _validation_value(value: Any) -> Any:
+    # Validation may fail before a raw request body has been decoded.
+    try:
+        json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError, RecursionError):
+        return None
+    return value
 
 
 def _payload(
@@ -50,7 +60,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             {
                 "row": None,
                 "field": ".".join(str(part) for part in err.get("loc", ())),
-                "value": err.get("input"),
+                "value": _validation_value(err.get("input")),
             }
             for err in exc.errors()
         ]
