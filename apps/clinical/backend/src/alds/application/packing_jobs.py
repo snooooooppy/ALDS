@@ -87,16 +87,19 @@ class PackingJobs:
 
     def _compute(self, job: Row, comparison: Row, result: Row, deep: bool) -> None:
         session = job["session"]
-        units = [u for u in result["units"] if u["order_id"] == job["oid"]]
-        proposals = sorted(
-            comparison["proposals"],
-            key=lambda p: (p["supplier_id"] != comparison["selected_supplier"], not p["complete"]),
-        )
-        start = monotonic()
         try:
+            units = [u for u in result["units"] if u["order_id"] == job["oid"]]
+            proposals = sorted(
+                comparison["proposals"],
+                key=lambda p: (
+                    p["supplier_id"] != comparison["selected_supplier"],
+                    not p["complete"],
+                ),
+            )
+            start = monotonic()
             for i, p in enumerate(proposals):
                 if job["cancel"].is_set():
-                    return
+                    break
                 check = verify_proposal(session.context, units, p, 30 if deep else 2, job["cancel"])
                 job["plans"].append(
                     dict(
@@ -145,7 +148,7 @@ class PackingJobs:
                     )
                     feasible += 1
             job["elapsed_ms"] = round(1000 * (monotonic() - start))
-            job["status"] = "DONE"
+            job["status"] = "ERROR" if job["cancel"].is_set() else "DONE"
         except Exception as exc:
             job.update(status="ERROR", message=str(exc)[:180])
 
@@ -156,7 +159,8 @@ class PackingJobs:
                 raise AppError("NOT_FOUND", "预览已释放，请重新计算", 404)
             s = job["session"]
             if (
-                s.pending.get(job["oid"]) != job["draft_id"]
+                job["cancel"].is_set()
+                or s.pending.get(job["oid"]) != job["draft_id"]
                 or s.expired
                 or s.revisions.get(job["oid"], 0) != job["revision"]
             ):

@@ -231,24 +231,36 @@ def test_price_change_during_solve_and_submission_limits(tmp_path: Path, monkeyp
             assert r.status_code == (202 if i < 5 else 429)
 
 
-def test_preview_capacity_is_shared_and_released(monkeypatch):
+def _preview_session():
     from threading import RLock
     from types import SimpleNamespace
 
+    comparison = {
+        "order_id": "one",
+        "selected_supplier": "A",
+        "proposals": [
+            {"supplier_id": "A", "complete": False, "under_constraint": False, "total_amount": None}
+        ],
+    }
+    return SimpleNamespace(
+        lock=RLock(),
+        context={},
+        result={"comparisons": [comparison], "units": []},
+        parameters=SimpleNamespace(mode="enforce_3d"),
+        pending={},
+        expired=False,
+        revisions={},
+    )
+
+
+def test_preview_capacity_is_shared_and_released(monkeypatch):
     from alds.application.packing_jobs import PackingJobs
     from alds.shared.errors import AppError
 
     workers = [PackingJobs() for _ in range(3)]
     release = Event()
     monkeypatch.setattr(PackingJobs, "_compute", lambda *_: release.wait(10))
-    session = SimpleNamespace(
-        lock=RLock(),
-        result={"comparisons": [{"order_id": "one"}]},
-        parameters=SimpleNamespace(mode="enforce_3d"),
-        pending={},
-        expired=False,
-        revisions={},
-    )
+    session = _preview_session()
     try:
         for worker in workers[:2]:
             worker.submit(session, "one", 0, False)
@@ -262,6 +274,40 @@ def test_preview_capacity_is_shared_and_released(monkeypatch):
         release.set()
         for worker in workers:
             worker.close()
+
+
+def test_stale_preview_releases_workspace_capacity_without_delete(monkeypatch):
+    from alds.application import packing_jobs
+    from alds.shared.errors import AppError
+
+    monkeypatch.setattr(packing_jobs, "PACKING_JOB_LIMIT", 1)
+    jobs = packing_jobs.PackingJobs()
+    session = _preview_session()
+    release = Event()
+    try:
+        # Hold the sole worker until the queued preview has become stale.
+        jobs.queue.submit(release.wait, 10)
+        jid = jobs.submit(session, "one", 0, False)
+        queued = jobs.get(jid)
+        session.pending["one"] = "draft"
+        with pytest.raises(AppError) as stale:
+            jobs.status(jid)
+        assert (stale.value.code, stale.value.status_code) == ("STALE_JOB", 409)
+        release.set()
+        assert not jobs.queue.submit(jobs.busy).result(timeout=5)
+        assert queued["plans"] == []
+
+        session.pending.clear()
+        with pytest.raises(AppError) as discarded:
+            jobs.plans(jid)
+        assert discarded.value.code == "STALE_JOB"
+        replacement = jobs.submit(session, "one", 0, False)
+        status = jobs.queue.submit(jobs.status, replacement).result(timeout=5)
+        assert status["status"] == "DONE"
+        assert [p["status"] for p in jobs.plans(replacement)] == ["VALIDATION_FAILED"]
+    finally:
+        release.set()
+        jobs.close()
 
 
 def test_five_simultaneous_logins(tmp_path):
