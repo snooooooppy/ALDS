@@ -117,7 +117,6 @@ def main() -> int:
         _third_party_notices(), encoding="utf-8"
     )
 
-    RELEASE.mkdir(parents=True, exist_ok=True)
     zip_path = RELEASE / f"ALDS-v{version}-windows-x64.zip"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(release_dir.rglob("*")):
