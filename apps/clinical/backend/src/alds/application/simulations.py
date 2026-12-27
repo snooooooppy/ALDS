@@ -259,14 +259,6 @@ class SimulationService:
         if unknown:
             raise AppError("SUPPLIER_UNKNOWN", f"供应商不在箱型规格中：{unknown}", 422)
 
-        # Check the whole ticket before unpriced routes move it to the pending list.
-        destinations: dict[str, str] = {}
-        for line in ctx["line_rows"]:
-            oid = line["order_id"]
-            dest = master.city(line["dest_city"])
-            if destinations.setdefault(oid, dest) != dest:
-                raise AppError("DESTINATION_CONFLICT", f"订单 {oid} 包含不同收货城市，请拆票", 422)
-
         issues: list[OrderIssue] = []
         replay = frozen is not None and output is None
         saved = json.loads(frozen[0]["result"]) if frozen and replay else {}

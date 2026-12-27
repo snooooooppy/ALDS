@@ -56,7 +56,7 @@ def validate_orders(rows: list[dict[str, str]]) -> list[dict[str, str]]:
                 for error in exc.errors()
             )
             continue
-        oid = order_id(row)
+        oid = order_id(row, validate=True)
         dest = city(result.hospital_city)
         if destinations.setdefault(oid, dest) != dest:
             raise AppError("DESTINATION_CONFLICT", f"订单 {oid} 包含不同收货城市，请拆票", 422)
