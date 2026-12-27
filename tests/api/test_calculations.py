@@ -13,20 +13,14 @@ from alds.adapters.persistence.calculations import LIMIT
 from alds.bootstrap.application import create_app
 from alds.ops.backup import backup_database, restore_database
 from alds.ops.calculator import execute, solve
+from tests.api.support import local_settings
 from tests.api.test_personal_workspaces import API, BASE, PASSWORD, bind_version, login, upload
-from tests.api.test_security import _settings
 from tests.api.test_simulations import _seed_datasets
 
 URL = API + "/calculation-jobs"
 BODY = {"parameters": {"suppliers": ["S1", "S2"]}}
 
-
-@pytest.fixture(autouse=True)
-def server(monkeypatch):
-    monkeypatch.setenv("ALDS_SERVER", "1")
-    monkeypatch.setenv("ALDS_PUBLIC_HOST", "192.0.2.10")
-    monkeypatch.setenv("ALDS_REQUIRE_LOGIN", "1")
-    monkeypatch.setenv("ALDS_PUBLIC_SCHEME", "https")
+pytestmark = pytest.mark.usefixtures("https_server")
 
 
 def submit(client, key):
@@ -46,7 +40,7 @@ def setup(app, client, name="alice"):
 
 
 def test_five_concurrent_owners_fifo_and_retries(tmp_path: Path):
-    app = create_app(_settings(tmp_path))
+    app = create_app(local_settings(tmp_path))
     q = app.state.calculations
     with ExitStack() as stack:
         clients = [stack.enter_context(TestClient(app, base_url=BASE)) for _ in range(5)]
@@ -90,7 +84,7 @@ def test_five_concurrent_owners_fifo_and_retries(tmp_path: Path):
 
 
 def test_restart_frozen_input_and_original_result(tmp_path: Path):
-    cfg = _settings(tmp_path)
+    cfg = local_settings(tmp_path)
     app = create_app(cfg)
     q = app.state.calculations
     with TestClient(app, base_url=BASE) as a:
@@ -136,7 +130,7 @@ def test_restart_frozen_input_and_original_result(tmp_path: Path):
 
 
 def test_lost_lease_timeout_cancellation_and_restore(tmp_path: Path):
-    app = create_app(_settings(tmp_path))
+    app = create_app(local_settings(tmp_path))
     q = app.state.calculations
     with TestClient(app, base_url=BASE) as a:
         setup(app, a)
@@ -171,7 +165,7 @@ def test_lost_lease_timeout_cancellation_and_restore(tmp_path: Path):
         submit(a, "four")
         backup = backup_database(q.path, tmp_path / "copy")
         restore_database(backup, tmp_path / "restored" / "data" / "alds.db")
-        restored = create_app(_settings(tmp_path / "restored")).state.calculations
+        restored = create_app(local_settings(tmp_path / "restored")).state.calculations
         assert restored.claim("worker") is None
         assert restored.get(old["owner"], submit(a, "four")["id"])["status"] == "interrupted"
 
@@ -179,7 +173,7 @@ def test_lost_lease_timeout_cancellation_and_restore(tmp_path: Path):
 def test_price_change_during_solve_and_submission_limits(tmp_path: Path, monkeypatch):
     from alds.application import simulations
 
-    app = create_app(_settings(tmp_path))
+    app = create_app(local_settings(tmp_path))
     q = app.state.calculations
     with TestClient(app, base_url=BASE) as a:
         setup(app, a)
@@ -311,7 +305,7 @@ def test_stale_preview_releases_workspace_capacity_without_delete(monkeypatch):
 
 
 def test_five_simultaneous_logins(tmp_path):
-    app = create_app(_settings(tmp_path))
+    app = create_app(local_settings(tmp_path))
     with ExitStack() as stack:
         clients = [stack.enter_context(TestClient(app, base_url=BASE)) for _ in range(5)]
         for i in range(5):

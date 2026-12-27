@@ -11,8 +11,7 @@ from alds.api.openapi import build_openapi
 from alds.api.schemas.common import ApiModel, Identifier, Money
 from alds.api.schemas.orders import OrderRow
 from alds.bootstrap.application import create_app
-from alds.bootstrap.runtime_paths import RuntimePaths
-from alds.config.settings import Settings
+from tests.api.support import local_settings
 
 
 class _Amount(ApiModel):
@@ -72,12 +71,7 @@ def test_order_forbids_unknown_fields() -> None:
 
 
 def test_openapi_exposes_contract_models(tmp_path: Path) -> None:
-    settings = Settings(
-        host="127.0.0.1",
-        port=18765,
-        log_level="WARNING",
-        paths=RuntimePaths.resolve(tmp_path),
-    )
+    settings = local_settings(tmp_path)
     schema = build_openapi(create_app(settings))
     names = schema["components"]["schemas"]
 

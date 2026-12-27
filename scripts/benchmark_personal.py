@@ -27,9 +27,9 @@ from alds.application.simulation_engine import order_id
 from alds.bootstrap.application import create_app
 from alds.ops.backup import restore_database
 from alds.ops.maintenance import ZONE, daily, verify
+from tests.api.support import local_settings
 from tests.api.test_calculations import URL
 from tests.api.test_personal_workspaces import API, BASE, PASSWORD, bind_version, login
-from tests.api.test_security import _settings
 from tests.api.test_simulations import _order_csv
 
 QUANTITY = "数量（不拆盒发货，单只产品请注意数量）"
@@ -196,7 +196,7 @@ def bench(tmp, output, extended):
         ALDS_PUBLIC_HOST="192.0.2.10",
         ALDS_DATA_DIR=tmp,
     )
-    cfg = _settings(Path(tmp))
+    cfg = local_settings(Path(tmp))
     with patch("alds.application.initial_data._read_initial_datasets", lambda: samples(extended)):
         app = create_app(cfg)
     app.state.accounts.manage("create", "alice", PASSWORD, maintain=True, admin=True)

@@ -8,23 +8,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from alds.bootstrap.application import create_app
-from alds.bootstrap.runtime_paths import RuntimePaths
-from alds.config.settings import Settings
+from tests.api.support import local_settings
 
 DIST_INDEX = Path(__file__).resolve().parents[2] / "web" / "dist" / "index.html"
 
 
-def _settings(base: Path) -> Settings:
-    return Settings(
-        host="127.0.0.1",
-        port=18765,
-        log_level="WARNING",
-        paths=RuntimePaths.resolve(base),
-    )
-
-
 def test_mutation_requires_session_token(tmp_path: Path) -> None:
-    with TestClient(create_app(_settings(tmp_path)), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(local_settings(tmp_path)), base_url="http://127.0.0.1") as client:
         rejected = client.put("/api/v1/preferences", json={"hidden_order_columns": []})
         assert rejected.status_code == 403
         assert rejected.json()["code"] == "INVALID_SESSION_TOKEN"
@@ -39,14 +29,14 @@ def test_mutation_requires_session_token(tmp_path: Path) -> None:
 
 
 def test_non_loopback_host_rejected(tmp_path: Path) -> None:
-    with TestClient(create_app(_settings(tmp_path)), base_url="http://evil.example") as client:
+    with TestClient(create_app(local_settings(tmp_path)), base_url="http://evil.example") as client:
         response = client.get("/api/v1/health")
         assert response.status_code == 400
         assert response.json()["code"] == "INVALID_HOST"
 
 
 def test_cross_origin_write_rejected(tmp_path: Path) -> None:
-    with TestClient(create_app(_settings(tmp_path)), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(local_settings(tmp_path)), base_url="http://127.0.0.1") as client:
         token = client.get("/api/v1/session").json()["token"]
         response = client.put(
             "/api/v1/preferences",
@@ -58,7 +48,7 @@ def test_cross_origin_write_rejected(tmp_path: Path) -> None:
 
 
 def test_shutdown_requires_token(tmp_path: Path) -> None:
-    with TestClient(create_app(_settings(tmp_path)), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(local_settings(tmp_path)), base_url="http://127.0.0.1") as client:
         assert client.post("/api/v1/shutdown").status_code == 403
         token = client.get("/api/v1/session").json()["token"]
         response = client.post("/api/v1/shutdown", headers={"X-ALDS-Token": token})
@@ -68,7 +58,7 @@ def test_shutdown_requires_token(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(not DIST_INDEX.is_file(), reason="web/dist 尚未构建")
 def test_static_index_is_served(tmp_path: Path) -> None:
-    with TestClient(create_app(_settings(tmp_path)), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(local_settings(tmp_path)), base_url="http://127.0.0.1") as client:
         response = client.get("/")
         assert response.status_code == 200
         assert 'id="root"' in response.text
@@ -79,7 +69,7 @@ def test_static_index_is_served(tmp_path: Path) -> None:
 
 def test_production_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ALDS_PRODUCTION", "1")
-    app = create_app(_settings(tmp_path))
+    app = create_app(local_settings(tmp_path))
     assert app.docs_url is app.redoc_url is app.openapi_url is None
     with TestClient(app, base_url="http://127.0.0.1:18765") as client:
         token = client.get("/api/v1/session").json()["token"]
@@ -113,7 +103,7 @@ def test_server_gateway_and_restart(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("ALDS_PUBLIC_HOST", "logistics.test")
     monkeypatch.setenv("ALDS_PUBLIC_PORT", "18501")
     origin = "http://logistics.test:18501"
-    settings = _settings(tmp_path)
+    settings = local_settings(tmp_path)
     with TestClient(create_app(settings), base_url=origin) as client:
         for host in ("evil.example:18501", "logistics.test:8501", "127.0.0.1:18765"):
             assert client.get("/api/v1/session", headers={"Host": host}).status_code == 400
@@ -138,7 +128,7 @@ def test_server_rejects_incompatible_database_before_writes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, schema: str, baseline: str
 ) -> None:
     monkeypatch.setenv("ALDS_SERVER", "1")
-    settings = _settings(tmp_path)
+    settings = local_settings(tmp_path)
     settings.paths.ensure()
     with pytest.raises(RuntimeError, match="缺少临床数据库"):
         create_app(settings)
@@ -164,7 +154,7 @@ def test_office_ip_is_explicit_and_still_checks_origin(
     monkeypatch.setenv("ALDS_SERVER_IP", "192.0.2.10")
     monkeypatch.delenv("ALDS_PUBLIC_HOST", raising=False)
     monkeypatch.delenv("ALDS_PUBLIC_PORT", raising=False)
-    with TestClient(create_app(_settings(tmp_path)), base_url=url) as client:
+    with TestClient(create_app(local_settings(tmp_path)), base_url=url) as client:
         for host in ("192.0.2.11:8501", "192.0.2.10:8502", "192.0.2.10"):
             assert client.get("/api/v1/health", headers={"Host": host}).status_code == 400
         probe = {"Host": "127.0.0.1:18765"}
@@ -222,7 +212,7 @@ def test_clinical_spa_preserves_api_redirects(
     monkeypatch.setenv("ALDS_PUBLIC_PORT", "8501")
     origin = "http://192.0.2.10:8501"
     with TestClient(
-        create_app(_settings(tmp_path)), base_url=origin, follow_redirects=False
+        create_app(local_settings(tmp_path)), base_url=origin, follow_redirects=False
     ) as client:
         assert client.get("/clinical/master-data").text == "clinical"
         assert (
@@ -243,7 +233,7 @@ def test_https_ip_and_port_require_the_configured_origin(
     monkeypatch.setenv("ALDS_PUBLIC_HOST", "192.0.2.10")
     monkeypatch.setenv("ALDS_PUBLIC_PORT", "8501")
     monkeypatch.setenv("ALDS_PUBLIC_SCHEME", "https")
-    with TestClient(create_app(_settings(tmp_path)), base_url=origin) as client:
+    with TestClient(create_app(local_settings(tmp_path)), base_url=origin) as client:
         client.headers["X-ALDS-Token"] = client.get("/api/v1/session").json()["token"]
         for source, expected in [
             (origin, 200),
@@ -261,4 +251,4 @@ def test_https_ip_and_port_require_the_configured_origin(
 
     monkeypatch.setenv("ALDS_PUBLIC_SCHEME", "htps")
     with pytest.raises(ValueError, match="ALDS_PUBLIC_SCHEME"):
-        create_app(_settings(tmp_path))
+        create_app(local_settings(tmp_path))

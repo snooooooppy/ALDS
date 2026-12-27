@@ -9,20 +9,16 @@ from fastapi.testclient import TestClient
 from alds.bootstrap.application import create_app
 from alds.ops.backup import backup_database, restore_database
 from alds.ops.maintenance import ZONE, daily, verify
+from tests.api.support import local_settings
 from tests.api.test_calculations import API, BASE, BODY, URL, login, setup, submit
 from tests.api.test_plans import choose, commit, multiple, run
-from tests.api.test_security import _settings
 
 G = API + "/governance"
 
 
 @pytest.fixture
-def workspace(tmp_path, monkeypatch):
-    monkeypatch.setenv("ALDS_SERVER", "1")
-    monkeypatch.setenv("ALDS_PUBLIC_HOST", "192.0.2.10")
-    monkeypatch.setenv("ALDS_PUBLIC_SCHEME", "https")
-    monkeypatch.setenv("ALDS_REQUIRE_LOGIN", "1")
-    app = create_app(_settings(tmp_path))
+def workspace(tmp_path, https_server):
+    app = create_app(local_settings(tmp_path))
     with TestClient(app, base_url=BASE) as a:
         setup(app, a)
         yield app, a, app.state.settings.paths
@@ -137,7 +133,7 @@ def test_retention(workspace, tmp_path, monkeypatch):
     assert a.get(G).json()["replicated"]
     copy = next(replica.iterdir())
     verify(copy)
-    recovered = _settings(tmp_path / "restore")
+    recovered = local_settings(tmp_path / "restore")
     target = recovered.paths.database_path
     restore_database(copy / "alds.db", target)
     with pytest.raises(FileExistsError):
@@ -411,7 +407,7 @@ def test_upgrade_multi_result_from_backup_preserves_reports_and_unconfirmed(work
             '$.duplicate',0)""")
         db.execute("""UPDATE calculation_job SET
             result=json_remove(result,'$.pending_orders','$.review_issues')""")
-    restored = _settings(tmp_path / "upgrade")
+    restored = local_settings(tmp_path / "upgrade")
     restore_database(legacy, restored.paths.database_path)
     with TestClient(create_app(restored), base_url=BASE) as client:
         login(client, "alice")
