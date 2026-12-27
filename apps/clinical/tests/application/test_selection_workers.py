@@ -103,7 +103,7 @@ def test_two_concurrent_consumers_keep_ticket_identity(monkeypatch: pytest.Monke
 def test_helper_start_failure_falls_back_to_primary(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(packing, "_worker_count", lambda: 2)
     workers = packing.PackingWorkers()
-    assert workers.helpers[0]
+    primary_tickets = []
     attempted = Event()
 
     def fail():
@@ -112,13 +112,16 @@ def test_helper_start_failure_falls_back_to_primary(monkeypatch: pytest.MonkeyPa
 
     def select(req, *, summary_only):
         assert attempted.wait(3)
+        assert summary_only
+        primary_tickets.append((req["unit_id"], req["supplier"]))
         return OK
 
     monkeypatch.setattr(workers.helpers[0], "_start", fail)
     monkeypatch.setattr(workers.primary, "run", select)
     answers = workers.select([_problem(0), _problem(1, qty=2)], {})
     assert attempted.is_set() and workers.helpers[0].closed.is_set()
-    assert all(a["status"] == "FEASIBLE" for a in answers.values())
+    assert sorted(primary_tickets) == [("U0", "S0"), ("U1", "S1")]
+    assert answers == {("U0", "S0"): OK, ("U1", "S1"): OK}
     workers.close()
     with pytest.raises(AppError, match="工作区已切换"):
         workers.select([_problem(0)], {})

@@ -251,7 +251,6 @@ def _carry_box_options(
     session: SimulationSession,
     work: dict[str, Any],
     oid: str,
-    supplier_id: str | None = None,
 ) -> None:
     work_comparison = next(
         (item for item in work.get("comparisons") or [] if item.get("order_id") == oid), None
@@ -262,7 +261,7 @@ def _carry_box_options(
     )
     if work_comparison is None or original_comparison is None:
         return
-    selected_id = supplier_id or work_comparison.get("selected_supplier")
+    selected_id = work_comparison.get("selected_supplier")
     work_proposal = next(
         (
             item

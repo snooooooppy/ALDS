@@ -22,8 +22,7 @@ def build_template(
 ) -> bytes:
     workbook = Workbook()
     worksheet = workbook.active
-    if worksheet is None:
-        worksheet = workbook.create_sheet()
+    assert worksheet is not None
     worksheet.title = label[:31]
     worksheet.append([labels.get(column, column) for column in columns])
     worksheet.freeze_panes = "A2"

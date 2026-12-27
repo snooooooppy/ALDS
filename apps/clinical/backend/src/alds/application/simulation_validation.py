@@ -90,9 +90,7 @@ def _check_capacity(
         raise AppError("UNIT_COVERAGE", "方案必须完整覆盖该票全部温区且不得重复", 422)
     sid = proposal["supplier_id"]
     for line in proposal["lines"]:
-        unit = indexed.get(line["unit_id"])
-        if unit is None:
-            raise AppError("UNIT_UNKNOWN", "未找到对应发运单元", 422)
+        unit = indexed[line["unit_id"]]
         maximum = max_box_count(unit)
         counts = [int(box["n"]) for box in line["boxes"]]
         if not counts or min(counts) < 1 or sum(counts) > maximum:

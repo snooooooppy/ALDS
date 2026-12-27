@@ -1,23 +1,15 @@
 # -*- coding: utf-8 -*-
-"""工作台 v5 适配层（纯函数）：把 v5 对外数据/参数整形为领域层期望形态。
-
-只接受已解析的 dict / list；只**读取**领域层纯函数（``volume_sim`` / ``boxrec``），
-不修改领域层任何代码，也不写文件、不发网络请求、不回填被停用的报价字段。
-
-通道 S（自检）完全不经过本模块；通道 W 的 α 注入、几何推导、单订单重算、
-异常中文化全部在此隔离完成。无新增第三方依赖。
-"""
+"""将主数据转换为计价参数，处理单票改箱、人工报价和发运明细更新。"""
 
 from __future__ import annotations
 
 import datetime as _dt
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 
 from alds.domain import engine as B
 from alds.domain import schema as SCH
 
-# 重新导出，便于调用方从适配层一处取用（定义在 v5_schema 以保持单一真源）。
 BackupSplit = SCH.BackupSplit
 
 _Q2 = Decimal("0.01")
@@ -371,12 +363,10 @@ class OrderRecalc:
 
 
 def _find_comparison(result: dict, oid: str):
-    """按订单号取比价块（找不到返回 None）。"""
     return next((x for x in (result.get("comparisons") or []) if x.get("order_id") == oid), None)
 
 
 def _find_proposal(comparison: dict, sid: str):
-    """按供应商编码取该票方案（找不到返回 None）。"""
     return next(
         (x for x in (comparison or {}).get("proposals") or [] if x.get("supplier_id") == sid), None
     )
@@ -389,7 +379,7 @@ def _zone_label(zone_id) -> str:
 
 
 def _norm_n_boxes(value):
-    """箱数归一为 int；非整数 / 空 / 负数返回 None（由调用方判 N_BOXES_INVALID）。"""
+    """解析整数箱数，正数限制由调用方检查。"""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -404,13 +394,9 @@ def _norm_n_boxes(value):
 
 
 def _resolve_segment_specs(lines: list, segments: list, oid: str):
-    """B1：把人工段约束归一为 ``{unit_id: (box_id, n_boxes)}`` 并保留顺序。
+    """按发运单元归集人工指定的箱型和箱数。
 
-    ``unit_id`` 是发运单元的唯一身份（单温区 = ``order_id``，多温区 =
-    ``order_id#zone_id``，见 ``volume_sim.build_ship_units_v2`` L360/L375）；
-    只给 ``zone_id`` 时用「该票 lines 的 zone_id → unit_id」**映射反查**，
-    命中 0 个抛 ``UNIT_NOT_FOUND``、命中 >1 个抛 ``MULTI_UNIT_IN_ZONE``。
-    这里**只用映射反查**，绝不用顺序下标或字符串排序配对。
+    只给温区时必须能唯一确定发运单元，不能按列表下标或排序推断。
     """
     by_unit, by_zone = {}, {}
     for ln in lines or []:
@@ -421,7 +407,7 @@ def _resolve_segment_specs(lines: list, segments: list, oid: str):
         if zid:
             by_zone.setdefault(zid, []).append(uid)
 
-    out, order = {}, []
+    out = {}
     for spec in segments or []:
         if isinstance(spec, SegmentSpec):
             uid_raw, box_raw, n_raw = spec.unit_id, spec.box_id, spec.n_boxes
@@ -474,8 +460,7 @@ def _resolve_segment_specs(lines: list, segments: list, oid: str):
             )
         box = str(box_raw or "").strip()
         out[uid] = (box, n)
-        order.append(uid)
-    return out, order
+    return out
 
 
 def reprice_order_segments(
@@ -511,7 +496,7 @@ def reprice_order_segments(
             "PROPOSAL_NOT_FOUND", "该供应商在本票没有方案", {"order_id": oid, "supplier_id": sid}
         )
 
-    edits, _seg_order = _resolve_segment_specs(p_sel.get("lines") or [], segments, oid)
+    edits = _resolve_segment_specs(p_sel.get("lines") or [], segments, oid)
     # A carrier missing a requested tariff still holds its old line. Recheck
     # the whole ticket even when a later edit concerns a different zone.
     seg_map = {**c.get("_packing_constraints", {}), **edits}
@@ -538,7 +523,7 @@ def reprice_order_segments(
                     ok = False
                 else:
                     total += Decimal(str(amt))
-                details.append({"line": ln, "value": None, "kept": True})
+                details.append({"line": ln, "value": None})
                 continue
             box, n = spec
             group = ln.get("group_id")
@@ -557,7 +542,7 @@ def reprice_order_segments(
                     "dest_city": ln.get("dest_city") or "",
                     "band_id": "",
                 }
-                details.append({"line": ln, "value": None, "kept": False})
+                details.append({"line": ln, "value": None})
                 continue
             key = (sid, group, band, ln.get("origin_city"), ln.get("dest_city"))
             rate = rate_index.get(key)
@@ -574,14 +559,13 @@ def reprice_order_segments(
                     "dest_city": ln.get("dest_city") or "",
                     "band_id": band,
                 }
-                details.append({"line": ln, "value": None, "kept": False})
+                details.append({"line": ln, "value": None})
                 continue
             amount = (Decimal(str(rate["price"])) * n).quantize(_Q2, rounding=ROUND_HALF_UP)
             total += amount
             details.append(
                 {
                     "line": ln,
-                    "kept": False,
                     "value": {
                         "box_id": box,
                         "n": n,
@@ -1008,18 +992,6 @@ def build_anomaly_rows(
 # ---------------------------------------------------------------------------
 MANUAL_SOURCE_BOX = "人工指定"
 MANUAL_SOURCE_PRICE = "人工填写单价"
-
-# 人工链路的错误码 → 可直接展示的中文（接口层按 MANUAL_HTTP 判状态码）
-MANUAL_HTTP = {
-    "MANUAL_ZONE_UNKNOWN": 422,
-    "MANUAL_SEGMENT_INCOMPLETE": 400,
-    "MANUAL_UNIT_PRICE_REQUIRED": 400,
-    "MANUAL_UNIT_PRICE_INVALID": 400,
-    "MANUAL_BOX_REQUIRED": 400,
-    "MANUAL_DUPLICATE_ZONE": 400,
-    "CITY_INVALID": 422,
-    "NO_RATE_FOR_BOX": 422,
-}
 
 
 def manual_need_text(code: str) -> str:
