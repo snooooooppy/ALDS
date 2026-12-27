@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["ES2023"],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "skipLibCheck": true,
     "moduleResolution": "bundler",
@@ -12,5 +12,5 @@
     "strict": true,
     "types": ["node"]
   },
-  "include": ["playwright.config.ts"]
+  "include": ["playwright.config.ts", "e2e/**/*.ts"]
 }
