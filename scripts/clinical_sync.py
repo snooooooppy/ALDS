@@ -8,8 +8,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-UAT = "codex/clinical-multi-user"
-DEV = "refactor-v2"
+UAT = "uat"
+DEV = "dev"
 # 历史起点仅用于限制移植和展示日志，不豁免任何差异。
 UAT_BASE = "feb5e11673f234fe5e826ba92a3fd6c2f02da036"
 DEV_BASE = "ce17f9b37aba81608f75afd39f1d3fba38009743"
@@ -122,7 +122,7 @@ def sync(args: argparse.Namespace, uat: str, dev: str) -> None:
         print("预览通过，未写入。请在 Dev 工作树加 --apply 执行。")
         return
     if git("branch", "--show-current") != DEV or git("rev-parse", "HEAD") != dev:
-        raise ValueError("只能在检出 refactor-v2 的 Dev 工作树执行")
+        raise ValueError(f"只能在检出 {DEV} 的 Dev 工作树执行")
     for path, meta in files.items():
         if meta.endswith(" A") and os.path.lexists(ROOT / path):
             raise ValueError(f"新增文件在 Dev 已存在，请先检查 {path}")

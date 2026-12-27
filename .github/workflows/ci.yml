@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, refactor-v2, refactor-commercial, codex/clinical-multi-user, 'codex/uat-*']
+    branches: [main, uat, dev]
   pull_request:
-    branches: [main, refactor-v2, refactor-commercial, codex/clinical-multi-user, 'codex/uat-*']
+    branches: [main, uat, dev]
 
 jobs:
   python:
