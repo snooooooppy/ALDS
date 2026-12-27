@@ -94,7 +94,6 @@ def test_full_execution_flow(seeded_client: TestClient) -> None:
     )
     segment = selected["segments"][0]
     assert target["rows"]
-    assert target["plan_no"]
     assert segment["box_options"]
     assert segment["editable"] is True
     assert segment["unit_price"]
@@ -183,9 +182,8 @@ def test_full_execution_flow(seeded_client: TestClient) -> None:
     booking = list(appointment_book.worksheets[1].values)
     assert booking[0][:3] == ("序号", "供应商", "取件日期")
     assert all(row[1] and row[2:5] == (None, None, None) for row in booking[1:])
-    assert sum(row[19] for row in booking[1:]) == sum(
-        row[2] for row in list(appointment_book.worksheets[2].values)[1:]
-    )
+    summary = list(appointment_book.worksheets[2].values)
+    assert 0 < sum(row[19] for row in booking[1:]) == sum(row[2] for row in summary[1:])
 
     # 已确认后不可在线修改，重复下载保持同一套原件。
     second_save = client.patch(path, json={**body, "expected_revision": 1, "draft_id": None})

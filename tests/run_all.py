@@ -23,8 +23,9 @@ def _run(label: str, command: list[str]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="执行 ALDS 全部测试")
-    parser.add_argument("--backend-only", action="store_true")
-    parser.add_argument("--frontend-only", action="store_true")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--backend-only", action="store_true")
+    scope.add_argument("--frontend-only", action="store_true")
     args = parser.parse_args()
 
     backend = not args.frontend_only
