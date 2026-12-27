@@ -188,8 +188,13 @@ def run(args: argparse.Namespace) -> tuple[dict[str, float], str, dict[str, Any]
             for order in result["orders"][:50]:
                 oid = quote(order["order_id"], safe="")
                 payload = dict(expected_revision=0, supplier_id=order["selected_supplier_id"])
-                client.post(f"{path}/orders/{oid}/preview", json=payload).raise_for_status()
+                client.post(
+                    f"{path}/orders/{oid}/preview", params={"persist": False}, json=payload
+                ).raise_for_status()
             stats["50 票逐票预览 ms"] = (perf_counter() - start) * 1000
+            reviewed = client.get(path).raise_for_status().json()
+            if any(o["draft_id"] or o["revision"] for o in reviewed["orders"]):
+                raise RuntimeError("逐票预览不应保存草稿或修改订单版本")
             for key in ("simulation_id", "created_at"):
                 result.pop(key)
             digest = hashlib.sha256(json.dumps(result, sort_keys=True).encode()).hexdigest()
