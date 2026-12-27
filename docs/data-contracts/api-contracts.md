@@ -9,13 +9,13 @@
 
 ## 个人账号正式工作区
 
-- `GET /batches` 仅列本人批次。导入订单返回 `batch_id`，传 `check_duplicate=true` 时本人同内容返回 409 和已有批次标识。继续使用原批次，或去掉该参数重新导入。
+- `GET /batches` 仅列本人批次。每次主动导入都会新建批次并返回 `batch_id`。即使文件内容相同或旧客户端传入 `check_duplicate=true`，也会创建新批次。需要续用时，请从任务记录打开原批次。
 - 每个标签页以 `X-ALDS-Batch` 选择批次。`GET /batches/{batch}/revisions/{revision}` 读取本人指定版本。保存订单须带原 `revision`，行数变化须另行导入。
 - 从 `GET /datasets` 获取 `master_revision` 和 `order_summary.revision`，通过 `X-ALDS-Master` 和 `X-ALDS-Revision` 回传。公共维护、订单保存、尺寸补录及测算需校验相应版本。`PUT /master` 以请求体中的 `revision` 为准。版本冲突返回 409，重新核对后再提交。
 - 以下为旧版兼容接口，工作台不再调用。`GET /drafts/{kind}` 读取本人草稿与冲突副本。`kind` 为 `orders` 或 `master`，后者要求维护权限。`PUT` 提交字符串基准 `base`、草稿修订 `revision`（初始为 0）和 `payload`。另起编辑传 `preserve=true` 保留原稿。冲突时非空内容另存并返回 409。正式保存后以新基准和匹配的草稿修订提交 `payload=null` 清空主稿。
 
 - `GET /governance` 返回磁盘水位、本人长期未操作方案数量和最早五项。管理员另见最近备份时间与复制结果。空间不足时大写入返回 `507 STORAGE_LOW`，允许查询及下载。
-- `POST /governance/plans/{sid}/{action}` 支持本人未确认方案结束（`end`）、重开（`reopen`）及清除已结束或失败、取消、超时记录（`purge`）。有未保存调整时默认返回 409。仅当输入已过期且用户明确同意，`end?discard_stale_drafts=true` 才能随结束原子恢复各票上次保存状态。任务 `confirmed` 标记已确认，`ended` 和 `expired` 分别表示已结束、归档过期。报表摘要 `expired=true` 时不能下载原件，仍可继续剩余订单。
+- `POST /governance/plans/{sid}/{action}` 支持本人未确认方案结束（`end`）、重开（`reopen`）及清除已结束或失败、取消、超时记录（`purge`）。旧链接中的 `discard_stale_drafts` 参数仍可传入，操作按整个任务执行。传 `true` 不会自动丢弃单票草稿，也不会绕过任务状态检查。任务 `confirmed` 标记已确认，`ended` 和 `expired` 分别表示已结束、归档过期。报表摘要 `expired=true` 时不能下载原件，仍可继续剩余订单。
 
 ## 主数据
 
@@ -109,7 +109,7 @@
 
 ## 单票调整与三维预览
 
-以下相对路径以 `/simulations/{sid}/orders/{oid}` 为起点。人工调整保留指定选择，并按当前执行箱单重新核价。调整响应含 `order`、`revision`、`changed` 和 `cost_summary`。
+以下相对路径以 `/simulations/{sid}/orders/{oid}` 为起点。人工调整保留指定选择，并按当前执行箱单重新核价。调整响应含 `order`、`revision`、`changed` 和 `cost_summary`。预览和保存请求可传 `reason`，当前服务不保存此字段。
 
 1. 前端使用 `POST /preview?persist=false` 预览调整，不改版本或保存状态。旧接口省略参数时保留原行为。请求传入订单的 `expected_revision`，可选 `supplier_id` 和要修改的 `segments[]`。再次预览或保存草稿时携带最新 `order.draft_id`。`expected_revision` 始终取 `order.revision`，预览响应顶层的 `revision` 为拟保存版本。订单或草稿冲突分别返回 `409 REVISION_CONFLICT`、`409 DRAFT_CONFLICT`。
 2. 用 `PATCH /simulations/{sid}/orders/{oid}` 保存。可直接提交调整，也可只传 `expected_revision` 和 `draft_id` 保存当前草稿。`POST /discard` 使用同样两项标识丢弃草稿。
