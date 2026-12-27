@@ -1,13 +1,4 @@
-# -*- coding: utf-8 -*-
-"""工作台 v5 数据契约「单一真源」（纯常量 + 纯函数，零 IO、零领域层依赖）。
-
-通道 W（工作台运行）的「下载模板 / 上传校验 / 在线预览 / 导出表头」一律只从本模块
-取值；通道 S（自检基准）继续沿用 ``common.TEMPLATE_COLUMNS``（22 列英文）与
-``make_volume_data`` 的 ``PV_COLUMNS``(19) / ``GEO_COLUMNS``(20)，本模块不参与、
-不修改，也不作为其模板来源。
-
-本模块不引入任何新增第三方依赖。
-"""
+"""订单表头、报价字段、装箱参数与异常文案。"""
 
 from __future__ import annotations
 
@@ -15,326 +6,21 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
-# ===========================================================================
-# 1. 四类中文列（通道 W 对外唯一真源，顺序固定同 PRD §5② / 架构 §4.1）
-# ===========================================================================
-QUOTE_CN_COLUMNS = [
-    "供应商编码",
-    "供应商名称",
-    "是否含税",
-    "报价温区组编码",
-    "组内业务温区",
-    "体积档编码",
-    "体积档名称",
-    "档位下限（L）",
-    "档位上限（L）",
-    "始发城市",
-    "目的城市",
-    "单价（元/箱）",
-]
-
-GEO_CN_COLUMNS = [
-    "供应商编码",
-    "箱型编码",
-    "箱型名称",
-    "标称容积（L）",
-    "箱内长度（mm）",
-    "箱内宽度（mm）",
-    "箱内高度（mm）",
-    "尺寸单位",
-]
-
-PV_CN_COLUMNS = [
-    "药物SAP编码",
-    "药物名称",
-    "长度（mm）",
-    "宽度（mm）",
-    "高度（mm）",
-    "尺寸单位",
-    "尺寸体积（L）",
-    "单件体积（L）",
-    "包装规格",
-    "最小包装单位",
-]
-
-CAP_CN_COLUMNS = [
-    "供应商",
-    "箱型编码",
-    "产品",
-    "最大装箱数量",
-    "最小包装单位",
-]
-
-# ---------------------------------------------------------------------------
-# 对应的内部英文字段（停用 10 字段后，通道 W 报价行 dict 只含这 12 个键）
-# ---------------------------------------------------------------------------
-QUOTE_12_EN = [
-    "supplier_id",
-    "supplier_name",
-    "tax_included",
-    "price_zone_group_id",
-    "group_zones",
-    "volume_band_id",
-    "band_label",
-    "min_l",
-    "max_l",
-    "origin_city",
-    "dest_city",
-    "unit_price",
-]
-GEO_8_EN = [
-    "supplier_id",
-    "box_id",
-    "box_name",
-    "nominal_volume_l",
-    "inner_l_mm",
-    "inner_w_mm",
-    "inner_h_mm",
-    "dim_unit",
-]
-PV_10_EN = [
-    "sap_code",
-    "drug_name",
-    "length_mm",
-    "width_mm",
-    "height_mm",
-    "dim_unit",
-    "dim_volume_l_calc",
-    "volume_l_per_unit",
-    "packaging_spec",
-    "unit",
-]
-CAP_5_EN = ["supplier_id", "box_id", "sap_code", "max_qty", "unit"]
-
-EXPECTED_CN = {
-    "quotes": QUOTE_CN_COLUMNS,
-    "geo": GEO_CN_COLUMNS,
-    "pv": PV_CN_COLUMNS,
-    "cap": CAP_CN_COLUMNS,
-}
-EXPECTED_EN = {
-    "quotes": QUOTE_12_EN,
-    "geo": GEO_8_EN,
-    "pv": PV_10_EN,
-    "cap": CAP_5_EN,
+QUOTE_CN_TO_EN = {
+    "供应商编码": "supplier_id",
+    "供应商名称": "supplier_name",
+    "是否含税": "tax_included",
+    "报价温区组编码": "price_zone_group_id",
+    "组内业务温区": "group_zones",
+    "体积档编码": "volume_band_id",
+    "体积档名称": "band_label",
+    "档位下限（L）": "min_l",
+    "档位上限（L）": "max_l",
+    "始发城市": "origin_city",
+    "目的城市": "dest_city",
+    "单价（元/箱）": "unit_price",
 }
 
-# 用户 E 项：停用（不补值、不回填、不设隐藏高级字段页）的 10 个字段。
-# 仅在此登记用于说明与自检，不作为补全依据。
-QUOTE_DISABLED_FIELDS = [
-    "quote_version",
-    "effective_from",
-    "effective_to",
-    "currency",
-    "price_type",
-    "price_zone_group_name",
-    "lead_time_h",
-    "surcharge_type",
-    "source_ref",
-    "remark",
-]
-
-# ===========================================================================
-# 2. 显式映射表（禁止 zip 隐式对齐）
-#    CN2EN    ：中文列名 → 内部英文（中文优先）
-#    EN_ALIAS ：22/20/19/4 列英文旧表头 → 内部英文（恒等兜底，保证通道 S 零变化）
-#    CN_LEGACY：v4 中文旧表头 → 内部英文（历史文件兜底）
-# ===========================================================================
-CN2EN = {
-    "quotes": {
-        "供应商编码": "supplier_id",
-        "供应商名称": "supplier_name",
-        "是否含税": "tax_included",
-        "报价温区组编码": "price_zone_group_id",
-        "组内业务温区": "group_zones",
-        "体积档编码": "volume_band_id",
-        "体积档名称": "band_label",
-        "档位下限（L）": "min_l",
-        "档位上限（L）": "max_l",
-        "始发城市": "origin_city",
-        "目的城市": "dest_city",
-        "单价（元/箱）": "unit_price",
-    },
-    "geo": {
-        "供应商编码": "supplier_id",
-        "箱型编码": "box_id",
-        "箱型名称": "box_name",
-        "标称容积（L）": "nominal_volume_l",
-        "箱内长度（mm）": "inner_l_mm",
-        "箱内宽度（mm）": "inner_w_mm",
-        "箱内高度（mm）": "inner_h_mm",
-        "尺寸单位": "dim_unit",
-    },
-    "pv": {
-        "药物SAP编码": "sap_code",
-        "药物名称": "drug_name",
-        "长度（mm）": "length_mm",
-        "宽度（mm）": "width_mm",
-        "高度（mm）": "height_mm",
-        "尺寸单位": "dim_unit",
-        "尺寸体积（L）": "dim_volume_l_calc",
-        "单件体积（L）": "volume_l_per_unit",
-        "包装规格": "packaging_spec",
-        "最小包装单位": "unit",
-    },
-    "cap": {
-        "供应商": "supplier_id",
-        "箱型编码": "box_id",
-        "产品": "sap_code",
-        "最大装箱数量": "max_qty",
-        "最小包装单位": "unit",
-    },
-}
-
-# 22 列英文报价旧表头（common.TEMPLATE_COLUMNS）
-_QUOTE_22_EN = [
-    "supplier_id",
-    "supplier_name",
-    "quote_version",
-    "effective_from",
-    "effective_to",
-    "currency",
-    "tax_included",
-    "price_type",
-    "price_zone_group_id",
-    "price_zone_group_name",
-    "group_zones",
-    "volume_band_id",
-    "band_label",
-    "min_l",
-    "max_l",
-    "origin_city",
-    "dest_city",
-    "unit_price",
-    "lead_time_h",
-    "surcharge_type",
-    "source_ref",
-    "remark",
-]
-# 20 列英文箱型旧表头（make_volume_data.GEO_COLUMNS）
-_GEO_20_EN = [
-    "supplier_id",
-    "box_id",
-    "box_name",
-    "nominal_volume_l",
-    "inner_l_mm",
-    "inner_w_mm",
-    "inner_h_mm",
-    "dim_unit",
-    "effective_volume_l",
-    "volume_threshold_factor",
-    "alpha_source",
-    "alpha_confirmed_by",
-    "alpha_confirmed_at",
-    "load_threshold_T",
-    "data_version",
-    "effective_from",
-    "effective_to",
-    "source",
-    "status",
-    "remark",
-]
-# 19 列英文产品体积旧表头（make_volume_data.PV_COLUMNS）
-_PV_19_EN = [
-    "sap_code",
-    "drug_name",
-    "project_id",
-    "length_mm",
-    "width_mm",
-    "height_mm",
-    "dim_unit",
-    "dim_volume_l_calc",
-    "volume_l_per_unit",
-    "volume_source",
-    "override_reason",
-    "packaging_spec",
-    "unit",
-    "data_version",
-    "effective_from",
-    "effective_to",
-    "source",
-    "status",
-    "remark",
-]
-# 4 列英文容量矩阵旧表头
-_CAP_4_EN = ["project_id", "box_id", "max_qty", "unit"]
-
-EN_ALIAS = {
-    "quotes": {k: k for k in _QUOTE_22_EN},
-    "geo": {k: k for k in _GEO_20_EN},
-    "pv": {k: k for k in _PV_19_EN},
-    "cap": {k: k for k in _CAP_4_EN},
-}
-
-# v4 工作台中文旧表头（workbench_data.CN）→ 内部英文，供历史文件兜底。
-CN_LEGACY = {
-    "quotes": {
-        "报价版本号": "quote_version",
-        "生效日期": "effective_from",
-        "失效日期": "effective_to",
-        "币种": "currency",
-        "价格类型": "price_type",
-        "报价温区组名称": "price_zone_group_name",
-        "分项费用类型": "surcharge_type",
-        "时效（小时）": "lead_time_h",
-        "原始出处": "source_ref",
-        "备注": "remark",
-    },
-    "geo": {
-        "有效容积（L）": "effective_volume_l",
-        "容积折减系数": "volume_threshold_factor",
-        "系数来源": "alpha_source",
-        "系数确认人": "alpha_confirmed_by",
-        "系数确认日期": "alpha_confirmed_at",
-        "装载率阈值": "load_threshold_T",
-        "数据版本": "data_version",
-        "生效日期": "effective_from",
-        "失效日期": "effective_to",
-        "数据来源": "source",
-        "状态": "status",
-        "备注": "remark",
-    },
-    "pv": {
-        "项目编号": "project_id",
-        "体积来源": "volume_source",
-        "人工覆盖原因": "override_reason",
-        "数据版本": "data_version",
-        "生效日期": "effective_from",
-        "失效日期": "effective_to",
-        "数据来源": "source",
-        "状态": "status",
-        "备注": "remark",
-    },
-    "cap": {
-        "项目编号": "project_id",
-        "箱型编码": "box_id",
-        "最大装箱数量": "max_qty",
-        "最小包装单位": "unit",
-    },
-}
-
-
-def mapping_for(kind: str) -> dict:
-    """返回 ``internalize`` 使用的显式映射：英文旧表头兜底 + v4 中文旧表头 + 新中文优先。
-
-    对通道 S 的 22/20/19/4 列英文样本，本映射对每个键都是 ``k -> k`` 恒等变换，
-    因此 ``internalize`` 不会改变任何一行数据（29/29、35/35、5/5 零影响）。
-    """
-    m = {}
-    m.update(EN_ALIAS.get(kind, {}))
-    m.update(CN_LEGACY.get(kind, {}))
-    m.update(CN2EN.get(kind, {}))
-    return m
-
-
-def en2cn(kind: str) -> dict:
-    """内部英文 → v5 中文列名（预览 / 模板展示用，显式配对，不用 zip 对齐）。"""
-    return {en: cn for cn, en in CN2EN.get(kind, {}).items()}
-
-
-# ===========================================================================
-# 3. 订单 35 列（去 backup收货人及电话，原位插 Backup收货人 / Backup联系方式）
-# ===========================================================================
 ORDER_COLUMNS = [
     "提交人",
     "方案编号",
@@ -390,9 +76,6 @@ ORDER_TEXT_FIELDS = [
     "申请单附件（需上传已批准版本--PDF）",
     "唯一值",
 ]
-# 订单级列（导出纵向合并的列名基准；列号由 derive_merge_cols 从列数推导）
-ORDER_MERGE_FIELDS = ORDER_COLUMNS[:5] + ORDER_COLUMNS[12:]
-
 # 历史英文 / 旧写法的表头别名（Q7：中文优先、英文映射兜底）
 ORDER_HEADER_ALIAS = {
     "backup收货人及电话": BACKUP_MERGED,
@@ -481,7 +164,7 @@ def normalize_order_header(header: list) -> tuple:
 
 
 # ===========================================================================
-# 4. α / T / 容量来源常量
+# α / T / 容量来源常量
 # ===========================================================================
 DEFAULT_ALPHA = "0.80"
 FIXED_T = "0.50"
@@ -489,8 +172,6 @@ ALPHA_MIN = Decimal("0")
 ALPHA_MAX = Decimal("1")
 SOURCE_MATRIX = "矩阵参考"
 SOURCE_GEOMETRY = "体积推算"
-CAPACITY_SOURCE_LABEL_MATRIX = "容量来源：矩阵参考"
-CAPACITY_SOURCE_LABEL_GEOMETRY = "容量来源：体积推算"
 
 
 def validate_alpha(v) -> str:
@@ -511,7 +192,7 @@ def validate_alpha(v) -> str:
 
 
 # ===========================================================================
-# 5. Backup 拆列纯函数（R1–R5）+ 7 条固定用例
+# Backup 拆列纯函数（R1–R5）+ 7 条固定用例
 # ===========================================================================
 @dataclass(frozen=True)
 class BackupSplit:
@@ -661,7 +342,7 @@ BACKUP_CASES = [
 
 
 # ===========================================================================
-# 6. 导出列号自动推导（取消 39 / 33 等裸列号硬编码）
+# 导出列号自动推导（取消 39 / 33 等裸列号硬编码）
 # ===========================================================================
 def derive_text_columns(cols: list) -> list:
     """按列名推导 1-based 文本列号（防前导零丢失）。
@@ -683,7 +364,7 @@ def derive_merge_cols(n_order: int, n_extra: int) -> list:
 
 
 # ===========================================================================
-# 7. 异常去代码对照表（页面与导出文案统一适用）
+# 异常去代码对照表（页面与导出文案统一适用）
 # ===========================================================================
 ANOMALY_CN = {
     "MULTI_ZONE_SPLIT": "同一张订单含多种温区，法规禁止混装",
@@ -764,61 +445,3 @@ def scrub_internal_codes(text) -> str:
             s = s.replace(key, ANOMALY_CN.get(key) or ZONE_CN.get(key) or key)
     s = _IDENT_RE.sub("（内部标识已略去）", s)
     return s
-
-
-LEVEL_CN = {"FATAL": "红级阻断", "WARN": "警告", "SKIP": "已跳过", "INFO": "提示"}
-
-
-def level_cn(level) -> str:
-    """级别 → 中文自然语言。"""
-    return LEVEL_CN.get(str(level or "").strip().upper(), "警告")
-
-
-# ===========================================================================
-# 8. 模板示例行（PRD §5②；模板下载 = 中文表头 + 1 行示例）
-# ===========================================================================
-TEMPLATE_EXAMPLE = {
-    "quotes": {
-        "供应商编码": "S1",
-        "供应商名称": "生生物流",
-        "是否含税": "Y",
-        "报价温区组编码": "G1",
-        "组内业务温区": "2-8℃|15-25℃",
-        "体积档编码": "V1",
-        "体积档名称": "0-15L",
-        "档位下限（L）": "0",
-        "档位上限（L）": "15",
-        "始发城市": "苏州",
-        "目的城市": "北京",
-        "单价（元/箱）": "240",
-    },
-    "geo": {
-        "供应商编码": "S1",
-        "箱型编码": "BX28",
-        "箱型名称": "28L 保温箱",
-        "标称容积（L）": "28",
-        "箱内长度（mm）": "304",
-        "箱内宽度（mm）": "304",
-        "箱内高度（mm）": "304",
-        "尺寸单位": "mm",
-    },
-    "pv": {
-        "药物SAP编码": "CN05-IBI363010",
-        "药物名称": "注射用重组蛋白A",
-        "长度（mm）": "100",
-        "宽度（mm）": "80",
-        "高度（mm）": "60",
-        "尺寸单位": "mm",
-        "尺寸体积（L）": "0.48",
-        "单件体积（L）": "0.48",
-        "包装规格": "5支/盒",
-        "最小包装单位": "盒",
-    },
-    "cap": {
-        "供应商": "生生物流",
-        "箱型编码": "BX28",
-        "产品": "CN04-IBI363019",
-        "最大装箱数量": "11",
-        "最小包装单位": "盒/瓶/支",
-    },
-}
