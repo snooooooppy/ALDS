@@ -1,5 +1,5 @@
 // A refrigerated depot, a short route and the delivery vehicle share one horizon.
-export function DispatchScene() {
+export function DispatchScene({ showCargo = true }: { showCargo?: boolean }) {
   return (
     <svg
       className="prep-scene"
@@ -79,16 +79,18 @@ export function DispatchScene() {
         <use href="#depot-wheel" x="270" y="107" />
         <use href="#depot-wheel" x="356" y="107" />
       </g>
-      <g stroke="#569bd3" strokeWidth="1.25">
-        <rect x="186" y="111" width="57" height="5" rx="1" fill="#8abfea" />
-        {[187, 215, 201].map((x, i) => (
-          <g key={x} transform={`translate(${x} ${i === 2 ? 71 : 91})`}>
-            <rect width="26" height="20" rx="1" fill="#fff" />
-            <path d="M10 0h6v7h-6z" fill="#b8d9f5" />
-            <path d="M4 16h5" />
-          </g>
-        ))}
-      </g>
+      {showCargo && (
+        <g stroke="#569bd3" strokeWidth="1.25">
+          <rect x="186" y="111" width="57" height="5" rx="1" fill="#8abfea" />
+          {[187, 215, 201].map((x, i) => (
+            <g key={x} transform={`translate(${x} ${i === 2 ? 71 : 91})`}>
+              <rect width="26" height="20" rx="1" fill="#fff" />
+              <path d="M10 0h6v7h-6z" fill="#b8d9f5" />
+              <path d="M4 16h5" />
+            </g>
+          ))}
+        </g>
+      )}
     </svg>
   );
 }

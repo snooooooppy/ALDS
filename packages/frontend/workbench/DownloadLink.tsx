@@ -1,13 +1,8 @@
+import { saveAttachment } from './saveAttachment';
 import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { PackingLoader } from './PackingLoader';
 
 type Props = ComponentProps<'a'> & { href: string };
-
-function attachmentName(disposition: string) {
-  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
-  if (encoded) return decodeURIComponent(encoded[1]);
-  return /filename="?([^";]+)/i.exec(disposition)?.[1];
-}
 
 export function DownloadLink(props: Props) {
   return <DownloadTarget key={props.href} {...props} />;
@@ -27,16 +22,9 @@ function DownloadTarget({ children, href, download = true, onClick, ...props }: 
       const response = await fetch(href, { signal: controller.signal });
       if (!response.ok || response.headers.get('content-type')?.includes('text/html'))
         throw Error();
-      const link = document.createElement('a');
-      link.download =
-        attachmentName(response.headers.get('content-disposition') ?? '') ||
-        (typeof download === 'string' && download) ||
-        'ALDS.xlsx';
       const blob = await response.blob();
       controller.signal.throwIfAborted();
-      link.href = URL.createObjectURL(blob);
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      saveAttachment(blob, response.headers.get('content-disposition') ?? '', download);
       setStatus('idle');
     } catch {
       setStatus('error');
