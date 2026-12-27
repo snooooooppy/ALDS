@@ -10,6 +10,21 @@ import urllib.request
 if os.getenv("COMMERCIAL_OCR_UAT") != "1":
     raise SystemExit("Requires the isolated OCR UAT stack")
 
+if not __debug__:
+    raise SystemExit("OCR smoke checks require Python assertions")
+mode = os.getenv("COMMERCIAL_OCR_MODE", "legacy")
+direct = "--direct" in sys.argv
+queue = "--queue" in sys.argv or "--saturate" in sys.argv
+if mode not in ("legacy", "shadow", "rapid"):
+    raise SystemExit("Unknown COMMERCIAL_OCR_MODE")
+if mode == "legacy" and (direct or queue or "--failure" in sys.argv or "--text" in sys.argv):
+    raise SystemExit("legacy mode only supports the PDF and Excel smoke check")
+if direct and queue:
+    raise SystemExit("--direct cannot be combined with --queue or --saturate")
+data = sys.stdin.buffer.read()
+if not data:
+    raise SystemExit("Supply a synthetic PDF on stdin")
+
 token = ""
 sample = ""
 
@@ -40,15 +55,14 @@ token = call("workspace")["token"]
 sample = call("sample", b"")["id"]
 token = call("workspace")["token"]
 assert call("sources", call("template?sample=true"), "sample.xlsx")["lines"]
-data = sys.stdin.buffer.read()
-direct = "--direct" in sys.argv
 source = {} if direct else call("sources", data, "scan.pdf")
-if os.getenv("COMMERCIAL_OCR_MODE") == "legacy":
+if mode == "legacy":
+    assert source["lines"]
     print("legacy PDF and Excel OK")
     sys.exit()
 job = call("ocr/import", data, "scan.pdf") if direct else call("ocr/jobs?sid=" + source["id"], b"")
 start = time.monotonic()
-if "--queue" in sys.argv or "--saturate" in sys.argv:
+if queue:
     assert call("ocr/jobs?sid=" + source["id"], b"") == job
     waiting = []
     for i in range(3):

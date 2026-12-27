@@ -114,3 +114,13 @@ def test_partial_workbook_validation(session, cell, value, error):
     assert upload(c, b).status_code == 200
     b["供应商"][cell] = value
     assert error in upload(c, b).json()["detail"]
+
+
+def test_plain_template_explains_allowed_values_without_dropdowns(session):
+    _, book, _ = session
+    formats = {(row[0], row[1]): row[3] for row in list(book["字段说明"].values)[1:]}
+    assert all("下拉" not in text for text in formats.values())
+    assert "拆箱" in formats["产品", "零担装箱方式"]
+    for kind in ("报价", "时效"):
+        assert "冷链车" in formats[kind, "方式"] and "温控箱" in formats[kind, "方式"]
+    assert "单层上托" in formats["温控箱", "随车占位"]

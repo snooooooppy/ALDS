@@ -18,6 +18,7 @@ from .catalog import ORDER, Row, is_summary, require
 
 MAX_LINES = 1000
 MAX_PAGES = 20
+IDENTITY = ("Site", "原单号", "客户", "完整地址")
 ALIASES = {
     "来源 Site": "Site",
     "订单号": "原单号",
@@ -109,6 +110,19 @@ def pdf(data: bytes) -> list[Row]:
         return result
 
 
+def continuation(previous: Row, row: Row) -> bool:
+    return bool(
+        previous.get("物料编码")
+        and not previous.get("数量")
+        and not row.get("物料编码")
+        and row.get("数量")
+        and all(not row.get(k) or row[k] == previous.get(k) for k in IDENTITY)
+        and all(
+            not row.get(k) or not previous.get(k) or row[k] == previous[k] for k in ("批号", "单位")
+        )
+    )
+
+
 def page_rows(text: str, page: int) -> list[Row]:
     # One row per labelled material line. Keep all page text for nonstandard layouts.
     matches = []
@@ -122,12 +136,14 @@ def page_rows(text: str, page: int) -> list[Row]:
             continue
         raw = dict(zip(parts[1::2], parts[2::2], strict=True))
         found = {k: v for k, v in fields(raw).items() if v}
-        if matches and "数量" in found and "物料编码" not in found and "数量" not in matches[-1]:
-            matches[-1].update(found)
-        elif "物料编码" in found or "数量" in found:
-            matches.append({**common, **found, "位置": f"第{page}页 第{n}行"})
-        else:
+        if "物料编码" not in found and "数量" not in found:
             common.update(found)
+            continue
+        row = {**common, **found}
+        if matches and continuation(matches[-1], row):
+            matches[-1].update(row)
+        else:
+            matches.append({**row, "位置": f"第{page}页 第{n}行"})
     if not matches:
         matches = [{**common, "位置": f"第{page}页"}]
     return [

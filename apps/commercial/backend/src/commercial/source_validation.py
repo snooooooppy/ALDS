@@ -5,11 +5,10 @@ from collections import defaultdict
 from datetime import UTC, datetime
 
 from .catalog import ORDER, Row, require
-from .intake import carton_total, source_total
+from .intake import IDENTITY, carton_total, source_total
 
 SEPARATOR = re.compile(r"[、,，;+；\n]+")
 CARTONS = {"箱", "外箱", "完整外箱"}
-IDENTITY = ("Site", "原单号", "客户", "完整地址")
 
 
 def codes(value: str) -> set[str]:
@@ -127,7 +126,7 @@ def validate_sources(
             if not row["问题"]:
                 if not reason or not ack:
                     row["问题"] = "请填写修订原因并确认原单差异"
-                elif verified:
+                else:
                     row["修订时间"] = stamp
     require(groups.keys() == originals.keys(), "必须逐行保留全部来源记录")
     for ref, rows in groups.items():

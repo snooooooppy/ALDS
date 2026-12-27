@@ -361,3 +361,27 @@ def test_file_limit_and_saved_sources_cannot_be_detached(tmp_path):
     )
     assert result.status_code == 422 and "原文件不可移除" in result.json()["detail"]
     assert c.get(url + "/" + saved["id"]).json() == saved
+
+
+def test_pdf_continuations_do_not_replace_material_identity():
+    first = "Site: A 原单号: 1 客户: 甲 完整地址: 示例路 批号: T1 物料编码: DEMO-01"
+    for conflict in (
+        "原单号: 2 批号: T2",
+        "批号: T2",
+        "Site: B",
+        "客户: 乙",
+        "完整地址: 另一条路",
+        "原单号: 2\n",
+    ):
+        text = first + "\n" + conflict + " 数量: 2 单位: 箱"
+        material, other = page_rows(text, 1)
+        assert (material["原单号"], material["物料编码"], material["批号"]) == (
+            "1",
+            "DEMO-01",
+            "T1",
+        )
+        assert material["数量"] == other["物料编码"] == ""
+        assert other["数量"] == "2" and other["位置"] != material["位置"]
+        assert material["原文"] == other["原文"] == text
+    (joined,) = page_rows(first + "\n原单号: 1 批号: T1 数量: 2 单位: 箱", 1)
+    assert (joined["物料编码"], joined["数量"], joined["批号"]) == ("DEMO-01", "2", "T1")

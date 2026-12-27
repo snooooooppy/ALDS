@@ -5,8 +5,8 @@ import subprocess
 from statistics import median
 
 from .catalog import ORDER, Catalog
-from .intake import ALIASES, MAX_LINES, carton_total, fields
-from .source_validation import CARTONS, IDENTITY
+from .intake import ALIASES, IDENTITY, MAX_LINES, carton_total, continuation, fields
+from .source_validation import CARTONS
 
 PARSER_VERSION = 2
 KEYS = "|".join(sorted([*ORDER, *ALIASES], key=len, reverse=True))
@@ -61,17 +61,6 @@ def text_lines(text: str) -> list[list[tuple[float, str, int]]]:
         [(float(m.start()), m[0].strip(), i) for m in re.finditer(r"\S.*?(?=\s{2,}|$)", line)]
         for i, line in enumerate(text.splitlines())
     ]
-
-
-def continuation(previous: dict, row: dict) -> bool:
-    return bool(
-        previous["物料编码"]
-        and not previous["数量"]
-        and not row["物料编码"]
-        and row["数量"]
-        and all(not row[k] or row[k] == previous[k] for k in IDENTITY)
-        and all(not row[k] or not previous[k] or row[k] == previous[k] for k in ("批号", "单位"))
-    )
 
 
 def parse(page: dict) -> tuple[list[dict], list[str]]:

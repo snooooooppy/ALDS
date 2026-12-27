@@ -118,6 +118,13 @@ def test_ocr_lock_and_history(session):
     c, url, draft = session
     check(c, url, draft)
     lock = BASE + "batches"
+    missing = c.post(lock, params={"confirm": True}, json=draft)
+    assert missing.status_code == 422
+    assert missing.json()["detail"] == "请先保存并校验 OCR 草稿"
+    saved = c.post(lock, json=draft).raise_for_status().json()
+    assert saved["issues"] == []
+    assert saved["lines"][0]["OCR回执"]
+    params = {"confirm": True, "key": saved["id"]}
     for patch in [
         {"OCR回执": ""},
         {"数量": "3"},
@@ -125,23 +132,14 @@ def test_ocr_lock_and_history(session):
         {"修订原因": "篡改"},
         {"核对版本": "888"},
     ]:
-        assert (
-            c.post(
-                lock,
-                params={"confirm": True},
-                json={**draft, "lines": [{**draft["lines"][0], **patch}]},
-            ).status_code
-            == 422
-        )
-    for lines in [[], draft["lines"] * 2]:
-        assert (
-            c.post(lock, params={"confirm": True}, json={**draft, "lines": lines}).status_code
-            == 422
-        )
-    assert c.post(lock, params={"confirm": True}, json=draft).status_code == 422
-    saved = c.post(BASE + "batches", json=draft).raise_for_status().json()
-    assert saved["issues"] == []
-    assert saved["lines"][0]["OCR回执"]
+        altered = {**saved, "lines": [{**saved["lines"][0], **patch}]}
+        rejected = c.post(lock, params=params, json=altered)
+        assert rejected.status_code == 422
+        assert "请填写修订原因并确认原单差异" in rejected.json()["detail"]
+    for lines in [[], saved["lines"] * 2]:
+        rejected = c.post(lock, params=params, json={**saved, "lines": lines})
+        assert rejected.status_code == 422
+        assert "来源" in rejected.json()["detail"]
     locked = (
         c.post(lock, params={"confirm": True, "key": saved["id"]}, json=saved)
         .raise_for_status()
