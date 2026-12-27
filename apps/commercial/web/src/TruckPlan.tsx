@@ -1,3 +1,4 @@
+import { eta, money } from './format';
 import {
   CalculatorOutlined,
   CheckCircleFilled,
@@ -13,13 +14,6 @@ import { Delivery, ParcelList, type PlanAccess } from './Delivery';
 import './planning.css';
 
 type Row = Record<string, string>;
-function eta(value: number | null) {
-  return value ? value + ' 小时' : '时效未齐';
-}
-function money(value: string | null) {
-  return value === null ? '不可比' : '¥ ' + value;
-}
-
 function CostSummary({
   data,
   choice,

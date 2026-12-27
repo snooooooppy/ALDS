@@ -1,3 +1,4 @@
+import { eta, money } from './format';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AimOutlined,
@@ -336,13 +337,6 @@ export type Comparison = {
   best: string[];
   difference: string | null;
 };
-function eta(value: number | null) {
-  return value ? value + ' 小时' : '时效未齐';
-}
-function money(value: string | null) {
-  return value === null ? '不可比' : '¥ ' + value;
-}
-
 export function ParcelCard({ order: o, lines }: { order: Parcel; lines: Row[] }) {
   const [index, choose] = useState(0);
   const [show, open] = useState(false);
