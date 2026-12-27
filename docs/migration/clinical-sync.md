@@ -2,10 +2,12 @@
 
 ## 日常分工
 
-| 工作树 | 本地分支 | 交付范围 |
+| 工作树 | 本地分支及上游 | 交付范围 |
 |---|---|---|
-| ALDS-UAT | `codex/clinical-multi-user` | 临床优化、原 Streamlit 商业化兼容、Ubuntu 内网离线包 |
-| ALDS-Dev | `refactor-v2` | 新商业化、OCR、联合回归及商业化独立验收 |
+| ALDS-UAT | `uat` → `origin/uat` | 临床优化、原 Streamlit 商业化兼容、Ubuntu 内网离线包 |
+| ALDS-Dev | `dev` → `origin/dev` | 新商业化、OCR、联合回归及商业化独立验收 |
+
+日常在上面两个工作树中开发。主目录 `ALDS` 保存共享的 Git 数据，保留原位。使用 VS Code 时可打开同级的 `ALDS.code-workspace`。
 
 临床改动先在 UAT 完成，再逐条带到 Dev。Dev 发现临床问题时也先在 UAT 复现、修复。保留两边各自的商业化入口就绪逻辑、启动器、部署和商业化实现。不要整分支互相合并或覆盖目录。两个工作树共享 Git 历史，各自维护依赖、`.env`、账号挂载和数据卷。
 
@@ -62,7 +64,7 @@ git status --short
 git diff --check
 ```
 
-4. 按文件暂存一个可独立移植的临床修复及其测试。用 `git diff --cached` 复核后提交，记录 `git rev-parse HEAD`。按项目约定更新 CHANGELOG，分支专属文档、入口、部署和日志另行提交。若走临时需求分支，先将已验收提交合入本地 codex/clinical-multi-user 再检查。不要使用整包混合提交做自动同步。
+4. 按文件暂存一个可独立移植的临床修复及其测试。用 `git diff --cached` 复核后提交，记录 `git rev-parse HEAD`。按项目约定更新 CHANGELOG，分支专属文档、入口、部署和日志另行提交。若走临时需求分支，先将已验收提交合入本地 `uat` 再检查。不要使用整包混合提交做自动同步。
 
 ## UAT → Dev 同步
 
@@ -70,7 +72,7 @@ git diff --check
 
 ```bash
 python3 scripts/clinical_sync.py check --diff
-git log --oneline feb5e11..codex/clinical-multi-user -- apps/clinical packages tests/api web/e2e
+git log --oneline feb5e11..uat -- apps/clinical packages tests/api web/e2e
 printf '输入已核对的 UAT 临床提交 SHA '
 read -r sha
 git show "$sha"
@@ -89,7 +91,7 @@ npm run test:e2e
 
 - 脚本仅可在 Dev 写入，通过 `git cherry-pick -x` 保留来源。它检查 UAT 历史起点之后的单父提交、变动路径和 Dev 文件起点。重复应用、缺失同文件前置变更、跨边界重命名、范围外文件都需人工处理。不同文件之间的依赖仍需人核对。
 - 如果脚本提前拒绝，先查 `git status`，不要重置工作树。混合提交或兼容层改动在 Dev 用 `git show "$sha" -- 路径` 对照手工移植业务部分，补齐测试并在提交说明记录源 SHA。若 Git 报告正在移植且出现冲突，核对后用 `git add` 和 `git cherry-pick --continue`，或用 `git cherry-pick --abort` 取消本次移植。已提交的错误移植可用 `git revert` 撤销对应 Dev 提交。
-- Dev 回归通过后独立推送 `git push origin refactor-v2`。记录源 SHA、目标 SHA、测试结论、剩余偏差和负责人。每次临床提交后、两边发版前和最终整合前都运行检查。临床紧急发版可以先行，未同步项保留到 Dev 验证完成。
+- Dev 回归通过后独立推送 `git push origin dev`。记录源 SHA、目标 SHA、测试结论、剩余偏差和负责人。每次临床提交后、两边发版前和最终整合前都运行检查。临床紧急发版可以先行，未同步项保留到 Dev 验证完成。
 
 ## 两条发布路径
 
@@ -98,7 +100,7 @@ npm run test:e2e
 ```bash
 git status -sb
 git rev-parse HEAD
-git push origin codex/clinical-multi-user
+git push origin uat
 uv sync --extra dev --locked
 bash packaging/offline/build.sh
 (cd dist && shasum -a 256 -c alds-office-ubuntu24.04-amd64.tar.gz.sha256)

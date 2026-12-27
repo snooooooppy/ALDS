@@ -38,14 +38,14 @@ ENTRY = "apps/clinical/entry.py"
 def pair(tmp_path: Path) -> tuple[Path, Path]:
     dev, uat = tmp_path / "dev", tmp_path / "uat"
     dev.mkdir()
-    git(dev, "init", "-q", "-b", "refactor-v2")
+    git(dev, "init", "-q", "-b", "dev")
     git(dev, "config", "user.name", "Tester")
     git(dev, "config", "user.email", "test@example.invalid")
     git(dev, "config", "commit.gpgsign", "false")
     (dev / "scripts").mkdir()
     shutil.copy(Path(__file__).parents[1] / "scripts/clinical_sync.py", dev / "scripts")
     base = commit(dev, {ENTRY: "dev", ".gitignore": "__pycache__/\n"})
-    git(dev, "worktree", "add", "-qb", "codex/clinical-multi-user", str(uat))
+    git(dev, "worktree", "add", "-qb", "uat", str(uat))
     version = commit(uat, {"infrastructure/integration/uat.py": "uat"})
     runner = (
         "from scripts import clinical_sync as c\n"
@@ -64,7 +64,7 @@ def test_round_trip(pair: tuple[Path, Path]) -> None:
     source = commit(uat, {CLINICAL: "feature", "tests/api/test_example.py": "test"})
     assert CLINICAL in run(dev, "check", "--diff", code=1)
     run(uat, "sync", source)
-    run(uat, "sync", source, "--apply", code=2)
+    assert "检出 dev" in run(uat, "sync", source, "--apply", code=2)
     assert git(dev, "rev-parse", "HEAD") == start
     run(dev, "sync", source, "--apply")
     assert source in git(dev, "log", "-1", "--format=%B")
