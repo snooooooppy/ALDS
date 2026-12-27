@@ -15,7 +15,7 @@
 - 以下为旧版兼容接口，工作台不再调用。`GET /drafts/{kind}` 读取本人草稿与冲突副本。`kind` 为 `orders` 或 `master`，后者要求维护权限。`PUT` 提交字符串基准 `base`、草稿修订 `revision`（初始为 0）和 `payload`。另起编辑传 `preserve=true` 保留原稿。冲突时非空内容另存并返回 409。正式保存后以新基准和匹配的草稿修订提交 `payload=null` 清空主稿。
 
 - `GET /governance` 返回磁盘水位、本人长期未操作方案数量和最早五项。管理员另见最近备份时间与复制结果。空间不足时大写入返回 `507 STORAGE_LOW`，允许查询及下载。
-- `POST /governance/plans/{sid}/{action}` 支持本人未确认方案结束（`end`）、重开（`reopen`）及清除已结束或失败、取消、超时记录（`purge`）。旧链接中的 `discard_stale_drafts` 参数仍可传入，操作按整个任务执行。传 `true` 不会自动丢弃单票草稿，也不会绕过任务状态检查。任务 `confirmed` 标记已确认，`ended` 和 `expired` 分别表示已结束、归档过期。报表摘要 `expired=true` 时不能下载原件，仍可继续剩余订单。
+- `POST /governance/plans/{sid}/{action}` 是旧版方案入口，仅接受本人未确认且状态为 `succeeded` 或 `ended` 的方案，按整个任务执行。结束（`end`）前须保存或撤销单票草稿，否则返回 `409 UNSAVED_ORDER`，传入兼容参数 `discard_stale_drafts=true` 也不会自动丢弃草稿。已放弃的任务可重开（`reopen`）。永久清除（`purge`）仅限已放弃、已停止执行且无关联引用的任务。任务 `confirmed` 标记已确认，`ended` 和 `expired` 分别表示已结束、归档过期。报表摘要 `expired=true` 时不能下载原件，仍可继续剩余订单。
 
 ## 主数据
 
