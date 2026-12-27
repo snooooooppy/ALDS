@@ -1,10 +1,8 @@
+import { requestGate } from './requestGate';
 import { test, expect } from '@playwright/test';
 
 test('切换主数据页签取消正在读取的预览，旧响应不能覆盖新文件', async ({ page }) => {
-  let release!: () => void;
-  const delayed = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { wait: delayed, release } = requestGate();
   const preview = '**/api/v1/master/pv/preview';
   await page.route(
     preview,

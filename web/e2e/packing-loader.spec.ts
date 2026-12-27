@@ -1,13 +1,11 @@
+import { requestGate } from './requestGate';
 import { expect, test, type Page } from '@playwright/test';
 import { exitSample } from './formal-workspace';
 
 test.beforeEach(exitSample);
 
 async function pauseRequest(page: Page, path: string) {
-  let resume!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    resume = resolve;
-  });
+  const { wait: gate, release: resume } = requestGate();
   await page.route(
     path,
     async (route) => {

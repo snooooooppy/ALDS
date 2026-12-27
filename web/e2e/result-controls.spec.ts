@@ -1,13 +1,6 @@
+import { requestGate } from './requestGate';
 import { expect, test, type Page } from '@playwright/test';
-import { runSample } from './runSample';
-
-async function sampleResults(page: Page) {
-  await page.goto('/data-preparation');
-  await page.getByRole('button', { name: '载入示例' }).click();
-  await page.getByRole('button', { name: '核对订单明细 →', exact: true }).click();
-  await runSample(page);
-  return page.locator('#order-block-0');
-}
+import { runSample, sampleResults } from './runSample';
 
 test('显示待维护提示时，末票展开后明细对齐且不被底栏遮挡', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -518,10 +511,7 @@ test('十件货物自动使用十箱，可手动改成五箱并重新指定十�
 
 test('测算时显示阶段，最高单箱装载率排序在修改保存后保持到手动刷新', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
-  let release!: () => void;
-  const wait = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { wait, release } = requestGate();
   let requests = 0;
   await page.route('**/api/v1/simulations', async (route) => {
     requests++;
@@ -634,10 +624,7 @@ test('重算旧响应不覆盖新搜索，撤销本票保留另存的发运勾�
   await page.getByRole('button', { name: '异常优先' }).click();
   await search.fill('P101');
   await first.getByRole('button', { name: /展开明细/ }).click();
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { wait: held, release } = requestGate();
   await page.route('**/preview?persist=true', async (route) => {
     const response = await route.fetch();
     await held;
@@ -1017,10 +1004,7 @@ test('汇总晚到不覆盖新选择，零节省与负节省按合同备选价�
   const costs = page.locator('.cost-strip');
   await expect(costs.locator('b')).toHaveText(['¥19,782.96', '¥1,489.04']);
   await page.getByLabel('全选当前筛选结果').uncheck();
-  let release!: () => void;
-  const wait = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { wait, release } = requestGate();
   await page.route(
     '**/shipment?confirm=false',
     async (route) => {
