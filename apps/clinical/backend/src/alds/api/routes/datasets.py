@@ -60,20 +60,7 @@ def list_datasets(
         temperatures=overview.temperatures,
         sample_mode=request.state.workspace is not request.state.workspaces.original,
         datasets=[
-            DatasetStatus(
-                kind=status.kind,
-                label=status.label,
-                columns=status.columns,
-                version=status.version,
-                required=status.required,
-                loaded=status.loaded,
-                row_count=status.row_count,
-                blocked_count=status.blocked_count,
-                disabled_count=status.disabled_count,
-                available_count=status.available_count,
-                updated_at=status.updated_at,
-                source=status.source,
-            )
+            DatasetStatus.model_validate(status, from_attributes=True)
             for status in overview.statuses
         ],
         missing=[
@@ -145,13 +132,7 @@ def import_dataset(
 ) -> ImportResult:
     payloads = [(upload.filename or "upload", upload.file.read()) for upload in files]
     result = service.import_files(kind, payloads)
-    return ImportResult(
-        kind=result.kind,
-        imported=result.imported,
-        replaced=result.replaced,
-        warnings=result.warnings,
-        added_temperatures=result.added_temperatures,
-    )
+    return ImportResult.model_validate(result, from_attributes=True)
 
 
 @router.get("/datasets/{kind}/preview", response_model=DatasetPreview)
@@ -161,14 +142,7 @@ def preview_dataset(
     service: DatasetService = Depends(get_maintenance_service),
 ) -> DatasetPreview:
     result = service.preview(kind, offset)
-    return DatasetPreview(
-        kind=result.kind,
-        version=result.version,
-        page_size=result.page_size,
-        columns=result.columns,
-        rows=result.rows,
-        total=result.total,
-    )
+    return DatasetPreview.model_validate(result, from_attributes=True)
 
 
 @router.delete("/datasets/{kind}", status_code=204)

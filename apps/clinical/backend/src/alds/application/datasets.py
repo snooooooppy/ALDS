@@ -8,7 +8,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from alds.adapters.persistence.repositories import DatasetRepository
 from alds.adapters.spreadsheets.catalog import DatasetCatalog
@@ -370,27 +370,7 @@ class DatasetService:
         snapshot = self._repository.latest("geo")
         return sorted({r["supplier_id"] for r in snapshot.rows}) if snapshot else []
 
-    def validate(self, orders: list[dict[str, str]], origin: str) -> list[str]:
-        from alds.application.master_data import check_orders
-        from alds.application.simulation_engine import build_context
-
-        data, temperatures = self._repository.latest_with_temperatures(list(master.FIELDS))
-        ctx, _ = build_context(
-            data,
-            orders,
-            origin,
-            "0.80",
-            temperatures,
-            self._temporary_sizes(),
-            duration_limit=self._repository.calculation_settings()
-            .get("rules", {})
-            .get("duration_limit"),
-        )
-        return check_orders(ctx)
-
-    def review(
-        self, rows: list[dict[str, str]], origin: str, suppliers: list[str]
-    ) -> list[OrderIssue]:
+    def _order_context(self, rows: list[dict[str, str]], origin: str) -> dict[str, Any]:
         from alds.application.simulation_engine import build_context
 
         data, temperatures = self._repository.latest_with_temperatures(list(master.FIELDS))
@@ -405,6 +385,17 @@ class DatasetService:
             .get("rules", {})
             .get("duration_limit"),
         )
+        return ctx
+
+    def validate(self, orders: list[dict[str, str]], origin: str) -> list[str]:
+        from alds.application.master_data import check_orders
+
+        return check_orders(self._order_context(orders, origin))
+
+    def review(
+        self, rows: list[dict[str, str]], origin: str, suppliers: list[str]
+    ) -> list[OrderIssue]:
+        ctx = self._order_context(rows, origin)
         issues: list[OrderIssue] = []
         order_gaps(ctx, suppliers or ctx["suppliers"], issues=issues)
         return issues
