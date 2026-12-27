@@ -1,6 +1,7 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { runSample } from './runSample';
 
+const height = (cell: Locator) => cell.evaluate((el) => el.getBoundingClientRect().height);
 const width = (cell: Locator) => cell.evaluate((el) => el.getBoundingClientRect().width);
 
 async function drag(cell: Locator, delta: number) {
@@ -48,10 +49,10 @@ test('订单固定表头与数据同步调整，结果表与展开明细独立�
   await expect
     .poll(async () => Math.abs((await body.boundingBox())!.x - (await header.boundingBox())!.x))
     .toBeLessThan(2);
-  const reviewHeight = await header.evaluate((cell) => cell.offsetHeight);
+  const reviewHeight = await height(header);
   await runSample(page);
   const outer = page.locator('.result-table > thead th').nth(1);
-  expect(await outer.evaluate((cell) => cell.offsetHeight)).toBe(reviewHeight);
+  expect(await height(outer)).toBeCloseTo(reviewHeight, 0);
   await drag(outer, 62);
   const adjusted = await width(outer);
   await page
