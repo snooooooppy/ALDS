@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./loading": "./PackingLoader.tsx",
+    "./save-attachment": "./saveAttachment.ts",
     "./download": "./DownloadLink.tsx",
     "./illustrations": "./DispatchIllustrations.tsx",
     "./layout": "./WorkbenchFrame.tsx",

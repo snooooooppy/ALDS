@@ -12,7 +12,7 @@ import {
 } from '@ant-design/icons';
 import { Link, useNavigate } from 'react-router-dom';
 import { DispatchSummary } from './DispatchSummary';
-import { DispatchScene, OrderSheet } from './DispatchIllustrations';
+import { DispatchScene, OrderSheet } from '@alds/workbench/illustrations';
 import { warehouse } from '@/config/warehouse';
 import {
   getDatasets,
@@ -185,7 +185,7 @@ export function DataPreparationPage() {
                 : '选择始发仓、供应商和订单文件，确认提交后核对明细。'}
           </p>
         </div>
-        <DispatchScene />
+        <DispatchScene showCargo={false} />
       </header>
 
       <Modal

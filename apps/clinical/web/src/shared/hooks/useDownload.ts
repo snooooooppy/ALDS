@@ -1,12 +1,7 @@
+import { saveAttachment } from '@alds/workbench/save-attachment';
 import { useState } from 'react';
 import { LONG_TIMEOUT_MS, request } from '@/services/httpClient';
 import { useToast } from './useToast';
-
-function attachmentName(disposition: string) {
-  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
-  if (encoded) return decodeURIComponent(encoded[1]);
-  return /filename="?([^";]+)/i.exec(disposition)?.[1];
-}
 
 export function useDownload(onDownloadError?: (message: string) => void) {
   const { showToast } = useToast();
@@ -20,12 +15,7 @@ export function useDownload(onDownloadError?: (message: string) => void) {
         responseType: 'download',
         timeoutMs: LONG_TIMEOUT_MS,
       });
-      const link = document.createElement('a');
-      link.download =
-        attachmentName(disposition) || (typeof download === 'string' && download) || 'ALDS.xlsx';
-      link.href = URL.createObjectURL(blob);
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      saveAttachment(blob, disposition, download);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (onDownloadError) onDownloadError(message);
