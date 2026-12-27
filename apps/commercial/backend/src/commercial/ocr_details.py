@@ -5,12 +5,10 @@ import subprocess
 from statistics import median
 
 from .catalog import ORDER, Catalog
-from .intake import ALIASES, IDENTITY, MAX_LINES, carton_total, continuation, fields
+from .intake import ALIASES, IDENTITY, KEYS, MAX_LINES, SUMMARY, carton_total, continuation, fields
 from .source_validation import CARTONS
 
 PARSER_VERSION = 2
-KEYS = "|".join(sorted([*ORDER, *ALIASES], key=len, reverse=True))
-SUMMARY = re.compile(r"^(?:小计|合计|总计|汇总|本页合计|累计)(?:\s|[:：]|$)")
 
 
 def text_layers(data: bytes, count: int) -> list[tuple[str, bool]]:

@@ -1,5 +1,6 @@
 """Run inside the disposable commercial container. Only synthetic PDFs on stdin."""
 
+import argparse
 import json
 import os
 import sys
@@ -13,14 +14,23 @@ if os.getenv("COMMERCIAL_OCR_UAT") != "1":
 if not __debug__:
     raise SystemExit("OCR smoke checks require Python assertions")
 mode = os.getenv("COMMERCIAL_OCR_MODE", "legacy")
-direct = "--direct" in sys.argv
-queue = "--queue" in sys.argv or "--saturate" in sys.argv
+parser = argparse.ArgumentParser()
+submission = parser.add_mutually_exclusive_group()
+submission.add_argument("--direct", action="store_true")
+submission.add_argument("--queue", action="store_true")
+submission.add_argument("--saturate", action="store_true")
+verification = parser.add_mutually_exclusive_group()
+verification.add_argument("--text", action="store_true")
+verification.add_argument("--failure", action="store_true")
+args = parser.parse_args()
 if mode not in ("legacy", "shadow", "rapid"):
-    raise SystemExit("Unknown COMMERCIAL_OCR_MODE")
-if mode == "legacy" and (direct or queue or "--failure" in sys.argv or "--text" in sys.argv):
-    raise SystemExit("legacy mode only supports the PDF and Excel smoke check")
-if direct and queue:
-    raise SystemExit("--direct cannot be combined with --queue or --saturate")
+    parser.error("Unknown COMMERCIAL_OCR_MODE")
+if mode == "legacy" and any(vars(args).values()):
+    parser.error("legacy mode only supports the PDF and Excel smoke check")
+if args.direct and mode != "rapid":
+    parser.error("--direct requires rapid mode")
+if args.queue and (args.failure or args.text):
+    parser.error("--queue cancels all jobs and cannot verify a result")
 data = sys.stdin.buffer.read()
 if not data:
     raise SystemExit("Supply a synthetic PDF on stdin")
@@ -55,14 +65,18 @@ token = call("workspace")["token"]
 sample = call("sample", b"")["id"]
 token = call("workspace")["token"]
 assert call("sources", call("template?sample=true"), "sample.xlsx")["lines"]
-source = {} if direct else call("sources", data, "scan.pdf")
+source = {} if args.direct else call("sources", data, "scan.pdf")
 if mode == "legacy":
     assert source["lines"]
     print("legacy PDF and Excel OK")
     sys.exit()
-job = call("ocr/import", data, "scan.pdf") if direct else call("ocr/jobs?sid=" + source["id"], b"")
+job = (
+    call("ocr/import", data, "scan.pdf")
+    if args.direct
+    else call("ocr/jobs?sid=" + source["id"], b"")
+)
 start = time.monotonic()
-if queue:
+if args.queue or args.saturate:
     assert call("ocr/jobs?sid=" + source["id"], b"") == job
     waiting = []
     for i in range(3):
@@ -74,7 +88,7 @@ if queue:
         else:
             waiting.append(item["task"])
     assert len(waiting) == 2
-    if "--saturate" in sys.argv:
+    if args.saturate:
         print("submitted", flush=True)
         time.sleep(14)
     else:
@@ -82,7 +96,7 @@ if queue:
     for task in waiting:
         assert call("ocr/jobs/" + task, method="DELETE")["state"] == "cancelled"
         assert call("ocr/jobs/" + task)["pages"] == []
-    if "--queue" in sys.argv:
+    if args.queue:
         print("dedup, full queue, active and queued cancellation OK")
         sys.exit()
 else:
@@ -94,10 +108,10 @@ while time.monotonic() - start < 210:
     time.sleep(0.25)
 else:
     raise TimeoutError
-if not direct:
+if not args.direct:
     assert call("sources/" + source["id"]) == data
     assert call("sources", data, "scan.pdf") == source
-if "--failure" in sys.argv:
+if args.failure:
     assert result["state"] == "failed" and not result["pages"], result["state"]
 else:
     assert result["state"] == "completed", (result["state"], result["error"])
@@ -105,7 +119,7 @@ else:
     assert result["total"] == result["done"] == len(result["pages"])
     routes = [p["route"] for p in result["pages"]]
     print(routes, result["lines"][0] if result["lines"] else result["warnings"])
-    if "--text" in sys.argv:
+    if args.text:
         assert set(routes) == {"text"}
     assert result["lines"]
     for row in result["lines"]:

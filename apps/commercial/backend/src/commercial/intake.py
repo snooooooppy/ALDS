@@ -31,6 +31,10 @@ ALIASES = {
 }
 
 
+KEYS = "|".join(sorted([*ORDER, *ALIASES], key=len, reverse=True))
+SUMMARY = re.compile(r"^(?:小计|合计|总计|汇总|本页合计|累计)(?:\s|[:：]|$)")
+
+
 def template(sample: bool) -> bytes:
     rows = [ORDER]
     if sample:
@@ -127,9 +131,10 @@ def page_rows(text: str, page: int) -> list[Row]:
     # One row per labelled material line. Keep all page text for nonstandard layouts.
     matches = []
     common: Row = {}
-    keys = "|".join(sorted([*ORDER, *ALIASES], key=len, reverse=True))
     for n, line in enumerate(text.splitlines(), 1):
-        parts = re.split(rf"({keys})\s*[:：]", line)
+        if SUMMARY.match(line.lstrip()):
+            continue
+        parts = re.split(rf"({KEYS})\s*[:：]", line)
         labels = [ALIASES.get(k, k) for k in parts[1::2]]
         if len(labels) != len(set(labels)):
             matches.append({**common, "位置": f"第{page}页 第{n}行"})

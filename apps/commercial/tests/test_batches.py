@@ -385,3 +385,16 @@ def test_pdf_continuations_do_not_replace_material_identity():
         assert material["原文"] == other["原文"] == text
     (joined,) = page_rows(first + "\n原单号: 1 批号: T1 数量: 2 单位: 箱", 1)
     assert (joined["物料编码"], joined["数量"], joined["批号"]) == ("DEMO-01", "2", "T1")
+
+
+def test_pdf_subtotals_never_supply_a_missing_quantity():
+    text = (
+        "Site: A 原单号: 1 客户: 甲 完整地址: 示例路\n"
+        "物料编码: DEMO-01 批号: T1 数量: 2 单位: 箱\n"
+        "物料编码: DEMO-01 批号: T2\n"
+        "   合计 数量: 7 单位: 箱"
+    )
+    first, second = page_rows(text, 1)
+    assert (first["批号"], first["数量"]) == ("T1", "2")
+    assert (second["批号"], second["数量"]) == ("T2", "")
+    assert second["原文"] == text
