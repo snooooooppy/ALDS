@@ -23,6 +23,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from alds.application.samples import sample_path
+from alds.application.simulation_engine import order_id
 from alds.bootstrap.application import create_app
 from alds.ops.backup import restore_database
 from alds.ops.maintenance import ZONE, daily, verify
@@ -89,16 +90,17 @@ def rows(n):
 
 def replay(app, c, p, n, output, cfg):
     data = _order_csv(rows(n))
-    c.headers["X-ALDS-Batch"] = (
-        c.post(API + "/orders/import", files={"file": ("batch.csv", data, "text/csv")})
-        .raise_for_status()
-        .json()["batch_id"]
-    )
-    bind_version(c)
-    suppliers = c.get(API + "/datasets").json()["suppliers"]
     durations = []
     owner = int(c.get(API + "/session").raise_for_status().headers["X-ALDS-User-ID"])
     for i in range(6):
+        # Successful tasks stay locked. Prepare an independent batch outside the timed section.
+        c.headers["X-ALDS-Batch"] = (
+            c.post(API + "/orders/import", files={"file": ("batch.csv", data, "text/csv")})
+            .raise_for_status()
+            .json()["batch_id"]
+        )
+        bind_version(c)
+        suppliers = c.get(API + "/datasets").raise_for_status().json()["suppliers"]
         t = time.time()
         jid = (
             c.post(
@@ -145,20 +147,43 @@ def replay(app, c, p, n, output, cfg):
             assert cost["current"] == {50: "19782.96", 300: "127861.98"}[n]
         (output / f"{n}-{i}.json").write_text(json.dumps(result, ensure_ascii=False))
         if n == 100 and i == 5:
+            selected = result["orders"][:70]
+            version = (
+                c.put(
+                    path + "/selection",
+                    json={
+                        "positions": [o["source_order"] for o in selected],
+                        "version": result["selection_version"],
+                    },
+                )
+                .raise_for_status()
+                .json()["version"]
+            )
             answer = (
                 c.post(
                     path + "/shipment?confirm=true",
                     headers={"Idempotency-Key": "confirm"},
-                    json={"revisions": {o["order_id"]: 0 for o in result["orders"][:70]}},
+                    json={
+                        "revisions": {o["order_id"]: o["revision"] for o in selected},
+                        "selection_version": version,
+                    },
                 )
                 .raise_for_status()
                 .json()
             )
             assert answer["remaining"] == 30, answer["remaining"]
-            url = API + "/reports/" + jid + "/batches/remaining"
-            assert (
-                c.post(url).raise_for_status().json()["batch_id"] == c.post(url).json()["batch_id"]
+            url = API + "/reports/" + jid + "/remaining"
+            remaining = c.get(url).raise_for_status().content
+            imported = (
+                c.post(API + "/orders/import", files={"file": ("remaining.xlsx", remaining)})
+                .raise_for_status()
+                .json()
             )
+            assert imported["batch_id"] != c.headers["X-ALDS-Batch"]
+            assert {order_id(r) for r in imported["orders"]} == {
+                o["order_id"] for o in result["orders"][70:]
+            }
+            assert c.get(url).raise_for_status().content == remaining
             print("70+30 OK")
     print(n, "median", median(durations))
 
@@ -194,9 +219,10 @@ def bench(tmp, output, extended):
                 assert db.execute(
                     "SELECT count(*) FROM calculation_job WHERE status='succeeded'"
                 ).fetchone() == (12 if extended else 18,)
-                assert db.execute("SELECT count(*) FROM report_file").fetchone() == (
-                    0 if extended else 2,
-                )
+                files = [
+                    kind for (kind,) in db.execute("SELECT kind FROM report_file ORDER BY kind")
+                ]
+                assert files == ([] if extended else ["appointment", "remaining", "simulation"])
     finally:
         p.terminate()
         p.wait(timeout=15)
