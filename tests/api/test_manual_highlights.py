@@ -264,7 +264,9 @@ def test_shipment_exports_mark_inputs_only_without_disclosing_original_to_carrie
         "G",
     }
     assert "合同单价 200.00" in execution["G2"].comment.text
-    for row in list(compare.rows)[1:]:
+    rows = list(compare.rows)[1:]
+    assert {row[1].value for row in rows} == {"S1", "S2"}
+    for row in rows:
         if row[1].value == "S1":
             assert row[5].value == "是"
             assert {c.column_letter for c in row if c.fill.patternType == "solid"} == {

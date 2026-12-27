@@ -17,6 +17,17 @@ from .test_simulations import _replace_master
 pytestmark = pytest.mark.usefixtures("solver_defaults")
 
 
+def _wait_done(client: TestClient, url: str) -> None:
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        job = client.get(url).raise_for_status().json()
+        if job["status"] == "DONE":
+            return
+        assert job["status"] != "ERROR", job
+        time.sleep(0.03)
+    pytest.fail("装箱预览未在 10 秒内完成")
+
+
 def upload(client: TestClient, kind: str, rows: str) -> int:
     if kind == "geo":
         rows = "\n".join(r + ",1" for r in rows.splitlines())
@@ -107,11 +118,8 @@ def test_temperature_price_geometry_and_revision(client: TestClient) -> None:
     job = client.post(path + "/packing-jobs?revision=0")
     assert job.status_code == 202
     url = "/api/v1/packing-jobs/" + job.json()["job_id"]
-    for _ in range(100):
-        if client.get(url).json()["status"] == "DONE":
-            break
-        time.sleep(0.02)
-    bins = client.get(url + "/plans").json()[0]["bins"]
+    _wait_done(client, url)
+    bins = client.get(url + "/plans").raise_for_status().json()[0]["bins"]
     assert len(bins) == 2
     original = client.get(url + "/plans/1/original").raise_for_status().json()
     assert len(original) == 2 and all("layouts" not in b for b in original)
@@ -175,11 +183,9 @@ def test_enforced_adjustment_and_stale_session(client: TestClient) -> None:
     assert client.get(base).json()["orders"][0]["revision"] == 0
     job = client.post(path + "/packing-jobs?revision=0").json()
     url = "/api/v1/packing-jobs/" + job["job_id"]
-    for _ in range(100):
-        if client.get(url).json()["status"] == "DONE":
-            break
-        time.sleep(0.03)
-    assert len(client.get(url + "/plans").json()) >= 2
+    _wait_done(client, url)
+    plans = client.get(url + "/plans").raise_for_status().json()
+    assert isinstance(plans, list) and len(plans) >= 2
     client.put("/api/v1/orders", json={"rows": [row]})
     assert client.get(url).status_code == 409
 
@@ -209,11 +215,7 @@ def test_supported_mix_selects_56l_before_70l(client: TestClient) -> None:
     path = base + "/orders/" + quote(order["order_id"], safe="")
     job = client.post(path + "/packing-jobs?revision=0").raise_for_status().json()
     url = "/api/v1/packing-jobs/" + job["job_id"]
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        if client.get(url).json()["status"] == "DONE":
-            break
-        time.sleep(0.05)
+    _wait_done(client, url)
     detail_url = url + "/plans/1/bins/1"
     detail = client.get(detail_url).raise_for_status().json()
     assert detail["box_type"] == "B56"

@@ -268,7 +268,6 @@ def test_paged_quotes_and_lazy_drafts(tmp_path: Path) -> None:
         page = url + "/page"
         query = {"revision": base["revision"]}
         first = a.post(page, json=query).raise_for_status()
-        print("summary, first page bytes", len(summary.content), len(first.content))
         assert len(summary.content) < 150000 and len(first.content) < 100000
         second = a.post(page, json=dict(query, page=1)).raise_for_status().json()
         assert len(first.json()["rows"]) == len(second["rows"]) == 20
@@ -277,6 +276,7 @@ def test_paged_quotes_and_lazy_drafts(tmp_path: Path) -> None:
         filtered = a.post(
             page, json=dict(query, search=row["dest_city"], supplier=row["supplier_id"])
         ).json()
+        assert filtered["rows"]
         assert all(r["supplier_id"] == row["supplier_id"] for r in filtered["rows"])
         patch = {
             "edits": {"quotes20": None, "quotes0": dict(first.json()["rows"][0], unit_price="10")}
