@@ -26,7 +26,6 @@ export const PackingBlueprint = memo(function PackingBlueprint({ active }: { act
   const id = useId();
   return (
     <div className="packing-blueprint" aria-hidden="true">
-      <span>ISO-30°</span>
       <svg
         className="packing-stack"
         data-active={active}
@@ -148,7 +147,6 @@ export const PackingBlueprint = memo(function PackingBlueprint({ active }: { act
           </text>
         </g>
       </svg>
-      <span>三维空间排布</span>
     </div>
   );
 });

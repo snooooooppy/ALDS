@@ -4,7 +4,6 @@ import { ApiError } from './apiError';
 
 export type Job = components['schemas']['Job'];
 export const jobsUrl = API_PREFIX + '/calculation-jobs';
-export const jobsKey = ['calculation-jobs'];
 let uncertain: { input: string; key: string } | undefined;
 
 export async function enqueueCalculation(parameters: {

@@ -171,9 +171,6 @@
   width: 100%;
   display: block;
 }
-.packing-blueprint span {
-  display: none;
-}
 .calculation-controls {
   background: white;
   position: sticky;

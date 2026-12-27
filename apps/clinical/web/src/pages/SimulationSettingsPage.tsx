@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import { Navigate } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRightOutlined,
   ControlOutlined,
@@ -17,7 +16,7 @@ import { adoptLegacyKey, storageKey } from '@alds/workbench/storage';
 import { WorkflowPage } from './WorkflowPage';
 import { CalculationProgress } from '@/modules/orders/CalculationProgress';
 import { calculationFailure, isRecoverable, useCalculation } from '@/modules/orders/useCalculation';
-import { batchCalculation, enqueueCalculation, jobsKey } from '@/services/calculations';
+import { batchCalculation, enqueueCalculation } from '@/services/calculations';
 import { account, selection } from '@/services/httpClient';
 import { ApiError } from '@/services/apiError';
 import { DimensionDialog } from '@/modules/orders/DimensionDialog';
@@ -91,7 +90,6 @@ function matchesFilters(row: DraftState['rows'][number], filters: Filters) {
 }
 
 export function SimulationSettingsPage() {
-  const client = useQueryClient();
   const activeRun = useRef<AbortController | null>(null);
   const calculation = useCalculation();
   const { error, setError, observe } = calculation;
@@ -408,7 +406,6 @@ export function SimulationSettingsPage() {
         setPhase('正在提交测算…');
         try {
           const submitted = await enqueueCalculation(params);
-          void client.invalidateQueries({ queryKey: jobsKey });
           if (!signal.aborted) observe(submitted);
         } catch (e) {
           if (signal.aborted) return false;

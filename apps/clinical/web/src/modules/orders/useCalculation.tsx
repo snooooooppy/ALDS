@@ -7,7 +7,6 @@ import {
   batchCalculation,
   changeCalculation,
   getCalculation,
-  jobsKey,
   waitForCalculation,
   type Job,
 } from '@/services/calculations';
@@ -78,7 +77,6 @@ export function useCalculation() {
           signal,
         );
         if (signal.aborted || !result || result.batch !== selection.batch) return;
-        void client.invalidateQueries({ queryKey: jobsKey });
         setConfirmCancel(false);
         if (result.status === 'interrupted') {
           setJob(result);
@@ -102,7 +100,7 @@ export function useCalculation() {
     }
     void watch(job);
     return () => ctrl.abort();
-  }, [job, pending, unknown, client, openResult]);
+  }, [job, pending, unknown, openResult]);
   useEffect(() => () => action.current?.abort(), []);
 
   const observe = useCallback((latest: Job) => {

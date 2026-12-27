@@ -27,18 +27,6 @@ export class ApiError extends Error {
     this.details = init.details ?? [];
     this.requestId = init.requestId ?? '';
   }
-
-  get isTimeout(): boolean {
-    return this.code === 'TIMEOUT';
-  }
-
-  get isCanceled(): boolean {
-    return this.code === 'CANCELED';
-  }
-
-  get isNetwork(): boolean {
-    return this.code === 'NETWORK';
-  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
