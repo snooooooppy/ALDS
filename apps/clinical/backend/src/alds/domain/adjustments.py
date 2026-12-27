@@ -669,19 +669,7 @@ def reprice_order_segments(
                     "rate_source": v["rate_source"],
                 }
             ]
-    # 只重建该订单的预约单行，其他订单 dispatch 行按原相对顺序字节不变
-    new_rows = B.build_dispatch(c, cfg)
-    rebuilt, inserted = [], False
-    for d in result.get("dispatch", []):
-        if d.get("order_id") == oid:
-            if not inserted:
-                rebuilt.extend(new_rows)
-                inserted = True
-        else:
-            rebuilt.append(d)
-    if not inserted:
-        rebuilt.extend(new_rows)
-    result["dispatch"] = rebuilt
+    new_rows = _rebuild_dispatch(result, c, cfg)
 
     unchanged = before == _others_snapshot(result, oid)
 

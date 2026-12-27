@@ -91,3 +91,28 @@ def test_two_zones_are_priced_and_dispatched_as_one_order(
         ("Z_2_8", "B1,B2", 2),
     ]
     assert [row["amount"] for row in dispatch] == amounts
+
+
+def test_excluded_first_zone_does_not_renumber_a_later_unit() -> None:
+    order = dict(order_id="O1", dest_city="北京", project_id="P1", sap_code="A", qty="1")
+    products = {
+        "A": dict(
+            v=Decimal("1"), drug_name="样品", unit="盒", volume_source="fixture", override_reason=""
+        )
+    }
+    units, excluded = capacity.build_ship_units_v2(
+        [
+            dict(order, line_no="1", zone_raw="2~8℃"),
+            dict(order, line_no="2", zone_raw="15~25℃"),
+            dict(order, line_no="3", zone_raw="15~25℃", project_id="P2"),
+            dict(order, line_no="4", zone_raw="2~8℃", order_id="O2"),
+        ],
+        products,
+        packing.VolumeRuleConfig(),
+        {"北京": "北京"},
+        [],
+    )
+    assert [(row["order_id"], row["reason"]) for row in excluded] == [
+        ("O1", "CAPACITY_KEY_AMBIGUOUS")
+    ]
+    assert [unit["unit_id"] for unit in units] == ["O1#Z_2_8", "O2"]

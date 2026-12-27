@@ -619,31 +619,36 @@ def freeze_snapshot(cfg, inputs: dict, rate_index, issues):
         "one_order_one_supplier": cfg.one_order_one_supplier,
         "amount_requires_box_volume_map": cfg.amount_requires_box_volume_map,
         "surcharge_included": cfg.surcharge_included,
-        "inputs_sha256": {k: _sha(_canon(v)) for k, v in sorted(inputs.items())},
+        "inputs_sha256": {k: snapshot_digest(v) for k, v in sorted(inputs.items())},
         "rate_id_list": sorted(r["rate_id"] for r in rate_index.values()),
         "issue_count": len(issues),
     }
-    payload["snapshot_sha256"] = _sha(_canon(payload))
+    payload["snapshot_sha256"] = snapshot_digest(payload)
     return payload
 
 
-def _canon(obj):
+def canonical_data(obj: Any) -> Any:
+    """Return a detached, JSON-compatible snapshot without encoding it as text."""
     if isinstance(obj, Decimal):
         return str(obj)
     if isinstance(obj, dict):
-        return {str(k): _canon(v) for k, v in sorted(obj.items(), key=lambda kv: str(kv[0]))}
+        return {
+            str(k): canonical_data(v) for k, v in sorted(obj.items(), key=lambda kv: str(kv[0]))
+        }
     if isinstance(obj, (list, tuple, set)):
-        return [_canon(x) for x in obj]
+        return [canonical_data(x) for x in obj]
     return obj
 
 
-def _sha(obj):
+def snapshot_digest(obj: Any) -> str:
     return hashlib.sha256(
-        json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        json.dumps(
+            canonical_data(obj), ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
     ).hexdigest()
 
 
 def canonical_json(obj):
     return json.dumps(
-        _canon(obj), ensure_ascii=False, sort_keys=True, separators=(",", ":"), indent=2
+        canonical_data(obj), ensure_ascii=False, sort_keys=True, separators=(",", ":"), indent=2
     )
