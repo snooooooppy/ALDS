@@ -159,7 +159,12 @@ def test_only_edited_segment_marked_and_price_reset_keeps_other_zone(client: Tes
         geo=[["S1", box, "200", "200", "200", zone] for zone in zones for box in ("B1", "B2")],
     )
     _limit_sap1(client, "B2", 1, "S1")
-    data = _order_csv([{**_order_row("P001", "01", "2"), "运输温区": t} for t in zones])
+    data = _order_csv(
+        [
+            {**_order_row("P001", "01", "2"), "运输温区": zone, "唯一值": key}
+            for zone, key in zip(zones, ("00031", "00032"), strict=True)
+        ]
+    )
     client.post(
         "/api/v1/orders/import", files={"file": ("orders.csv", data, "text/csv")}
     ).raise_for_status()
@@ -204,15 +209,24 @@ def test_only_edited_segment_marked_and_price_reset_keeps_other_zone(client: Tes
 
     url = base + "/" + sim["simulation_id"]
     client.post(url + "/commit").raise_for_status()
-    appointment = load_workbook(BytesIO(client.get(url + "/exports/appointment").content))[
-        "原订单推荐信息"
-    ]
+    workbook = load_workbook(
+        BytesIO(client.get(url + "/exports/appointment").raise_for_status().content)
+    )
+    appointment = workbook["原订单推荐信息"]
     assert appointment.auto_filter.ref == "A1:AN3"
     assert "B2:B3" in appointment.merged_cells
+    for column, code in (("C", "01"), ("E", "0001")):
+        assert f"{column}2:{column}3" in appointment.merged_cells
+        assert appointment[column + "2"].value == code
+        assert appointment[column + "2"].data_type == "s"
+    # Different line identifiers must survive even in a mergeable column.
+    assert "AH2:AH3" not in appointment.merged_cells
+    assert [appointment[cell].value for cell in ("AH2", "AH3")] == ["00031", "00032"]
+    # Product fields stay separate even when both rows contain the same SKU.
+    assert "G2:G3" not in appointment.merged_cells
+    assert [appointment[cell].value for cell in ("G2", "G3")] == ["SAP1", "SAP1"]
     assert appointment["AK2"].fill.patternType == "solid"
-    booking = load_workbook(BytesIO(client.get(url + "/exports/appointment").content))[
-        "供应商预约信息"
-    ]
+    booking = workbook["供应商预约信息"]
     assert booking["T2"].fill.patternType == "solid"
     assert booking["T3"].fill.patternType is None
 

@@ -65,7 +65,7 @@ def test_alpha_is_included_in_the_snapshot_without_mutating_box_data() -> None:
     assert "volume_threshold_factor" not in source[0]
 
 
-def test_export_preserves_text_columns_and_order_groups() -> None:
+def test_order_schema_text_and_merge_column_indexes() -> None:
     assert schema.derive_text_columns(schema.ORDER_COLUMNS) == [3, 5, 7, 12, 19, 20, 21, 22, 34]
     assert schema.derive_merge_cols(35, 5) == [*range(1, 6), *range(13, 41)]
 
