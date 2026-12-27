@@ -5,17 +5,11 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from alds.bootstrap.application import create_app
-from alds.bootstrap.runtime_paths import RuntimePaths
-from alds.config.settings import Settings
+from tests.api.support import local_settings
 
 
 def test_seeded_sample_data_can_simulate(tmp_path: Path) -> None:
-    settings = Settings(
-        host="127.0.0.1",
-        port=18765,
-        log_level="WARNING",
-        paths=RuntimePaths.resolve(tmp_path),
-    )
+    settings = local_settings(tmp_path)
 
     with TestClient(create_app(settings), base_url="http://127.0.0.1") as client:
         token = client.get("/api/v1/session").json()["token"]

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
+from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import quote
 
@@ -9,11 +10,9 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from alds.adapters.spreadsheets.workbooks import build_appointment_workbook, safe_cell
-from alds.bootstrap.application import create_app
-from alds.bootstrap.runtime_paths import RuntimePaths
-from alds.config.settings import Settings
 from alds.domain import schema
 from alds.domain.master import FIELDS
+from tests.api.support import local_client
 
 CAP_COLUMNS = list(FIELDS["cap"])
 
@@ -519,37 +518,29 @@ def test_dataset_change_expires_simulation(client: TestClient) -> None:
 
 def test_restart_clears_orders_and_simulations(tmp_path: Path) -> None:
     base = tmp_path / "state"
-    with _client(base) as first:
+    with local_client(base) as first:
         _seed_all(first)
         simulation = _create(first)
         assert first.get("/api/v1/orders").json()["rows"]
 
-    with _client(base) as second:
+    with local_client(base) as second:
         assert second.get("/api/v1/orders").json()["rows"] == []
         assert second.get(f"/api/v1/simulations/{simulation['simulation_id']}").status_code == 404
 
 
-def _client(base: Path) -> TestClient:
-    settings = Settings(
-        host="127.0.0.1",
-        port=18765,
-        log_level="WARNING",
-        paths=RuntimePaths.resolve(base),
-    )
-    client = TestClient(create_app(settings), base_url="http://127.0.0.1")
-    client.headers["X-ALDS-Token"] = client.get("/api/v1/session").json()["token"]
-    return client
+def _single_supplier_simulations(client: TestClient) -> Iterator[dict]:
+    for mode in ("scalar", "preview_3d", "shadow_3d", "enforce_3d"):
+        response = client.post(
+            "/api/v1/simulations", json={"parameters": {"suppliers": ["S1"], "mode": mode}}
+        )
+        assert response.status_code == 200, f"{mode}: {response.text}"
+        yield response.json()
 
 
 def test_single_sku_limit_survives_manual_adjustment(client: TestClient) -> None:
     _seed_all(client)
     _upload(client, "cap", b"supplier_id,box_id,sap_code,max_qty\nS1,B2,SAP1,5\n")
-    for mode in ("scalar", "preview_3d", "shadow_3d", "enforce_3d"):
-        response = client.post(
-            "/api/v1/simulations", json={"parameters": {"suppliers": ["S1"], "mode": mode}}
-        )
-        assert response.status_code == 200, response.text
-        sim = response.json()
+    for sim in _single_supplier_simulations(client):
         order = sim["orders"][0]
         segment = order["proposals"][0]["segments"][0]
         path = (
@@ -570,14 +561,7 @@ def test_single_sku_limit_survives_manual_adjustment(client: TestClient) -> None
 
 def test_manual_bill_cannot_charge_for_an_unused_carton_in_any_mode(client: TestClient) -> None:
     _seed_all(client)
-    for mode in ("scalar", "preview_3d", "shadow_3d", "enforce_3d"):
-        sim = (
-            client.post(
-                "/api/v1/simulations", json={"parameters": {"suppliers": ["S1"], "mode": mode}}
-            )
-            .raise_for_status()
-            .json()
-        )
+    for sim in _single_supplier_simulations(client):
         order = sim["orders"][1]
         base = "/api/v1/simulations/" + sim["simulation_id"]
         path = base + "/orders/" + _path_order_id(order["order_id"])
@@ -593,14 +577,7 @@ def test_manual_bill_cannot_charge_for_an_unused_carton_in_any_mode(client: Test
 def test_oversized_manual_item_is_rejected_in_every_mode(client: TestClient) -> None:
     _seed_all(client)
     _replace_master(client, pv=[["SAP1", "示例药品", "2-8℃", "250", "50", "50"]])
-    for mode in ("scalar", "preview_3d", "shadow_3d", "enforce_3d"):
-        sim = (
-            client.post(
-                "/api/v1/simulations", json={"parameters": {"suppliers": ["S1"], "mode": mode}}
-            )
-            .raise_for_status()
-            .json()
-        )
+    for sim in _single_supplier_simulations(client):
         order = sim["orders"][1]
         assert order["proposals"][0]["segments"][0]["box_id"] == "B2"
         base = "/api/v1/simulations/" + sim["simulation_id"]
@@ -622,12 +599,8 @@ def test_select_priced_box_for_current_route(client: TestClient) -> None:
         ],
     )
     assert client.post("/api/v1/datasets/validate").json() == []
-    for mode in ("scalar", "preview_3d", "shadow_3d", "enforce_3d"):
-        response = client.post(
-            "/api/v1/simulations", json={"parameters": {"suppliers": ["S1"], "mode": mode}}
-        )
-        assert response.status_code == 200, response.text
-        order = response.json()["orders"][1]
+    for sim in _single_supplier_simulations(client):
+        order = sim["orders"][1]
         assert order["current_amount"] == "90.00"
         assert order["proposals"][0]["segments"][0]["box_id"] == "B2"
 
@@ -1147,7 +1120,7 @@ def test_saved_legacy_strategy_cannot_reenable_single_carton_priority(client: Te
 
 def test_master_calculation_settings_survive_restart_and_isolate_sample(tmp_path: Path) -> None:
     url = "/api/v1/master"
-    with _client(tmp_path) as client:
+    with local_client(tmp_path) as client:
         _seed_all(client)
         initial = client.get(url).json()
         assert initial["settings"]["alpha"] == "0.9"
@@ -1179,7 +1152,7 @@ def test_master_calculation_settings_survive_restart_and_isolate_sample(tmp_path
         assert client.delete("/api/v1/orders/sample").status_code == 200
         assert client.get(url).json()["settings"] == saved.json()["settings"]
         assert _create(client)["parameters"]["strategy"] == "cost"
-    with _client(tmp_path) as client:
+    with local_client(tmp_path) as client:
         assert client.get(url).json()["settings"] == saved.json()["settings"]
         _seed_all(client)
         parameters = _create(client)["parameters"]

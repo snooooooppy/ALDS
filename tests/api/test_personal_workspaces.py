@@ -13,7 +13,7 @@ from alds.application import simulations
 from alds.bootstrap.application import create_app
 from alds.ops.backup import backup_database, restore_database
 from alds.ops.calculator import solve
-from tests.api.test_security import _settings
+from tests.api.support import enable_https_login, local_settings
 from tests.api.test_simulations import _order_csv, _order_row, _seed_datasets
 
 BASE = "https://192.0.2.10:8501"
@@ -54,9 +54,9 @@ def test_personal_workspaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("ALDS_PUBLIC_HOST", "192.0.2.10")
     monkeypatch.setenv("ALDS_REQUIRE_LOGIN", "1")
     with pytest.raises(ValueError, match="HTTPS"):
-        create_app(_settings(tmp_path))
+        create_app(local_settings(tmp_path))
     monkeypatch.setenv("ALDS_PUBLIC_SCHEME", "https")
-    app = create_app(_settings(tmp_path))
+    app = create_app(local_settings(tmp_path))
     accounts = app.state.accounts
     accounts.manage("create", "alice", PASSWORD, maintain=True)
     accounts.manage("create", "bob", PASSWORD)
@@ -185,7 +185,7 @@ def test_personal_workspaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
             assert client.get(path).status_code == 401
     monkeypatch.setenv("ALDS_REQUIRE_LOGIN", "0")
     with pytest.raises(RuntimeError, match="共享模式"):
-        create_app(_settings(tmp_path))
+        create_app(local_settings(tmp_path))
 
 
 def test_http_trial_transition(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -193,7 +193,7 @@ def test_http_trial_transition(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("ALDS_PUBLIC_HOST", "192.0.2.10")
     monkeypatch.setenv("ALDS_REQUIRE_LOGIN", "http-test")
     monkeypatch.setenv("ALDS_PUBLIC_SCHEME", "http")
-    cfg = _settings(tmp_path)
+    cfg = local_settings(tmp_path)
     with pytest.raises(ValueError, match="内网"):
         create_app(cfg)
     host = "10.20.30.40"
@@ -252,7 +252,7 @@ def test_http_trial_transition(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_upgrade_retry_and_preferences(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    cfg = _settings(tmp_path)
+    cfg = local_settings(tmp_path)
     with TestClient(create_app(cfg), base_url="http://127.0.0.1") as client:
         token = client.get(API + "/session").json()["token"]
         client.put(
@@ -274,10 +274,7 @@ def test_upgrade_retry_and_preferences(tmp_path: Path, monkeypatch: pytest.Monke
             "SELECT name FROM sqlite_master WHERE name LIKE 'clinical_%'"
         ).fetchall()
         db.execute("DROP TRIGGER fail_version")
-    monkeypatch.setenv("ALDS_SERVER", "1")
-    monkeypatch.setenv("ALDS_PUBLIC_HOST", "192.0.2.10")
-    monkeypatch.setenv("ALDS_REQUIRE_LOGIN", "1")
-    monkeypatch.setenv("ALDS_PUBLIC_SCHEME", "https")
+    enable_https_login(monkeypatch)
     app = create_app(cfg)
     with TestClient(app, base_url=BASE) as client:
         store.manage("reset", "admin", PASSWORD)
@@ -294,7 +291,7 @@ def test_upgrade_retry_and_preferences(tmp_path: Path, monkeypatch: pytest.Monke
 
 
 def test_v1_upgrade_preserves_https_only(tmp_path: Path) -> None:
-    cfg = _settings(tmp_path)
+    cfg = local_settings(tmp_path)
     with TestClient(create_app(cfg), base_url="http://127.0.0.1"):
         pass
     store = Accounts(cfg.paths.database_path)

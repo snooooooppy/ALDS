@@ -5,20 +5,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from alds.bootstrap.application import create_app
+from tests.api.support import local_settings
 from tests.api.test_personal_workspaces import API, BASE, PASSWORD, login
-from tests.api.test_security import _settings
 
 REGISTER = API + "/session/register"
 LOGIN = API + "/session/login"
 
 
 @pytest.fixture
-def portal(tmp_path, monkeypatch):
-    monkeypatch.setenv("ALDS_SERVER", "1")
-    monkeypatch.setenv("ALDS_PUBLIC_HOST", "192.0.2.10")
-    monkeypatch.setenv("ALDS_PUBLIC_SCHEME", "https")
-    monkeypatch.setenv("ALDS_REQUIRE_LOGIN", "1")
-    cfg = _settings(tmp_path)
+def portal(tmp_path, https_server):
+    cfg = local_settings(tmp_path)
     with TestClient(create_app(cfg), base_url=BASE, headers={"Origin": BASE}) as client:
         yield client, cfg
 

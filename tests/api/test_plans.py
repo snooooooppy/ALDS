@@ -20,17 +20,11 @@ from alds.bootstrap.application import create_app
 from alds.ops.backup import backup_database, restore_database
 from alds.ops.calculator import solve
 from alds.ops.maintenance import validate
+from tests.api.support import local_settings
 from tests.api.test_calculations import API, BASE, PASSWORD, bind_version, login, setup, submit
-from tests.api.test_security import _settings
 from tests.api.test_simulations import _order_csv, _order_row
 
-
-@pytest.fixture(autouse=True)
-def personal(monkeypatch):
-    monkeypatch.setenv("ALDS_SERVER", "1")
-    monkeypatch.setenv("ALDS_PUBLIC_HOST", "192.0.2.10")
-    monkeypatch.setenv("ALDS_REQUIRE_LOGIN", "1")
-    monkeypatch.setenv("ALDS_PUBLIC_SCHEME", "https")
+pytestmark = pytest.mark.usefixtures("https_server")
 
 
 def multiple(c):
@@ -68,7 +62,7 @@ def choose(c, path, positions, version=0):
 
 
 def test_concurrent_confirm_and_remaining(tmp_path):
-    app = create_app(_settings(tmp_path))
+    app = create_app(local_settings(tmp_path))
     with TestClient(app, base_url=BASE) as a, TestClient(app, base_url=BASE) as b:
         setup(app, a)
         batch = multiple(a)
@@ -136,7 +130,7 @@ def test_concurrent_confirm_and_remaining(tmp_path):
 
 
 def test_adjustments_restart_backup_and_ownership(tmp_path: Path):
-    cfg = _settings(tmp_path)
+    cfg = local_settings(tmp_path)
     app = create_app(cfg)
     with TestClient(app, base_url=BASE) as a:
         setup(app, a)
@@ -193,7 +187,7 @@ def test_adjustments_restart_backup_and_ownership(tmp_path: Path):
         }
         backup = backup_database(app.state.database.path, tmp_path / "backup")
         validate(backup)
-    restored = _settings(tmp_path / "restored")
+    restored = local_settings(tmp_path / "restored")
     restore_database(backup, restored.paths.database_path)
     app = create_app(restored)
     with TestClient(app, base_url=BASE) as a, TestClient(app, base_url=BASE) as b:
@@ -218,7 +212,7 @@ def test_adjustments_restart_backup_and_ownership(tmp_path: Path):
 
 
 def test_frozen_ticket_from_submission_to_archive(tmp_path: Path):
-    app = create_app(_settings(tmp_path))
+    app = create_app(local_settings(tmp_path))
     queue = app.state.calculations
     with TestClient(app, base_url=BASE) as a:
         setup(app, a)
@@ -321,7 +315,7 @@ def test_frozen_ticket_from_submission_to_archive(tmp_path: Path):
 
 
 def test_archive_faults_and_late_price_change(tmp_path, monkeypatch):
-    app = create_app(_settings(tmp_path))
+    app = create_app(local_settings(tmp_path))
     with TestClient(app, base_url=BASE, raise_server_exceptions=False) as a:
         setup(app, a)
         path = run(app, a, "test")
@@ -365,7 +359,7 @@ def test_archive_faults_and_late_price_change(tmp_path, monkeypatch):
 
 
 def test_ticket_write_and_confirmation_races(tmp_path):
-    app = create_app(_settings(tmp_path))
+    app = create_app(local_settings(tmp_path))
     with TestClient(app, base_url=BASE) as a, TestClient(app, base_url=BASE) as b:
         setup(app, a)
         login(b, "alice")
@@ -397,7 +391,7 @@ def test_ticket_write_and_confirmation_races(tmp_path):
 
 
 def test_split_ticket_and_old_report_after_upgrade(tmp_path):
-    app = create_app(_settings(tmp_path))
+    app = create_app(local_settings(tmp_path))
     with TestClient(app, base_url=BASE) as a:
         setup(app, a)
         rows = [_order_row("P101", "01", qty) for qty in ("10", "11")]
@@ -452,7 +446,7 @@ def test_split_ticket_and_old_report_after_upgrade(tmp_path):
 
 
 def test_legacy_quotes_reopen_and_confirm_across_restart(tmp_path):
-    cfg = _settings(tmp_path)
+    cfg = local_settings(tmp_path)
     app = create_app(cfg)
     with TestClient(app, base_url=BASE) as a:
         setup(app, a)
@@ -489,7 +483,7 @@ def test_legacy_quotes_reopen_and_confirm_across_restart(tmp_path):
 
 
 def test_missing_report_totals_use_only_frozen_selected_orders(tmp_path):
-    cfg = _settings(tmp_path)
+    cfg = local_settings(tmp_path)
     app = create_app(cfg)
     with TestClient(app, base_url=BASE) as a:
         setup(app, a)
@@ -535,7 +529,7 @@ def test_missing_report_totals_use_only_frozen_selected_orders(tmp_path):
 
 
 def test_empty_selection_and_unselected_draft_survive_restart(tmp_path):
-    cfg = _settings(tmp_path)
+    cfg = local_settings(tmp_path)
     app = create_app(cfg)
     with TestClient(app, base_url=BASE) as a:
         setup(app, a)
@@ -578,7 +572,7 @@ def test_empty_selection_and_unselected_draft_survive_restart(tmp_path):
 
 
 def test_fifty_tickets_ship_forty_five_with_complete_remaining_rows(tmp_path):
-    app = create_app(_settings(tmp_path))
+    app = create_app(local_settings(tmp_path))
     with TestClient(app, base_url=BASE) as a:
         setup(app, a)
         rows = [_order_row(f"P{i:03}", "01", "3") for i in range(1, 51)]

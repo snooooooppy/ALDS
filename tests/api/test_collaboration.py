@@ -7,21 +7,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from alds.bootstrap.application import create_app
+from tests.api.support import local_settings
 from tests.api.test_personal_workspaces import API, BASE, PASSWORD, bind_version, login, upload
-from tests.api.test_security import _settings
 from tests.api.test_simulations import _order_csv, _order_row, _seed_datasets
 
-
-@pytest.fixture(autouse=True)
-def server(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ALDS_SERVER", "1")
-    monkeypatch.setenv("ALDS_PUBLIC_HOST", "192.0.2.10")
-    monkeypatch.setenv("ALDS_REQUIRE_LOGIN", "1")
-    monkeypatch.setenv("ALDS_PUBLIC_SCHEME", "https")
+pytestmark = pytest.mark.usefixtures("https_server")
 
 
 def test_batches_restart_and_drafts(tmp_path: Path) -> None:
-    cfg = _settings(tmp_path)
+    cfg = local_settings(tmp_path)
     app = create_app(cfg)
     with TestClient(app, base_url=BASE) as alice, TestClient(app, base_url=BASE) as bob:
         for client, user in ((alice, "alice"), (bob, "bob")):
@@ -71,7 +65,7 @@ def test_batches_restart_and_drafts(tmp_path: Path) -> None:
 
 
 def test_simultaneous_drafts_and_order_save(tmp_path: Path) -> None:
-    app = create_app(_settings(tmp_path))
+    app = create_app(local_settings(tmp_path))
     with TestClient(app, base_url=BASE) as a, TestClient(app, base_url=BASE) as b:
         app.state.accounts.manage("create", "alice", PASSWORD, maintain=True)
         for client in (a, b):
@@ -105,7 +99,7 @@ def test_simultaneous_drafts_and_order_save(tmp_path: Path) -> None:
 
 
 def test_master_snapshots_and_all_paths(tmp_path: Path) -> None:
-    app = create_app(_settings(tmp_path))
+    app = create_app(local_settings(tmp_path))
     with TestClient(app, base_url=BASE) as client:
         app.state.accounts.manage("create", "alice", PASSWORD, maintain=True)
         login(client, "alice")
@@ -147,7 +141,7 @@ def test_master_snapshots_and_all_paths(tmp_path: Path) -> None:
 
 
 def test_private_sizes_and_atomic_publication(tmp_path: Path) -> None:
-    cfg = _settings(tmp_path)
+    cfg = local_settings(tmp_path)
     app = create_app(cfg)
     with TestClient(app, base_url=BASE) as a, TestClient(app, base_url=BASE) as b:
         for client, user in [(a, "a"), (b, "b")]:
@@ -202,7 +196,7 @@ def test_private_sizes_and_atomic_publication(tmp_path: Path) -> None:
 
 
 def test_import_racing_settings_and_private_master_drafts(tmp_path: Path) -> None:
-    app = create_app(_settings(tmp_path))
+    app = create_app(local_settings(tmp_path))
     with TestClient(app, base_url=BASE) as a, TestClient(app, base_url=BASE) as b:
         for client, user in ((a, "alice"), (b, "bob")):
             app.state.accounts.manage("create", user, PASSWORD, maintain=True)
@@ -255,7 +249,7 @@ def test_import_racing_settings_and_private_master_drafts(tmp_path: Path) -> Non
 
 
 def test_paged_quotes_and_lazy_drafts(tmp_path: Path) -> None:
-    app = create_app(_settings(tmp_path))
+    app = create_app(local_settings(tmp_path))
     with TestClient(app, base_url=BASE) as a, TestClient(app, base_url=BASE) as b:
         for client, name in [(a, "a"), (b, "b")]:
             app.state.accounts.manage("create", name, PASSWORD, maintain=True)
@@ -305,7 +299,7 @@ def test_paged_quotes_and_lazy_drafts(tmp_path: Path) -> None:
 
 
 def test_pre_duration_master_snapshot_reopens_without_rewriting_history(tmp_path: Path) -> None:
-    cfg = _settings(tmp_path)
+    cfg = local_settings(tmp_path)
     app = create_app(cfg)
     repo = app.state.workspaces.original.datasets.repository
     before = repo.revision()

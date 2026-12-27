@@ -5,10 +5,9 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from alds.application.samples import sample_orders
-from alds.bootstrap.application import create_app
 from alds.bootstrap.runtime_paths import RuntimePaths
-from alds.config.settings import Settings
 from alds.domain.master import FIELDS
+from tests.api.support import local_client
 
 from .test_simulations import _replace_master
 
@@ -39,18 +38,6 @@ def _quote_csv(supplier: str) -> bytes:
 
 def _upload(name: str, data: bytes) -> list[tuple[str, tuple[str, bytes, str]]]:
     return [("files", (name, data, "text/csv"))]
-
-
-def _client(base: Path) -> TestClient:
-    settings = Settings(
-        host="127.0.0.1",
-        port=18765,
-        log_level="WARNING",
-        paths=RuntimePaths.resolve(base),
-    )
-    client = TestClient(create_app(settings), base_url="http://127.0.0.1")
-    client.headers["X-ALDS-Token"] = client.get("/api/v1/session").json()["token"]
-    return client
 
 
 def test_import_status_preview_and_clear(client: TestClient) -> None:
@@ -176,7 +163,7 @@ def test_template_download(client: TestClient) -> None:
 
 def test_restart_restores_datasets_and_preferences(tmp_path: Path) -> None:
     base = tmp_path / "state"
-    with _client(base) as first:
+    with local_client(base) as first:
         assert (
             first.post("/api/v1/datasets/pv/import", files=_upload("pv.csv", PV)).status_code == 200
         )
@@ -186,7 +173,7 @@ def test_restart_restores_datasets_and_preferences(tmp_path: Path) -> None:
         )
         assert saved.json() == {"preferences": {"hidden_order_columns": ["药物名称"]}}
 
-    with _client(base) as second:
+    with local_client(base) as second:
         status = second.get("/api/v1/datasets").json()
         pv = next(item for item in status["datasets"] if item["kind"] == "pv")
         assert pv["loaded"] is True
@@ -221,7 +208,7 @@ def test_only_current_contracts_are_available(client: TestClient) -> None:
 
 def test_initial_master_data_matches_workbooks(tmp_path: Path) -> None:
     base = "/api/v1/datasets"
-    with _client(tmp_path) as client:
+    with local_client(tmp_path) as client:
         repository = client.app.state.workspaces.original.datasets.repository
         for kind, name, count in (
             ("pv", "MasterData - 产品主数据.csv", 233),
@@ -240,7 +227,7 @@ def test_initial_master_data_matches_workbooks(tmp_path: Path) -> None:
             assert response.json()["imported"] == 0
             assert repository.latest(kind) == initial
             assert client.delete(f"{base}/{kind}").is_success
-    with _client(tmp_path) as client:
+    with local_client(tmp_path) as client:
         assert set(client.get(base).json()["missing"]) == {"quotes", "geo", "pv"}
 
 
@@ -280,12 +267,12 @@ def test_initial_data_repairs_legacy_workspace_once(tmp_path: Path) -> None:
     database.close()
 
     base = "/api/v1/datasets"
-    with _client(tmp_path) as client:
+    with local_client(tmp_path) as client:
         assert client.get(base).json()["missing"] == []
         assert client.get(base + "/quotes/preview").json()["total"] == 24397
         assert client.get(base + "/pv/preview").json()["total"] == 233
         assert client.delete(base + "/quotes").is_success
-    with _client(tmp_path) as client:
+    with local_client(tmp_path) as client:
         assert set(client.get(base).json()["missing"]) == {"quotes"}
         assert client.get(base + "/pv/preview").json()["version"] == 2
 
@@ -298,7 +285,7 @@ def test_temperature_dictionary_persistence_usage_and_isolation(tmp_path: Path) 
     from alds.application.samples import sample_orders
 
     url = "/api/v1/datasets/temperatures"
-    with _client(tmp_path) as client:
+    with local_client(tmp_path) as client:
         initial = client.get(url).json()
         for values in ([], ["8-2℃"], ["常规"], [*initial, "2~8"], ["干冰", "干冰"]):
             assert client.put(url, json={"before": initial, "values": values}).status_code == 422
@@ -314,7 +301,7 @@ def test_temperature_dictionary_persistence_usage_and_isolation(tmp_path: Path) 
         assert client.get(url).json() == initial
         assert client.delete("/api/v1/orders/sample").is_success
         assert client.get(url).json() == zones
-    with _client(tmp_path) as client:
+    with local_client(tmp_path) as client:
         assert client.get(url).json() == zones
         for kind in ("pv", "quotes", "geo"):
             assert client.delete(f"/api/v1/datasets/{kind}").is_success
