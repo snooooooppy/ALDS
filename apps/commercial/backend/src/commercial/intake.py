@@ -32,7 +32,9 @@ ALIASES = {
 
 
 KEYS = "|".join(sorted([*ORDER, *ALIASES], key=len, reverse=True))
-SUMMARY = re.compile(r"^(?:小计|合计|总计|汇总|本页合计|累计)(?:\s|[:：]|$)")
+SUMMARY = re.compile(
+    r"^(?:小计|合计|总计|汇总|本页合计|累计)(?:\s|[:：]|$|(?:数量|(?:完整)?外箱数)\s*[:：])"
+)
 
 
 def template(sample: bool) -> bytes:

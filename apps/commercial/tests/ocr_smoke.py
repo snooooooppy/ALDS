@@ -27,8 +27,8 @@ if mode not in ("legacy", "shadow", "rapid"):
     parser.error("Unknown COMMERCIAL_OCR_MODE")
 if mode == "legacy" and any(vars(args).values()):
     parser.error("legacy mode only supports the PDF and Excel smoke check")
-if args.direct and mode != "rapid":
-    parser.error("--direct requires rapid mode")
+if args.direct != (mode == "rapid"):
+    parser.error("Use --direct exactly when COMMERCIAL_OCR_MODE is rapid")
 if args.queue and (args.failure or args.text):
     parser.error("--queue cancels all jobs and cannot verify a result")
 data = sys.stdin.buffer.read()

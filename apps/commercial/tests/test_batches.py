@@ -1,11 +1,13 @@
 import io
 import json
 
+import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
 from commercial.application import create_app
 from commercial.intake import page_rows
+from commercial.ocr_details import parse, route
 
 API = "/api/v1"
 
@@ -387,14 +389,20 @@ def test_pdf_continuations_do_not_replace_material_identity():
     assert (joined["物料编码"], joined["数量"], joined["批号"]) == ("DEMO-01", "2", "T1")
 
 
-def test_pdf_subtotals_never_supply_a_missing_quantity():
+@pytest.mark.parametrize(
+    "summary",
+    ["合计 数量: 7 单位: 箱", "合计数量：7 单位：箱", "总计外箱数：7", "本页合计完整外箱数：7"],
+)
+def test_pdf_subtotals_never_supply_a_missing_quantity(summary):
     text = (
         "Site: A 原单号: 1 客户: 甲 完整地址: 示例路\n"
         "物料编码: DEMO-01 批号: T1 数量: 2 单位: 箱\n"
         "物料编码: DEMO-01 批号: T2\n"
-        "   合计 数量: 7 单位: 箱"
+        f"   {summary}"
     )
     first, second = page_rows(text, 1)
     assert (first["批号"], first["数量"]) == ("T1", "2")
     assert (second["批号"], second["数量"]) == ("T2", "")
     assert second["原文"] == text
+    rows, _ = parse(route(1, text, False))
+    assert [(r["批号"], r["数量"]) for r in rows] == [("T1", "2"), ("T2", "")]

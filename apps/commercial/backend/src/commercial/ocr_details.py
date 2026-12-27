@@ -8,7 +8,7 @@ from .catalog import ORDER, Catalog
 from .intake import ALIASES, IDENTITY, KEYS, MAX_LINES, SUMMARY, carton_total, continuation, fields
 from .source_validation import CARTONS
 
-PARSER_VERSION = 2
+PARSER_VERSION = 3
 
 
 def text_layers(data: bytes, count: int) -> list[tuple[str, bool]]:

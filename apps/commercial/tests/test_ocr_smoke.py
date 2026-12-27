@@ -14,9 +14,12 @@ import pytest
         ("rapid", ["--direct", "--saturate"]),
         ("shadow", ["--direct"]),
         ("shadow", ["--queue", "--saturate"]),
-        ("rapid", ["--queue", "--failure"]),
-        ("rapid", ["--queue", "--text"]),
+        ("shadow", ["--queue", "--failure"]),
+        ("shadow", ["--queue", "--text"]),
         ("rapid", ["--failure", "--text"]),
+        ("rapid", []),
+        ("rapid", ["--queue"]),
+        ("rapid", ["--saturate"]),
         ("legacy", []),
     ],
 )
@@ -28,4 +31,7 @@ def test_smoke_rejects_invalid_requests_before_contacting_service(monkeypatch, m
     with io.TextIOWrapper(io.BytesIO()) as empty, pytest.raises(SystemExit) as error:
         monkeypatch.setattr(sys, "stdin", empty)
         runpy.run_path(str(script), run_name="__main__")
-    assert error.value.code == (2 if flags else "Supply a synthetic PDF on stdin")
+    if mode == "legacy" and not flags:
+        assert error.value.code == "Supply a synthetic PDF on stdin"
+    else:
+        assert error.value.code == 2

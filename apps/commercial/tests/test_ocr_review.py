@@ -294,7 +294,7 @@ def test_old_parser_snapshot_is_upgraded_once(session, monkeypatch):
     c, _, draft = session
     files = {"file": ("old.pdf", b"%PDF-old")}
     with monkeypatch.context() as old:
-        old.setattr(ocr_jobs, "PARSER_VERSION", 1)
+        old.setattr(ocr_jobs, "PARSER_VERSION", 2)
         job = c.post(BASE + "ocr/import", files=files).raise_for_status().json()
         assert wait(c, job)["version"] == 1
     sid = job["sid"]
@@ -308,4 +308,4 @@ def test_old_parser_snapshot_is_upgraded_once(session, monkeypatch):
         assert wait(c, job)["version"] == 2
     assert c.get(BASE + f"ocr/review/ocr-{sid}-2").status_code == 200
     assert c.get(url + "/pages/1").status_code == 200
-    assert c.get(BASE + f"ocr/versions/{sid}/1").json()["parser_version"] == 1
+    assert c.get(BASE + f"ocr/versions/{sid}/1").json()["parser_version"] == 2
