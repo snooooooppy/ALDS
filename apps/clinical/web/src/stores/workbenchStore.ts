@@ -5,14 +5,11 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 
 type WorkbenchState = {
   sample?: boolean;
-  original?: Pick<WorkbenchState, 'origin' | 'suppliers' | 'simulationId' | 'shipmentDraft'>;
+  original?: Pick<WorkbenchState, 'origin' | 'suppliers' | 'simulationId'>;
   enterDemo: () => void;
   exitDemo: () => void;
   setDispatch: (origin: string, suppliers: string[]) => void;
   simulationId: string | null;
-  // Source positions are immutable within a simulation. Do not store order details.
-  shipmentDraft?: { simulationId: string; positions: number[] };
-  setShipmentDraft: (simulationId: string, positions?: number[]) => void;
   suppliers: string[];
   origin: string;
   setSimulation: (id: string, suppliers: string[], origin: string) => void;
@@ -44,11 +41,9 @@ export const useWorkbenchStore = create<WorkbenchState>()(
                 origin: s.origin,
                 suppliers: s.suppliers,
                 simulationId: s.simulationId,
-                shipmentDraft: s.shipmentDraft,
               },
           sample: true,
           simulationId: null,
-          shipmentDraft: undefined,
           origin: '苏州',
           suppliers: [],
         })),
@@ -57,18 +52,14 @@ export const useWorkbenchStore = create<WorkbenchState>()(
       suppliers: [],
       origin: '苏州',
       setSimulation: (id, suppliers, origin) =>
-        set((state) => ({
+        set({
           simulationId: id,
           suppliers,
           origin,
-          shipmentDraft: state.shipmentDraft?.simulationId === id ? state.shipmentDraft : undefined,
-        })),
-      setShipmentDraft: (simulationId, positions) =>
-        set({ shipmentDraft: positions ? { simulationId, positions } : undefined }),
+        }),
       reset: () =>
         set({
           simulationId: null,
-          shipmentDraft: undefined,
           suppliers: [],
           origin: '苏州',
         }),
@@ -88,6 +79,6 @@ if (account.id) {
   const id = sessionStorage.getItem(key);
   if (id) {
     sessionStorage.removeItem(key);
-    useWorkbenchStore.setState({ simulationId: id, shipmentDraft: undefined });
+    useWorkbenchStore.setState({ simulationId: id });
   }
 }

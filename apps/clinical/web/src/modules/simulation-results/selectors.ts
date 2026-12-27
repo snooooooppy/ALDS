@@ -54,21 +54,14 @@ export function money(value?: string | null) {
 }
 
 /** Missing quotes and equal prices must remain distinguishable. */
-export function comparisons(cost?: CostSummary) {
-  return [
-    {
-      key: 'pool',
-      label: '本轮竞价节省',
-      count: cost?.pool_count,
-      value: cost?.pool_difference,
-      reference: cost?.pool_alternative,
-      source: '最低备选价',
-    },
-  ].map((entry) => ({
-    ...entry,
-    text: entry.value == null && cost ? '暂无可比报价' : money(entry.value),
-    tone: entry.value == null ? 'no-quote' : Number(entry.value) < 0 ? 'above' : 'saving',
-  }));
+export function poolComparison(cost?: CostSummary) {
+  const value = cost?.pool_difference;
+  return {
+    count: cost?.pool_count,
+    reference: cost?.pool_alternative,
+    text: value == null && cost ? '暂无可比报价' : money(value),
+    tone: value == null ? 'no-quote' : Number(value) < 0 ? 'above' : 'saving',
+  };
 }
 
 export function available(offer: OrderResult['proposals'][number]) {

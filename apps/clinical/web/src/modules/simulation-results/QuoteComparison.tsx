@@ -1,6 +1,6 @@
 import type { CostSummary, Shipment } from '@/services/api';
 import { PackingLoader } from '@/shared/components/AsyncState';
-import { amountDifference, comparisons, money } from './selectors';
+import { amountDifference, money, poolComparison } from './selectors';
 import './shipment.css';
 
 export type AnalysisScope = 'all' | 'comparable' | 'unavailable';
@@ -28,7 +28,7 @@ export function CostStrip({
   analyze: (scope: AnalysisScope) => void;
   retry: () => void;
 }) {
-  const [pool] = comparisons(cost);
+  const pool = poolComparison(cost);
   const ready = !loading && !failure;
   const comparable = pool.count ?? 0;
   return (
@@ -103,23 +103,22 @@ export function ShipmentTotals({ batch, label }: { batch: Shipment; label: strin
 }
 
 export function ReferenceTotals({ cost }: { cost: CostSummary }) {
+  const pool = poolComparison(cost);
   const comparableCost = amountDifference(cost.pool_alternative, cost.pool_difference);
   return (
     <div className="reference-totals">
-      {comparisons(cost).map((m) => (
-        <div key={m.key} className="dispatch-row">
-          <span>
-            {m.label}（{m.count} 票可比）
-            {m.reference != null && (
-              <small>
-                {m.source}合计 {money(m.reference)}
-                {comparableCost != null && <> · 可比执行费用 {money(comparableCost)}</>}
-              </small>
-            )}
-          </span>
-          <b className={m.tone}>{m.text}</b>
-        </div>
-      ))}
+      <div className="dispatch-row">
+        <span>
+          本轮竞价节省（{pool.count} 票可比）
+          {pool.reference != null && (
+            <small>
+              最低备选价合计 {money(pool.reference)}
+              {comparableCost != null && <> · 可比执行费用 {money(comparableCost)}</>}
+            </small>
+          )}
+        </span>
+        <b className={pool.tone}>{pool.text}</b>
+      </div>
       <small>仅统计有有效备选报价的已勾选订单。</small>
     </div>
   );

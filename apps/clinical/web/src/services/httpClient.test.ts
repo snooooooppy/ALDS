@@ -9,6 +9,20 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+function stubPendingFetch() {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('Aborted', 'AbortError')),
+          );
+        }),
+    ),
+  );
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -49,17 +63,7 @@ describe('request', () => {
 
   it('classifies timeout', async () => {
     vi.useFakeTimers();
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(
-        (_url: string, init?: RequestInit) =>
-          new Promise((_resolve, reject) => {
-            init?.signal?.addEventListener('abort', () =>
-              reject(new DOMException('Aborted', 'AbortError')),
-            );
-          }),
-      ),
-    );
+    stubPendingFetch();
 
     const pending = request('/api/v1/slow', { timeoutMs: 1000 });
     const rejection = pending.catch((error: unknown) => error);
@@ -72,17 +76,7 @@ describe('request', () => {
 
   it('classifies external cancellation', async () => {
     const controller = new AbortController();
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(
-        (_url: string, init?: RequestInit) =>
-          new Promise((_resolve, reject) => {
-            init?.signal?.addEventListener('abort', () =>
-              reject(new DOMException('Aborted', 'AbortError')),
-            );
-          }),
-      ),
-    );
+    stubPendingFetch();
 
     const pending = request('/api/v1/slow', { signal: controller.signal });
     const rejection = pending.catch((error: unknown) => error);

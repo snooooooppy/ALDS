@@ -82,7 +82,6 @@ it('从历史打开已确认的跨批结果时，先解析所属批次，保留�
   const state = {
     sample: false,
     simulationId: 'draft',
-    shipmentDraft: { simulationId: 'draft', positions: [1] },
     origin: '上海',
     suppliers: ['S1'],
   };
